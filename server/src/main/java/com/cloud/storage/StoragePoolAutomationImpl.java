@@ -353,6 +353,11 @@ public class StoragePoolAutomationImpl implements StoragePoolAutomation {
             }
         }
 
+        if (poolVO.getStatus() != StoragePoolStatus.Up) {
+            poolVO.setStatus(StoragePoolStatus.Up);
+            primaryDataStoreDao.update(poolVO.getId(), poolVO);
+        }
+
         // 2. Get a list of pending work for this queue
         List<StoragePoolWorkVO> pendingWork = _storagePoolWorkDao.listPendingWorkForCancelMaintenanceByPoolId(poolVO.getId());
 
