@@ -22,12 +22,24 @@ import java.util.Map;
 public final class VmWorkSameHostStorageMigration extends VmWork {
     private final long hostId;
     private final Map<String, String> volumeToPool;
+    private final Long sourcePoolId;
+    private final Long offeringId;
 
     public VmWorkSameHostStorageMigration(long userId, long accountId, long vmId, String handlerName,
-            long hostId, Map<String, String> volumeToPool) {
+            long hostId, Map<String, String> volumeToPool, Long sourcePoolId, Long offeringId) {
         super(userId, accountId, vmId, handlerName);
         this.hostId = hostId;
         this.volumeToPool = volumeToPool;
+        this.sourcePoolId = sourcePoolId;
+        this.offeringId = offeringId;
+    }
+
+    public Long getSourcePoolId() {
+        return sourcePoolId;
+    }
+
+    public Long getOfferingId() {
+        return offeringId;
     }
 
     public long getHostId() {

@@ -54,6 +54,21 @@ public class MigrateVolumeCmd extends BaseAsyncCmd implements UserCmd {
     @Parameter(name = ApiConstants.NEW_DISK_OFFERING_ID, type = CommandType.UUID, entityType = DiskOfferingResponse.class, description = "The new disk offering ID that replaces the current one used by the volume. This new disk offering is used to better reflect the new storage where the volume is going to be migrated to.")
     private Long newDiskOfferingId;
 
+    @Parameter(name = "sourcepoolid", type = CommandType.UUID, entityType = StoragePoolResponse.class,
+            description = "Expected source storage pool for the validated migration plan")
+    private Long sourcePoolId;
+
+    @Parameter(name = "convertformat", type = CommandType.BOOLEAN, description = "Allow the selected offering to convert the disk image format")
+    private Boolean convertFormat;
+
+    public Long getSourcePoolId() {
+        return sourcePoolId;
+    }
+
+    public boolean isConvertFormat() {
+        return Boolean.TRUE.equals(convertFormat);
+    }
+
     /////////////////////////////////////////////////////
     /////////////////// Accessors ///////////////////////
     /////////////////////////////////////////////////////

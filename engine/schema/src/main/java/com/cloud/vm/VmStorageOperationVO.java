@@ -54,7 +54,10 @@ public class VmStorageOperationVO {
     private String uuid;
 
     @Column(name = "vm_id")
-    private long vmId;
+    private Long vmId;
+
+    @Column(name = "volume_uuid")
+    private String volumeUuid;
 
     @Column(name = "account_id")
     private long accountId;
@@ -96,8 +99,14 @@ public class VmStorageOperationVO {
     }
 
     public VmStorageOperationVO(String uuid, long vmId, long accountId, long userId, long startEventId, Kind kind, String batchUuid) {
+        this(uuid, vmId, accountId, userId, startEventId, kind, batchUuid, null);
+    }
+
+    public VmStorageOperationVO(String uuid, Long vmId, long accountId, long userId, long startEventId,
+            Kind kind, String batchUuid, String volumeUuid) {
         this.uuid = uuid;
         this.vmId = vmId;
+        this.volumeUuid = volumeUuid;
         this.accountId = accountId;
         this.userId = userId;
         this.startEventId = startEventId;
@@ -115,7 +124,11 @@ public class VmStorageOperationVO {
         return uuid;
     }
 
-    public long getVmId() {
+    public String getVolumeUuid() {
+        return volumeUuid;
+    }
+
+    public Long getVmId() {
         return vmId;
     }
 

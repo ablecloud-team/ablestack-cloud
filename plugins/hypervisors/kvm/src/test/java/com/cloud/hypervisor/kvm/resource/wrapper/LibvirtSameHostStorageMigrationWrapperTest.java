@@ -132,6 +132,48 @@ public class LibvirtSameHostStorageMigrationWrapperTest {
         verify(resource, never()).getStoragePoolMgr();
     }
 
+    @Test
+    public void probesMixedFormatsWithoutChangingLegacyCapability() {
+        assertEquals(SameHostStorageMigrationCommand.KRBD_CAPABILITY,
+                wrapper.execute(new SameHostStorageMigrationCommand(Action.Probe, null, null, List.of()), resource).getDetails());
+        assertEquals(SameHostStorageMigrationCommand.FORMAT_CONVERSION_CAPABILITY,
+                wrapper.execute(SameHostStorageMigrationCommand.probeConversion(), resource).getDetails());
+    }
+
+    @Test
+    public void observesQcow2ToKrbdMirrorOnTheVolumeDevice() throws Exception {
+        String path = "/dev/rbd/target/root";
+        String mirror = "<mirror job='copy' ready='yes'><source dev='" + path + "'/></mirror>";
+        String qcow2 = "<domain><devices>" + disk("sda", ROOT.getSource(), mirror) + "</devices></domain>";
+        when(domain.getXMLDesc(0)).thenReturn(qcow2);
+        var disk = new Disk("sda", ROOT.getSource(), path, SIZE, null, "rbd-target");
+        var command = new SameHostStorageMigrationCommand(Action.Inspect, NAME, UUID, List.of(disk));
+        var result = (SameHostStorageMigrationAnswer)wrapper.execute(command, resource);
+        assertEquals(State.READY, result.getDisks().get("sda").getState());
+    }
+
+    @Test
+    public void observesKrbdToQcow2MirrorOnTheVolumeDevice() throws Exception {
+        String path = "/dev/rbd/source/root";
+        String mirror = "<mirror job='copy' ready='yes'><source file='" + ROOT.getTarget() + "'/></mirror>";
+        when(domain.getXMLDesc(0)).thenReturn(blockLayout(path, mirror));
+        var disk = new Disk("sda", path, ROOT.getTarget(), SIZE, "rbd-source", null);
+        var command = new SameHostStorageMigrationCommand(Action.Inspect, NAME, UUID, List.of(disk));
+        var result = (SameHostStorageMigrationAnswer)wrapper.execute(command, resource);
+        assertEquals(State.READY, result.getDisks().get("sda").getState());
+    }
+
+    @Test
+    public void rejectsAConvertedPersistentDiskWithStaleFormat() throws Exception {
+        String source = "/dev/rbd/source/root";
+        String target = "<domain><devices>" + disk("sda", ROOT.getTarget(), "") + "</devices></domain>";
+        when(domain.getXMLDesc(0)).thenReturn(target);
+        when(domain.isPersistent()).thenReturn(1);
+        when(domain.getXMLDesc(Domain.XMLFlags.INACTIVE)).thenReturn(target.replace("type='qcow2'", "type='raw'"));
+        var disk = new Disk("sda", source, ROOT.getTarget(), SIZE, "rbd-source", null);
+        assertFalse(wrapper.execute(new SameHostStorageMigrationCommand(Action.Inspect, NAME, UUID, List.of(disk)), resource).getResult());
+    }
+
     private String blockLayout(String path, String mirror) {
         return "<domain><devices><disk type='block' device='disk'><driver type='raw'/><source dev='" + path
                 + "'/><target dev='sda'/>" + mirror + "</disk></devices></domain>";

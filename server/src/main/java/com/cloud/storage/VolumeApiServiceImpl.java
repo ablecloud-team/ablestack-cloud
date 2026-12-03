@@ -4118,6 +4118,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         }
     }
 
+    @Override
+    public org.apache.cloudstack.api.response.VolumeMigrationPlanResponse getVolumeMigrationPlan(long volumeId, Long poolId, Long offeringId) {
+        return _userVmMgr.getVolumeMigrationPlan(volumeId, poolId, offeringId);
+    }
+
     private Volume migrateVolumeWithBackupGuard(MigrateVolumeCmd cmd) {
         Account caller = CallContext.current().getCallingAccount();
         Long volumeId = cmd.getVolumeId();
@@ -4131,7 +4136,12 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         _accountMgr.checkAccess(caller, null, true, vol);
         DrVolumeOperationGuard.check(volumeId, null, Operation.MIGRATE);
         ablestackBackupOperationGuard.checkVolumeOperation(vol, "migrate the volume");
-        com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_volsDetailsDao.listDetailsKeyPairs(vol.getId()), "migrate");
+        if (!VolumeAllocationLifecycle.intent(_volsDetailsDao.listDetailsKeyPairs(vol.getId())).isEmpty()) {
+            return _userVmMgr.migrateAllocatedVolume(cmd);
+        }
+        if (cmd.isConvertFormat() || cmd.getSourcePoolId() != null && !Objects.equals(cmd.getSourcePoolId(), vol.getPoolId())) {
+            throw new InvalidParameterValueException("VOLUME_MIGRATION_SOURCE_CHANGED");
+        }
 
         if (vol.getState() != Volume.State.Ready) {
             throw new InvalidParameterValueException("Volume must be in ready state");

@@ -213,8 +213,9 @@ export default {
         if (operation.batchid && apis?.queryVMCloneBatch) {
           const json = await getAPI('queryVMCloneBatch', { requestid: operation.batchid }, { preserveOnFailure: true })
           if (request === this.resourceVersion) this.batch = json.queryvmclonebatchresponse?.clonebatch || null
-        } else if (operation.kind !== 'CLONE' && operation.virtualmachineid && apis?.listVolumes) {
-          const json = await getAPI('listVolumes', { virtualmachineid: operation.virtualmachineid, listall: true }, { preserveOnFailure: true })
+        } else if (operation.kind !== 'CLONE' && (operation.volumeid || operation.virtualmachineid) && apis?.listVolumes) {
+          const filter = operation.volumeid ? { id: operation.volumeid } : { virtualmachineid: operation.virtualmachineid }
+          const json = await getAPI('listVolumes', { ...filter, listall: true }, { preserveOnFailure: true })
           if (request === this.resourceVersion) this.volumes = json.listvolumesresponse?.volume || []
         }
       } catch (error) {

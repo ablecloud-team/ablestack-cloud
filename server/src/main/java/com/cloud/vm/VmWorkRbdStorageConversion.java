@@ -22,13 +22,19 @@ public final class VmWorkRbdStorageConversion extends VmWork {
     private final Map<String, String> volumeToPool;
     private final Map<String, String> conversionOfferings;
     private final boolean preserveFormat;
+    private final Long sourcePoolId;
 
     public VmWorkRbdStorageConversion(long userId, long accountId, long vmId, String handlerName,
-            Map<String, String> volumeToPool, Map<String, String> conversionOfferings, boolean preserveFormat) {
+            Map<String, String> volumeToPool, Map<String, String> conversionOfferings, boolean preserveFormat, Long sourcePoolId) {
         super(userId, accountId, vmId, handlerName);
         this.volumeToPool = volumeToPool;
         this.conversionOfferings = conversionOfferings;
         this.preserveFormat = preserveFormat;
+        this.sourcePoolId = sourcePoolId;
+    }
+
+    public Long getSourcePoolId() {
+        return sourcePoolId;
     }
 
     public Map<String, String> getVolumeToPool() {

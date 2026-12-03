@@ -25,7 +25,8 @@ public final class SameHostStorageMigrationAnswer extends Answer {
     private final Map<String, Observation> disks;
 
     public SameHostStorageMigrationAnswer(SameHostStorageMigrationCommand command, Map<String, Observation> disks) {
-        super(command, true, SameHostStorageMigrationCommand.KRBD_CAPABILITY);
+        super(command, true, command.isProbeConversion() ? SameHostStorageMigrationCommand.FORMAT_CONVERSION_CAPABILITY
+                : SameHostStorageMigrationCommand.KRBD_CAPABILITY);
         this.disks = disks;
     }
 

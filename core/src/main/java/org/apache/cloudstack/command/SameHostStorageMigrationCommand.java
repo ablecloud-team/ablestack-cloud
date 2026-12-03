@@ -25,6 +25,7 @@ public final class SameHostStorageMigrationCommand extends Command {
     public enum Action { Probe, Inspect, Start, Pivot, Abort, ReleaseSources, ReleaseTargets }
 
     public static final String KRBD_CAPABILITY = "SAME_HOST_STORAGE_KRBD_V2";
+    public static final String FORMAT_CONVERSION_CAPABILITY = "SAME_HOST_STORAGE_KRBD_CONVERSION_V3";
 
     public enum State { SOURCE, COPYING, READY, TARGET }
 
@@ -33,6 +34,7 @@ public final class SameHostStorageMigrationCommand extends Command {
     private final String vmUuid;
     private final List<Disk> disks;
     private final String operationId;
+    private boolean probeConversion;
 
     public SameHostStorageMigrationCommand(Action action, String vmName, String vmUuid, List<Disk> disks) {
         this(action, vmName, vmUuid, disks, null);
@@ -45,6 +47,16 @@ public final class SameHostStorageMigrationCommand extends Command {
         this.disks = disks;
         this.operationId = operationId;
         setWait(45);
+    }
+
+    public static SameHostStorageMigrationCommand probeConversion() {
+        var probe = new SameHostStorageMigrationCommand(Action.Probe, null, null, List.of());
+        probe.probeConversion = true;
+        return probe;
+    }
+
+    public boolean isProbeConversion() {
+        return probeConversion;
     }
 
     @Override
@@ -118,7 +130,15 @@ public final class SameHostStorageMigrationCommand extends Command {
         }
 
         public boolean isKrbd() {
-            return sourcePool != null || targetPool != null;
+            return isSourceKrbd() || isTargetKrbd();
+        }
+
+        public boolean isSourceKrbd() {
+            return sourcePool != null;
+        }
+
+        public boolean isTargetKrbd() {
+            return targetPool != null;
         }
     }
 }

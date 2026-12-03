@@ -135,6 +135,8 @@ import org.apache.cloudstack.framework.jobs.AsyncJobManager;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVMCmd;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVirtualMachineWithVolumeCmd;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVmStorageOnSameHostCmd;
+import org.apache.cloudstack.api.command.user.volume.MigrateVolumeCmd;
+import com.cloud.storage.Volume;
 import org.apache.cloudstack.api.command.user.vm.CloneVMCmd;
 import org.apache.cloudstack.framework.jobs.VmStorageOperations;
 import org.apache.cloudstack.framework.jobs.impl.AsyncJobVO;
@@ -1042,6 +1044,7 @@ public class ApiServer extends ManagerBase implements HttpRequestHandler, ApiSer
         Long vmId;
         Kind kind;
         String batchUuid = null;
+        String volumeUuid = null;
         if (command instanceof CloneVMCmd) {
             CloneVMCmd clone = (CloneVMCmd) command;
             vmId = clone.getId();
@@ -1054,6 +1057,18 @@ public class ApiServer extends ManagerBase implements HttpRequestHandler, ApiSer
         } else if (command instanceof MigrateVmStorageOnSameHostCmd) {
             vmId = command.getApiResourceId();
             kind = Kind.SAME_HOST_STORAGE_MIGRATION;
+        } else if (command instanceof MigrateVolumeCmd) {
+            MigrateVolumeCmd migration = (MigrateVolumeCmd) command;
+            if (migration.getSourcePoolId() == null) {
+                return false;
+            }
+            Volume volume = entityMgr.findById(Volume.class, migration.getVolumeId());
+            if (volume == null) {
+                return false;
+            }
+            vmId = volume.getInstanceId();
+            volumeUuid = volume.getUuid();
+            kind = migration.isLiveMigrate() ? Kind.SAME_HOST_STORAGE_MIGRATION : Kind.OFFLINE_STORAGE_MIGRATION;
         } else if (command instanceof MigrateVMCmd) {
             MigrateVMCmd migration = (MigrateVMCmd) command;
             vmId = migration.getVirtualMachineId();
@@ -1061,10 +1076,10 @@ public class ApiServer extends ManagerBase implements HttpRequestHandler, ApiSer
         } else {
             return false;
         }
-        if (vmId == null || eventId <= 0) {
+        if (eventId <= 0 || vmId == null && volumeUuid == null) {
             return false;
         }
-        vmStorageOperations.register(job.getUuid(), vmId, command.getEntityOwnerId(), job.getUserId(), eventId, kind, batchUuid);
+        vmStorageOperations.register(job.getUuid(), vmId, command.getEntityOwnerId(), job.getUserId(), eventId, kind, batchUuid, volumeUuid);
         return true;
     }
 

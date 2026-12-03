@@ -32,6 +32,14 @@ public class VmStorageOperationResponse extends BaseResponse {
     @Param(description = "The source virtual machine")
     private final String vmId;
 
+    @SerializedName("volumeid")
+    @Param(description = "The single selected volume, when applicable")
+    private String volumeId;
+
+    public void setVolumeId(String volumeId) {
+        this.volumeId = volumeId;
+    }
+
     @SerializedName("kind")
     @Param(description = "The clone or migration operation")
     private final String kind;

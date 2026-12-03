@@ -48,6 +48,10 @@ import com.cloud.utils.StringUtils;
  *
  */
 public interface UserVmManager extends UserVmService {
+    org.apache.cloudstack.api.response.VolumeMigrationPlanResponse getVolumeMigrationPlan(long volumeId, Long poolId, Long offeringId);
+
+    com.cloud.storage.Volume migrateAllocatedVolume(org.apache.cloudstack.api.command.user.volume.MigrateVolumeCmd cmd);
+
     boolean isSharedMountPointClonePowerAllowed(long vmId);
 
     // Called within the VM work queue, before and after the actual power operation.

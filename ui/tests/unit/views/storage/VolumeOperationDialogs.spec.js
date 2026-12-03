@@ -29,8 +29,8 @@ const values = () => ({ size: '4', miniops: '100', maxiops: '200', automigrate: 
 const fields = { diskofferingid: {}, size: {}, miniops: {}, maxiops: {}, automigrate: {}, shrinkok: {} }
 const pool = { id: 'p', name: 'Primary-B', state: 'Up', suitableformigration: true, disksizetotal: 100, disksizeused: 0 }
 let store, route, poll
-function mount (component, resource = volume) {
-  store = { getters: { userInfo: { id: 'admin', roletype: 'Admin' }, project: null } }; route = { path: '/volume/' + resource.id }
+function mount (component, resource = volume, apis = {}) {
+  store = { getters: { userInfo: { id: 'admin', roletype: 'Admin' }, project: null, apis } }; route = { path: '/volume/' + resource.id }
   return shallowMount(component, { props: { resource: { ...resource } }, global: { directives: { 'ctrl-enter': {} }, mocks: { $t: s => s, $bytesToHumanReadableSize: n => n + 'B', $getApiParams: () => fields, $store: store, $route: route, $pollJob: (...args) => poll(...args) }, stubs: { 'a-form': { template: '<form><slot/></form>' }, 'a-form-item': { template: '<div><slot name="label"/><slot/></div>' }, 'a-button': { template: '<button><slot/></button>' } } } })
 }
 beforeEach(() => {
@@ -97,6 +97,48 @@ test('detached migration omits replacement and explicit allocation never queries
   expect(postAPI.mock.calls[0][1]).toEqual({ livemigrate: false, storageid: 'p', volumeid: 'v' }); w.unmount()
   getAPI.mockClear(); postAPI.mockClear()
   const explicit = mount(Migration, { ...volume, allocation: { contractversion: '1', requestedformat: 'raw', requestedpolicy: 'full' } }); await flushPromises(); await explicit.vm.submitForm(); expect(getAPI).not.toHaveBeenCalled(); expect(postAPI).not.toHaveBeenCalled(); explicit.unmount()
+})
+test('qualified live migration sends the selected pool and requires confirmation for format conversion', async () => {
+  const allocation = { contractversion: '1', requestedformat: 'qcow2', requestedpolicy: 'metadata' }
+  const wrapper = mount(Migration, { ...volume, allocation, virtualmachineid: 'vm', vmstate: 'Running' },
+    { getVolumeMigrationPlan: {} })
+  await flushPromises()
+  getAPI.mockImplementation(async (cmd, args) => ({
+    getvolumemigrationplanresponse: {
+      volumemigrationplan: args.storageid
+        ? { supported: true, sourcepoolid: 'source', targetformat: 'raw', allocationpolicy: 'off', offeringid: 'rbd', convertformat: true }
+        : { sourcepoolid: 'source', storagepool: [{ id: 'p', name: 'RBD' }] }
+    }
+  }))
+  await wrapper.vm.fetchStoragePools()
+  wrapper.vm.selectStoragePool('p'); await flushPromises()
+  expect(wrapper.vm.canSubmit).toBe(false)
+  await wrapper.vm.submitForm()
+  expect(postAPI).not.toHaveBeenCalled()
+  wrapper.vm.confirmConversion = true
+  await wrapper.vm.submitForm()
+  expect(postAPI.mock.calls[0][1]).toEqual({ volumeid: 'v', storageid: 'p', livemigrate: true, sourcepoolid: 'source', newdiskofferingid: 'rbd', convertformat: true })
+  wrapper.unmount()
+})
+test('a qualified plan restriction gives a next action without a retry or POST', async () => {
+  const allocation = { contractversion: '1', requestedformat: 'qcow2', requestedpolicy: 'metadata' }
+  getAPI.mockImplementation(async (cmd, args) => ({
+    getvolumemigrationplanresponse: {
+      volumemigrationplan: args.storageid
+        ? { reason: 'VOLUME_MIGRATION_LIVE_CONVERSION_UNAVAILABLE', sourcepoolid: 'source' }
+        : { sourcepoolid: 'source', storagepool: [{ id: 'p', name: 'RBD' }] }
+    }
+  }))
+  const wrapper = mount(Migration, { ...volume, allocation, virtualmachineid: 'vm', vmstate: 'Running' },
+    { getVolumeMigrationPlan: {} })
+  await flushPromises()
+  wrapper.vm.selectStoragePool('p'); await flushPromises()
+  expect(wrapper.vm.planAction(wrapper.vm.plan.reason)).toBe('message.volume.migration.running.alternatives')
+  expect(wrapper.find('.operation-retry').exists()).toBe(false)
+  expect(wrapper.vm.canSubmit).toBeFalsy()
+  await wrapper.vm.submitForm()
+  expect(postAPI).not.toHaveBeenCalled()
+  wrapper.unmount()
 })
 test('offering defaults use selected compatible row rather than the incompatible first row', async () => {
   getAPI.mockResolvedValueOnce({ listdiskofferingsresponse: { diskoffering: [{ ...fixed, provisioningtype: 'fat' }, custom], count: 2 } })

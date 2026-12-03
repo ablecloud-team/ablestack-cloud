@@ -101,6 +101,8 @@ public interface VolumeApiService {
 
     Volume migrateVolume(MigrateVolumeCmd cmd);
 
+    org.apache.cloudstack.api.response.VolumeMigrationPlanResponse getVolumeMigrationPlan(long volumeId, Long poolId, Long offeringId);
+
     /**
      * Uploads the volume to secondary storage
      *

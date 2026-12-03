@@ -27,6 +27,7 @@ import com.cloud.utils.db.Transaction;
 import com.cloud.utils.db.TransactionCallback;
 import com.cloud.utils.db.GlobalLock;
 import com.cloud.utils.exception.CloudRuntimeException;
+import com.cloud.storage.dao.VolumeDao;
 import com.cloud.vm.VmStorageOperationVO;
 import com.cloud.vm.VmStorageOperationVO.Kind;
 import com.cloud.vm.VmStorageOperationVO.Phase;
@@ -37,6 +38,8 @@ import org.apache.cloudstack.alert.AlertService.AlertType;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVMCmd;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVirtualMachineWithVolumeCmd;
 import org.apache.cloudstack.api.command.admin.vm.MigrateVmStorageOnSameHostCmd;
+import org.apache.cloudstack.api.command.admin.volume.MigrateVolumeCmdByAdmin;
+import org.apache.cloudstack.api.command.user.volume.MigrateVolumeCmd;
 import org.apache.cloudstack.api.command.user.vm.CloneVMCmd;
 import org.apache.cloudstack.framework.jobs.dao.AsyncJobDao;
 import org.apache.cloudstack.framework.jobs.impl.AsyncJobVO;
@@ -57,16 +60,23 @@ public class VmStorageOperations {
     private AlertDao alerts;
     @Inject
     private VMInstanceDao vms;
+    @Inject
+    private VolumeDao volumes;
 
     public static boolean tracks(AsyncJob job) {
         String command = job.getCmd();
         return CloneVMCmd.class.getName().equals(command) || MigrateVMCmd.class.getName().equals(command)
                 || MigrateVirtualMachineWithVolumeCmd.class.getName().equals(command)
-                || MigrateVmStorageOnSameHostCmd.class.getName().equals(command);
+                || MigrateVmStorageOnSameHostCmd.class.getName().equals(command)
+                || MigrateVolumeCmd.class.getName().equals(command) || MigrateVolumeCmdByAdmin.class.getName().equals(command);
     }
 
     public void register(String uuid, long vmId, long accountId, long userId, long eventId, Kind kind, String batchUuid) {
-        operations.persist(new VmStorageOperationVO(uuid, vmId, accountId, userId, eventId, kind, batchUuid));
+        register(uuid, vmId, accountId, userId, eventId, kind, batchUuid, null);
+    }
+
+    public void register(String uuid, Long vmId, long accountId, long userId, long eventId, Kind kind, String batchUuid, String volumeUuid) {
+        operations.persist(new VmStorageOperationVO(uuid, vmId, accountId, userId, eventId, kind, batchUuid, volumeUuid));
     }
 
     public String currentOperation() {
@@ -235,17 +245,19 @@ public class VmStorageOperations {
         if ((phase != Phase.RECOVERING && phase != Phase.FAILED) || operation.getAlertId() != null) {
             return;
         }
-        var vm = vms.findByIdIncludingRemoved(operation.getVmId());
-        if (vm == null) {
+        var vm = operation.getVmId() == null ? null : vms.findByIdIncludingRemoved(operation.getVmId());
+        var volume = vm != null || operation.getVolumeUuid() == null ? null : volumes.findByUuid(operation.getVolumeUuid());
+        if (vm == null && volume == null) {
             return;
         }
         AlertType type = operation.getKind() == Kind.CLONE ? AlertType.ALERT_TYPE_STORAGE_MISC : AlertType.ALERT_TYPE_USERVM_MIGRATE;
         AlertVO alert = new AlertVO();
         alert.setType(type.getType());
         alert.setName(type.getName());
-        alert.setDataCenterId(vm.getDataCenterId());
-        alert.setPodId(vm.getPodIdToDeployIn());
-        alert.setSubject((phase == Phase.RECOVERING ? "VM operation recovery pending: " : "VM operation failed: ") + operation.getUuid());
+        alert.setDataCenterId(vm == null ? volume.getDataCenterId() : vm.getDataCenterId());
+        alert.setPodId(vm == null ? volume.getPodId() : vm.getPodIdToDeployIn());
+        String resource = operation.getVolumeUuid() == null ? "VM operation " : "Volume migration ";
+        alert.setSubject(resource + (phase == Phase.RECOVERING ? "recovery pending: " : "failed: ") + operation.getUuid());
         alert.setCreatedDate(new Date());
         alert.setLastSent(alert.getCreatedDate());
         operation.setAlertId(alerts.persist(alert).getId());
