@@ -69,12 +69,12 @@ class="placement-selector"
 :placeholder="$t('label.diskoffering')"
 @change="offering => selectOffering(record, offering)" />
           <div v-if="targets[record.id]?.pool && !offeringOptions(record).length" class="placement-secondary">
-            {{ $t('message.clone.placement.no.offerings') }}
+            {{ $t(conversionOnly ? 'message.vm.storage.migration.conversion.no.offerings' : 'message.clone.placement.no.offerings') }}
           </div>
           <div v-if="targets[record.id]?.checking" role="status" class="placement-secondary">{{ $t('message.clone.placement.checking') }}</div>
           <div v-else-if="targets[record.id]?.error" role="alert" class="placement-error">
             {{ targets[record.id].error }}
-            <a-button size="small" @click="selectOffering(record, targets[record.id].offering?.id)">{{ $t('label.retry') }}</a-button>
+            <a-button v-if="!conversionOnly || targets[record.id].retryable" size="small" @click="selectOffering(record, targets[record.id].offering?.id)">{{ $t('label.retry') }}</a-button>
           </div>
         </template>
       </template>
@@ -279,10 +279,15 @@ export default {
         if (!current()) return
         const cap = json.getvolumeallocationcapabilitiesresponse?.volumeallocationcapability
         if (cap?.contractversion !== 1 || cap.storageid !== pool.id || cap.hostid !== hostId || cap.allocationformat !== format ||
-            cap.operation !== 'copy' || !cap.supported || !cap.agentpolicies?.[policy]) throw new Error('Unverified target')
+            cap.operation !== 'copy') throw new Error('Unverified target')
+        if (!cap.supported || !cap.agentpolicies?.[policy]) {
+          const message = this.conversionOnly ? 'message.vm.storage.migration.conversion.target.unsupported' : 'message.allocation.capability.failed'
+          this.targets[volume.id] = { pool, offering, error: this.$t(message) }
+          return
+        }
         this.targets[volume.id] = { pool, offering, verified: true }
       } catch (error) {
-        if (current()) this.targets[volume.id] = { pool, offering, error: this.$t('message.allocation.capability.failed') }
+        if (current()) this.targets[volume.id] = { pool, offering, error: this.$t('message.allocation.capability.failed'), retryable: true }
       }
     }
   }

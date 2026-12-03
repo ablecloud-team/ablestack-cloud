@@ -177,8 +177,26 @@
       type="warning"
       show-icon
       class="top-spaced"
-      :message="planError || migrationReason(migrationPlan.reason)">
-      <template #description><a-button size="small" @click="refreshLivePlan">{{ $t('label.retry') }}</a-button></template>
+      :message="planError || migrationReason(migrationBlockReason)">
+      <template v-if="!planError && (showSameHostMoveGuidance || showFormatMoveGuidance)" #description>
+        <ul class="migration-guidance">
+          <li v-if="showSameHostMoveGuidance">
+            {{ $t('message.vm.storage.migration.other.host.guidance', {
+              mode: $t('label.vm.storage.migration.other.host'),
+              withStorage: $t('label.migrate.with.storage')
+            }) }}
+          </li>
+          <li>
+            {{ $t('message.vm.storage.migration.stopped.guidance', { action: $t('label.migrate.instance.to.ps') }) }}
+          </li>
+          <li>
+            {{ $t('message.vm.storage.migration.format.guidance', { formatConversion: $t('label.vm.storage.conversion.mode') }) }}
+          </li>
+        </ul>
+      </template>
+      <template v-else-if="planError" #description>
+        <a-button size="small" @click="refreshLivePlan">{{ $t('label.retry') }}</a-button>
+      </template>
     </a-alert>
     <a-alert
       v-else-if="sameHostStorage && migrationPlan?.supported"
@@ -190,7 +208,7 @@
       v-if="isUserVm && selectedHost.id"
       :volumes="volumes"
       :mappings="reviewMappings"
-      :unresolved-target="requiresStorageMigration() ? 'label.auto.assign' : 'label.vm.storage.operation.keep'" />
+      :unresolved-target="reviewUnresolvedTarget" />
     <mold-dialog-actions :busy="submitting">
       <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
       <a-button type="primary" ref="submit" :loading="submitting" :disabled="!formSubmitAllowed" @click="submitForm">{{ $t('label.ok') }}</a-button>
@@ -340,7 +358,29 @@ export default {
         ...this.migrationMappingParams(this.sameHostStorage || this.migrateWithStorage ? this.volumeToPoolSelection : [])
       }
     },
+    migrationBlockReason () {
+      if (this.migrationPlan?.reason) return this.migrationPlan.reason
+      const reasons = new Set(this.migrationPlan?.volume?.map(row => row.reason).filter(Boolean))
+      return reasons.size === 1 ? [...reasons][0] : null
+    },
+    showSameHostMoveGuidance () {
+      return this.sameHostStorage && [
+        'SAME_HOST_DISK_OR_POOL_UNSUPPORTED',
+        'SAME_HOST_NO_ELIGIBLE_TARGET',
+        'SAME_HOST_AGENT_UNSUPPORTED'
+      ].includes(this.migrationPlan?.reason)
+    },
+    showFormatMoveGuidance () {
+      const reason = 'LIVE_MIGRATION_RBD_FORMAT_CONVERSION_REQUIRED'
+      return !this.sameHostStorage && (this.migrationPlan?.reason === reason ||
+        this.migrationPlan?.volume?.some(row => row.reason === reason))
+    },
+    reviewUnresolvedTarget () {
+      if (this.sameHostStorage && !this.migrationPlan?.supported) return 'label.vm.storage.operation.unassigned'
+      return !this.sameHostStorage && this.requiresStorageMigration() ? 'label.auto.assign' : 'label.vm.storage.operation.keep'
+    },
     reviewMappings () {
+      if (this.sameHostStorage && !this.migrationPlan?.supported) return this.volumeToPoolSelection
       if (this.useLivePlan && this.migrationPlan) {
         return (this.migrationPlan.volume || []).map(row => ({
           ...this.volumeToPoolSelection?.find(mapping => mapping.volume === row.id && mapping.pool === row.targetpoolid),
@@ -690,6 +730,11 @@ export default {
 
   .top-spaced {
     margin-top: 20px;
+  }
+
+  .migration-guidance {
+    margin: 0;
+    padding-inline-start: 20px;
   }
 
   .pagination {

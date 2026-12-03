@@ -113,6 +113,35 @@ it('reads the serialized live migration plan for the selected host and VM', asyn
   })
 })
 
+it('keeps the selected same-host destination visible when preflight rejects it', () => {
+  const vm = {
+    sameHostStorage: true,
+    useLivePlan: true,
+    volumeToPoolSelection: [{ volume: 'root', pool: 'rbd', poolName: 'RBD' }],
+    migrationPlan: { reason: 'SAME_HOST_DISK_OR_POOL_UNSUPPORTED', supported: false, requiresstoragemotion: true, volume: [] }
+  }
+  const { reviewMappings, reviewUnresolvedTarget, showSameHostMoveGuidance } = MigrateWizard.computed
+  expect(showSameHostMoveGuidance.call(vm)).toBe(true)
+  expect(reviewMappings.call(vm)).toEqual(vm.volumeToPoolSelection)
+  expect(reviewUnresolvedTarget.call(vm)).toBe('label.vm.storage.operation.unassigned')
+
+  vm.migrationPlan = { supported: true, volume: [{ id: 'root', targetpoolid: 'gfs2', targetpool: 'GFS2' }] }
+  expect(reviewMappings.call(vm)[0].poolName).toBe('GFS2')
+  expect(reviewUnresolvedTarget.call(vm)).toBe('label.vm.storage.operation.keep')
+})
+
+it('uses a volume-level format rejection to explain a blocked host migration', () => {
+  const reason = 'LIVE_MIGRATION_RBD_FORMAT_CONVERSION_REQUIRED'
+  const vm = { sameHostStorage: false, migrationPlan: { supported: false, volume: [{ reason }, { reason: null }] } }
+  expect(MigrateWizard.computed.migrationBlockReason.call(vm)).toBe(reason)
+  expect(MigrateWizard.computed.showFormatMoveGuidance.call(vm)).toBe(true)
+  expect(MigrateWizard.computed.showSameHostMoveGuidance.call(vm)).toBe(false)
+
+  vm.migrationPlan.reason = 'LIVE_MIGRATION_STRATEGY_UNAVAILABLE'
+  expect(MigrateWizard.computed.migrationBlockReason.call(vm)).toBe(vm.migrationPlan.reason)
+  expect(MigrateWizard.computed.showFormatMoveGuidance.call(vm)).toBe(true)
+})
+
 it('submits the selected conversion for each moved volume and omits volumes staying in place', async () => {
   const plan = {
     supported: true,

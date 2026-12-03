@@ -33,13 +33,25 @@
           @change="selectStoragePool">
           <a-select-option v-for="pool in storagePools" :key="pool.id" :value="pool.id" :label="pool.name" :disabled="pool.state !== 'Up'">{{ pool.name }}<template v-if="pool.state !== 'Up'"> · {{ pool.state }}</template></a-select-option>
         </a-select>
-        <a-alert v-if="explicit" id="volume-migration-pool-help" class="operation-help" type="warning" show-icon :message="$t('message.allocation.lifecycle.unsupported')" />
+        <a-alert
+          v-if="explicit"
+          id="volume-migration-pool-help"
+          class="operation-help"
+          type="warning"
+          show-icon
+          :message="$t(resource.virtualmachineid ? 'message.volume.operation.move.explicit' : 'message.volume.operation.move.explicit.detached')">
+          <template v-if="resource.virtualmachineid && ['Running', 'Stopped'].includes(resource.vmstate)" #description>
+            {{ $t('message.volume.operation.move.explicit.vm', {
+              action: $t(resource.vmstate === 'Running' ? 'label.vm.storage.migration.action' : 'label.migrate.instance.to.ps')
+            }) }}
+          </template>
+        </a-alert>
         <p v-else id="volume-migration-pool-help" class="operation-help" :class="{ 'operation-error': poolError }" aria-live="polite">
           <template v-if="poolError">{{ poolError }}</template>
           <template v-else-if="!poolLoading && !storagePools.length">{{ $t('message.volume.operation.no.pools') }}</template>
           <template v-else-if="selectedStoragePool">{{ $t(selectedStoragePool.suitableformigration ? 'label.volume.operation.suitable' : 'label.volume.operation.unsuitable') }} · {{ selectedStoragePool.state }} · {{ $t('label.disksizefree') }} {{ freeSize }}</template>
         </p>
-        <a-button v-if="!explicit && (poolError || (!poolLoading && !storagePools.length))" class="operation-retry" :loading="poolLoading" :disabled="disabled" @click="fetchStoragePools">{{ $t('label.retry') }}</a-button>
+        <a-button v-if="!explicit && poolError" class="operation-retry" :loading="poolLoading" :disabled="disabled" @click="fetchStoragePools">{{ $t('label.retry') }}</a-button>
         <details v-if="selectedStoragePool && !poolError && !explicit" class="pool-details">
           <summary>{{ $t('label.volume.operation.pool.details') }}</summary>
           <dl><dt>{{ $t('label.clusterid') }} / {{ $t('label.podid') }}</dt><dd>{{ selectedStoragePool.clustername || '—' }} / {{ selectedStoragePool.podname || '—' }}</dd><dt>{{ $t('label.disksizetotal') }} / {{ $t('label.disksizeused') }}</dt><dd>{{ bytes(selectedStoragePool.disksizetotal) }} / {{ bytes(selectedStoragePool.disksizeused) }}</dd><dt>{{ $t('label.size') }}</dt><dd>{{ bytes(resource.size) }}</dd></dl>
@@ -55,7 +67,7 @@
             <a-select-option v-for="offering in diskOfferings" :value="offering.id" :key="offering.id" :label="offering.displaytext || offering.name" :disabled="!!offeringReason(offering)">{{ offering.displaytext || offering.name }}</a-select-option>
           </a-select>
           <p id="volume-migration-offering-help" class="operation-help" :class="{ 'operation-error': offeringError }">{{ offeringError || $t(!diskOfferingLoading && !diskOfferings.length ? 'message.volume.operation.no.offerings' : 'message.volume.operation.pool.offerings') }}</p>
-          <a-button v-if="offeringError || (!diskOfferingLoading && !diskOfferings.length)" class="operation-retry" :disabled="disabled" :loading="diskOfferingLoading" @click="fetchDiskOfferings">{{ $t('label.retry') }}</a-button>
+          <a-button v-if="offeringError" class="operation-retry" :disabled="disabled" :loading="diskOfferingLoading" @click="fetchDiskOfferings">{{ $t('label.retry') }}</a-button>
         </a-form-item>
       </details>
       <p v-if="errorText" class="operation-error operation-help" role="alert">{{ errorText }}</p>

@@ -21,6 +21,9 @@
       <template #message>
         <span v-html="$t('message.migrate.instance.to.ps')" />
       </template>
+      <template v-if="conversionAvailable && migrateMode !== 3" #description>
+        {{ $t('message.vm.storage.migration.format.guidance', { formatConversion: $t('label.vm.storage.conversion.mode') }) }}
+      </template>
     </a-alert>
     <a-alert v-if="lookupError" type="error" show-icon :message="lookupError" class="top-spaced">
       <template #description><a-button size="small" @click="fetchVolumes">{{ $t('label.retry') }}</a-button></template>
