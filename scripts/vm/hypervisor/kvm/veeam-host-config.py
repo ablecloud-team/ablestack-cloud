@@ -199,7 +199,7 @@ def select_vms(args, api, conf, interactive=None):
 
 def normalize_mold_url(value):
     if "://" not in value:
-        value = "http://" + value + ":18080"
+        value = "https://" + value + ":18443"
     parts = urlsplit(value)
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.username or parts.query or parts.fragment:
         raise ConfigurationError("--mold-url must be an HTTP(S) Mold API address")

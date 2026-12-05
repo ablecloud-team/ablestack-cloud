@@ -2466,8 +2466,8 @@
   "baremetal.provision.done.notification.port": {
     "description": [
       {
-        "enSource": "the port that listens baremetal provision done notification. Should be the same to port management server listening on for now. Please change it to management server port if it's not default 18080",
-        "ko": "베어메탈 프로비저닝 완료 알림을 보낼 포트입니다. 관리 서버의 수신 포트와 동일한 값을 사용하며 기본값은 18080입니다."
+        "enSource": "the port that listens baremetal provision done notification. Should be the same to port management server listening on for now. Please change it to management server port if it's not default 18443",
+        "ko": "베어메탈 프로비저닝 완료 알림을 보낼 포트입니다. 관리 서버의 수신 포트와 동일한 값을 사용하며 기본값은 18443입니다."
       }
     ],
     "displaytext": [

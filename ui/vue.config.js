@@ -141,7 +141,7 @@ const vueConfig = {
     port: 5050,
     proxy: {
       '/client': {
-        target: process.env.CS_URL || 'http://localhost:18080',
+        target: process.env.CS_URL || 'https://localhost:18443',
         secure: false,
         ws: false,
         changeOrigin: true,

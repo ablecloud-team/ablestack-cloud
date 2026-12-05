@@ -522,6 +522,15 @@ fi
 
 chown -R cloud:cloud /var/log/cloudstack/management
 
+if command -v firewall-cmd >/dev/null 2>&1; then
+    if firewall-cmd --state >/dev/null 2>&1; then
+        firewall-cmd --permanent --add-port=18443/tcp >/dev/null 2>&1 || true
+        firewall-cmd --reload >/dev/null 2>&1 || true
+    elif command -v firewall-offline-cmd >/dev/null 2>&1; then
+        firewall-offline-cmd --add-port=18443/tcp >/dev/null 2>&1 || true
+    fi
+fi
+
 systemctl daemon-reload
 
 %posttrans management

@@ -1200,7 +1200,7 @@ public class TransactionLegacy implements Closeable {
             s_usageDS = getDefaultDataSource(dbProps.getProperty("db.usage.connectionPoolLib"), "cloud_usage");
             s_simulatorDS = getDefaultDataSource(dbProps.getProperty("db.simulator.connectionPoolLib"), "simulator");
             LOGGER.warn(
-                    "Unable to load db configuration, using defaults with 5 connections. Falling back on assumed datasource on localhost:3306 using username:password=cloud:cloud. Please check your configuration",
+                    "Unable to load db configuration, using defaults with 5 connections. Falling back on assumed datasource on localhost:13306 using username:password=cloud:cloud. Please check your configuration",
                     e);
             startPoolMonitorOnce();
         }
@@ -1417,7 +1417,7 @@ public class TransactionLegacy implements Closeable {
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static DataSource getDefaultHikaricpDataSource(final String database) {
         HikariConfig config = new HikariConfig();
-        config.setJdbcUrl("jdbc:mysql://localhost:3306/" + database + "?" + CONNECTION_PARAMS);
+        config.setJdbcUrl("jdbc:mysql://localhost:13306/" + database + "?" + CONNECTION_PARAMS);
         config.setUsername("cloud");
         config.setPassword("cloud");
         config.setPoolName(database);
@@ -1437,7 +1437,7 @@ public class TransactionLegacy implements Closeable {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static DataSource getDefaultDbcpDataSource(final String database) {
-        final ConnectionFactory connectionFactory = new DriverManagerConnectionFactory("jdbc:mysql://localhost:3306/" + database  + "?" + CONNECTION_PARAMS, "cloud", "cloud");
+        final ConnectionFactory connectionFactory = new DriverManagerConnectionFactory("jdbc:mysql://localhost:13306/" + database  + "?" + CONNECTION_PARAMS, "cloud", "cloud");
         final PoolableConnectionFactory poolableConnectionFactory = new PoolableConnectionFactory(connectionFactory, null);
         final GenericObjectPool connectionPool = new GenericObjectPool(poolableConnectionFactory);
         return new PoolingDataSource(connectionPool);

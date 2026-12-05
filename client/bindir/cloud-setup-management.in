@@ -204,7 +204,7 @@ if __name__ == '__main__':
         syscfg.registerService(cloudManagementConfig)
         syscfg.config()
         print("CloudStack Management Server setup is Done!")
-        print("Please ensure ports 18080, 8250, 8443, and 9090 are opened and not firewalled for the management server and not in use by other processes on this host.")
+        print("Please ensure ports 18443, 8250, and 9090 are opened and not firewalled for the management server and not in use by other processes on this host.")
     except (CloudRuntimeException, CloudInternalException) as e:
         print(e)
         print("Try to restore your system:")

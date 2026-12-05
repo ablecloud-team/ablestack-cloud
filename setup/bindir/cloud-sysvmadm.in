@@ -24,9 +24,10 @@ usage() {
   usage_content="
   The tool for stopping/starting running system vms and domain routers. It requires integration API port to be enabled.
 
-  Usage: %s: [-d] [-u] [-p] [-m] [-s] [-r] [-a] [-n] [-t] [-l] [-z] [-v] [-i] [-j]
+  Usage: %s: [-d] [-P] [-u] [-p] [-m] [-s] [-r] [-a] [-n] [-t] [-l] [-z] [-v] [-i] [-j]
 
    -d - cloud DB server ip address, defaulted to localhost if not specified
+   -P - cloud DB server port, defaulted to db.cloud.port in db.properties or 13306 if not specified
    -u - user name to access cloud DB, defaulted to \"root\" if not specified
    -p - cloud DB user password, defaulted to no password if not specified
    -m - the ip address of management server, defaulted to localhost if not specified
@@ -49,6 +50,7 @@ router=
 all=
 vpc=
 db=localhost
+dbport=
 ms=localhost
 user=root
 password=
@@ -65,7 +67,7 @@ integrationport=0
 
 
 
-while getopts 'sarhnvd:m:u:p:t:l:z:i:j:' OPTION
+while getopts 'sarhnvd:P:m:u:p:t:l:z:i:j:' OPTION
 do
   case $OPTION in
   s)    system=1
@@ -79,6 +81,8 @@ do
   v)    vpc=1
         ;;
   d)    db="$OPTARG"
+        ;;
+  P)    dbport="$OPTARG"
         ;;
   u)    user="$OPTARG"
         ;;
@@ -102,8 +106,13 @@ do
   esac
 done
 
+if [ -z "$dbport" ] && [ -f /etc/cloudstack/management/db.properties ]; then
+  dbport=$(sed '/^\#/d' /etc/cloudstack/management/db.properties | grep 'db.cloud.port' | tail -n 1 | cut -d "=" -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+fi
+dbport="${dbport:-13306}"
 
-integrationport=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "SELECT value FROM configuration WHERE name='integration.api.port'"`)
+
+integrationport=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "SELECT value FROM configuration WHERE name='integration.api.port'"`)
 if [ $integrationport -le 0 ]; then
     echo "Integration port is not enabled!"
     exit
@@ -122,8 +131,8 @@ prepare_ids_clause() {
 
 stop_start_system() {
     prepare_ids_clause
-    secondary=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from $vmtable where state=\"Running\" and type=\"SecondaryStorageVm\"$zone$vmidsclause"`)
-    console=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from $vmtable where state=\"Running\" and type=\"ConsoleProxy\"$zone$vmidsclause"`)
+    secondary=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from $vmtable where state=\"Running\" and type=\"SecondaryStorageVm\"$zone$vmidsclause"`)
+    console=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from $vmtable where state=\"Running\" and type=\"ConsoleProxy\"$zone$vmidsclause"`)
     length_secondary=(${#secondary[@]})
     length_console=(${#console[@]})
 
@@ -183,7 +192,7 @@ stop_start_system() {
 
 stop_start_router() {
     prepare_ids_clause
-    router=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from vm_instance where state=\"Running\" and type=\"DomainRouter\"$zone$vmidsclause"`)
+    router=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from vm_instance where state=\"Running\" and type=\"DomainRouter\"$zone$vmidsclause"`)
     length_router=${#router[@]}
 
     echo -e "\nStopping and starting $length_router running routing vm(s)$inzone$withids... "
@@ -265,7 +274,7 @@ reboot_router(){
 }
 
 restart_networks(){
-    networks=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "select n.id
+    networks=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "select n.id
     from networks n, network_offerings no where n.network_offering_id = no.id and no.system_only = 0 and n.removed is null$zone"`)
     length_networks=${#networks[@]}
 
@@ -349,7 +358,7 @@ restart_vpc(){
 
 
 restart_vpcs(){
-    vpcs=(`mysql -h $db --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from vpc WHERE removed is null$zone"`)
+    vpcs=(`mysql -h $db -P $dbport --user=$user --password=$password --skip-column-names -U cloud -e "select uuid from vpc WHERE removed is null$zone"`)
     length_vpcs=${#vpcs[@]}
 
     echo -e "\nRestarting $length_vpcs vpcs... "

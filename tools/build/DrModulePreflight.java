@@ -152,7 +152,7 @@ public class DrModulePreflight {
             throw new IllegalStateException("Schema check requires the local management database");
         }
         String url = "jdbc:mysql://" + (host.contains(":") ? "[" + host + "]" : host)
-                + ":" + props.getProperty("db.cloud.port", "3306") + "/" + props.getProperty("db.cloud.name");
+                + ":" + props.getProperty("db.cloud.port", "13306") + "/" + props.getProperty("db.cloud.name");
         try (var connection = DriverManager.getConnection(url, props.getProperty("db.cloud.username"), password)) {
             connection.setReadOnly(true);
             try (var query = connection.prepareStatement("SELECT 1 FROM information_schema.COLUMNS"

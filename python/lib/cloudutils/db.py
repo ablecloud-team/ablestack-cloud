@@ -21,7 +21,7 @@ import mysql.connector
 
 class Database(object):
     """Database connection"""
-    def __init__(self, username, password=None, host='localhost', port='3306', db="cloud"):
+    def __init__(self, username, password=None, host='localhost', port='13306', db="cloud"):
         self.host = host
         self.username = username
         self.password = password
@@ -30,6 +30,7 @@ class Database(object):
 
     def connect(self):
         return mysql.connector.connect(host=self.host,
+                                       port=int(self.port),
                                        user=self.username,
                                        password=self.password,
                                        database=self.db)

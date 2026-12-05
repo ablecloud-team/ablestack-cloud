@@ -431,7 +431,7 @@ def main():
     parser.add_argument('--sql-dir',type=Path);parser.add_argument('--minimum-version',type=int,default=41810)
     parser.add_argument('--insert-keys',type=Path,default=HERE/'insert-keys.json')
     parser.add_argument('--defaults-extra-file',dest='config',type=Path)
-    parser.add_argument('--host',default='localhost');parser.add_argument('--port',type=int,default=3306);parser.add_argument('--user',default='root');parser.add_argument('--socket')
+    parser.add_argument('--host',default='localhost');parser.add_argument('--port',type=int,default=13306);parser.add_argument('--user',default='root');parser.add_argument('--socket')
     parser.add_argument('--mysql',default='mysql');parser.add_argument('--mysqldump',default='mysqldump');parser.add_argument('--timeout',type=int,default=600)
     parser.add_argument('--work-dir',type=Path)
     args=parser.parse_args();os.umask(0o077);args.sql_dir=sql_directory(args.sql_dir)

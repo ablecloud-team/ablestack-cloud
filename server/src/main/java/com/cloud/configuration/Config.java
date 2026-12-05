@@ -1651,8 +1651,8 @@ public enum Config {
             ManagementServer.class,
             Integer.class,
             "baremetal.provision.done.notification.port",
-            "18080",
-            "the port that listens baremetal provision done notification. Should be the same to port management server listening on for now. Please change it to management server port if it's not default 18080",
+            "18443",
+            "the port that listens baremetal provision done notification. Should be the same to port management server listening on for now. Please change it to management server port if it's not default 18443",
             null),
     ExternalBaremetalSystemUrl(
             "Advanced",

@@ -87,13 +87,13 @@ public class ServerDaemon implements Daemon {
 
     private Server server;
 
-    private boolean httpEnable = true;
+    private boolean httpEnable = false;
     private int httpPort = 18080;
-    private int httpsPort = 8443;
+    private int httpsPort = 18443;
     private int sessionTimeout = 10;
     private int maxFormContentSize = DEFAULT_REQUEST_CONTENT_SIZE;
     private int maxFormKeys = DEFAULT_REQUEST_MAX_FORM_KEYS;
-    private boolean httpsEnable = false;
+    private boolean httpsEnable = true;
     private String accessLogFile = "access.log";
     private String bindInterface = null;
     private String contextPath = "/client";
@@ -132,10 +132,10 @@ public class ServerDaemon implements Daemon {
             }
             setBindInterface(properties.getProperty(BIND_INTERFACE, null));
             setContextPath(properties.getProperty(CONTEXT_PATH, "/client"));
-            setHttpEnable(Boolean.valueOf(properties.getProperty(ServerProperties.HTTP_ENABLE, "true")));
+            setHttpEnable(Boolean.valueOf(properties.getProperty(ServerProperties.HTTP_ENABLE, "false")));
             setHttpPort(Integer.valueOf(properties.getProperty(ServerProperties.HTTP_PORT, "18080")));
-            setHttpsEnable(Boolean.valueOf(properties.getProperty(ServerProperties.HTTPS_ENABLE, "false")));
-            setHttpsPort(Integer.valueOf(properties.getProperty(ServerProperties.HTTPS_PORT, "8443")));
+            setHttpsEnable(Boolean.valueOf(properties.getProperty(ServerProperties.HTTPS_ENABLE, "true")));
+            setHttpsPort(Integer.valueOf(properties.getProperty(ServerProperties.HTTPS_PORT, "18443")));
             setKeystoreFile(properties.getProperty(ServerProperties.KEYSTORE_FILE));
             setKeystorePassword(properties.getProperty(KEYSTORE_PASSWORD));
             setWebAppLocation(properties.getProperty(WEBAPP_DIR));
@@ -261,6 +261,8 @@ public class ServerDaemon implements Daemon {
             } catch (Exception ex) {
                 logger.error("failed to set up keystore scanner, manual refresh of certificates will be required", ex);
             }
+        } else if (httpsEnable) {
+            logger.error(String.format("HTTPS is enabled (https.port=%d) but keystore file '%s' is missing or not readable; HTTPS connector was not started.", httpsPort, keystoreFile));
         }
     }
 
