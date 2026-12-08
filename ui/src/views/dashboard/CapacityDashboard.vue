@@ -37,11 +37,13 @@
         </a-select-option>
       </a-select>
     </div>
-    <a-tag v-if="admissionMode" class="capacity-dashboard-mode">
-      {{ $t('label.capacity.admission.mode') }} · {{ $t('label.capacity.admission.mode.' + admissionMode) }}
-    </a-tag>
-    <div class="capacity-dashboard-button">
+    <div class="capacity-dashboard-actions">
+      <span v-if="admissionMode" class="capacity-dashboard-mode" role="status">
+        <span>{{ $t('label.capacity.admission.mode') }}</span>
+        <span class="capacity-dashboard-mode-value">{{ $t('label.capacity.admission.mode.' + admissionMode) }}</span>
+      </span>
       <a-button
+        class="capacity-dashboard-button"
         shape="round"
         @click="() => { updateData(zoneSelected, true); listAlerts(); listEvents(); fetchAdmissionMode(); }">
         <reload-outlined/>
@@ -672,6 +674,8 @@ export default {
 .capacity-dashboard {
   &-wrapper {
     display: flex;
+    align-items: center;
+    gap: 12px;
   }
 
   &-chart-card-inner {
@@ -681,31 +685,70 @@ export default {
   }
 
   &-select {
-    width: 100%; // for flexbox causes
+    flex: 1 1 0;
+    min-width: 0;
 
     .ant-select {
-      width: 100%; // to fill flex item width
+      width: 100%;
     }
   }
 
-  &-button-wrapper {
-    margin-left: 12px;
+  &-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  &-mode {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-text-secondary);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  &-mode-value {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding-inline: 8px;
+    border-radius: 999px;
+    background-color: var(--ui-info-bg);
+    color: var(--ui-info-text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
   &-button {
-    width: auto;
-    padding-left: 8px;
-  }
-
-  &-button-icon {
-    font-size: 16px;
-    padding: 2px;
+    flex: none;
+    margin-inline-start: auto;
+    white-space: nowrap;
   }
 
   &-title {
     padding-top: 12px;
     padding-left: 3px;
     white-space: normal;
+  }
+}
+
+@media (max-width: 600px) {
+  .capacity-dashboard {
+    &-wrapper {
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
+
+    &-select,
+    &-actions {
+      flex: 1 0 100%;
+      min-width: 0;
+    }
   }
 }
 
