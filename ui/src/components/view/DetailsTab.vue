@@ -79,6 +79,14 @@
           <div v-else>{{ dataResource[item] ?? $t(item === 'state' ? 'label.hsm.connection.unavailable' : 'label.unknown') }}</div>
         </div>
       </a-list-item>
+      <template v-else-if="item === 'capacityadmission'">
+        <a-list-item v-if="['actual', 'allocated'].includes(dataResource.capacityadmission?.mode)">
+          <div>
+            <strong>{{ $t('label.capacity.admission.mode') }}</strong>
+            <div>{{ $t('label.capacity.admission.mode.' + dataResource.capacityadmission.mode) }}</div>
+          </div>
+        </a-list-item>
+      </template>
       <a-list-item v-else-if="$route.meta.name === 'host' && ['state', 'resourcestate'].includes(item)">
         <div>
           <strong>{{ $t('label.' + item) }}</strong>

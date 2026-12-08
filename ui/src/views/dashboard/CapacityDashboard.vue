@@ -176,37 +176,23 @@
         <template #title>
           <div class="center">
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
-            <a-switch
-              :checked-children="$t('label.allocated') + ' ' + $t('label.capacity')"
-              :un-checked-children="$t('label.used') + ' ' + $t('label.capacity')"
-              v-model:checked="this.displayAllocatedCompute"
-              @change="val => { this.displayAllocatedCompute = val }"
-            />
           </div>
         </template>
-        <div>
-          <div v-for="ctype in computeCapacityTypes" :key="ctype" >
-            <div v-if="statsMap[ctype]">
-              <div>
-                <strong>{{ $t(ts[ctype]) }}</strong>
-              </div>
-              <a-progress
-              status="active"
-              :percent="statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
-                : 0"
-              :format="p => statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentFormatUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
-                : '0%'"
-              stroke-color="#52c41a"
-              size="small"
-              style="width:95%; float: left"
-              />
-              <br/>
-              <div style="text-align: center">
-                {{ displayDataUsedOrAllocated(ctype, statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated) }} {{ this.displayAllocatedCompute ? $t('label.allocated') : $t('label.used') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
-              </div>
-            </div>
+        <div v-for="bar in computeCapacityBars" :key="bar.label">
+          <div>
+            <strong>{{ $t(bar.label) }}</strong>
+          </div>
+          <a-progress
+            status="active"
+            :percent="bar.percent"
+            :format="() => bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%'"
+            stroke-color="#52c41a"
+            size="small"
+            style="width:95%; float: left"
+          />
+          <br/>
+          <div style="text-align: center">
+            {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t('label.total') }}
           </div>
         </div>
       </chart-card>
@@ -362,7 +348,6 @@ export default {
       zoneSelected: {},
       statsMap: {},
       admissionMode: null,
-      displayAllocatedCompute: false,
       data: {
         pods: 0,
         clusters: 0,
@@ -374,12 +359,8 @@ export default {
         routers: 0
       },
       ts: {
-        CPU: 'label.cpu',
-        CPU_CORE: 'label.cpunumber',
         DIRECT_ATTACHED_PUBLIC_IP: 'label.direct.ips',
-        GPU: 'label.gpu',
         LOCAL_STORAGE: 'label.local.storage',
-        MEMORY: 'label.memory',
         PRIVATE_IP: 'label.management.ips',
         SECONDARY_STORAGE: 'label.secondary.storage',
         BACKUP_STORAGE: 'label.backup.storage',
@@ -393,12 +374,18 @@ export default {
     }
   },
   computed: {
-    computeCapacityTypes () {
-      const types = ['MEMORY', 'CPU', 'CPU_CORE']
-      if ((this.statsMap.GPU?.capacitytotal || 0) > 0) {
-        types.push('GPU')
-      }
-      return types
+    computeCapacityBars () {
+      return [
+        { type: 'CPU', field: 'capacityused', label: 'label.cpuusedghz', amountLabel: 'label.used' },
+        { type: 'CPU', field: 'capacityallocated', label: 'label.cpuallocatedghz', amountLabel: 'label.allocated' },
+        { type: 'MEMORY', field: 'capacityused', label: 'label.memory.used', amountLabel: 'label.used' },
+        { type: 'MEMORY', field: 'capacityallocated', label: 'label.memoryallocated', amountLabel: 'label.allocated' }
+      ].filter(({ type }) => this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
+        const stat = this.statsMap[type]
+        const value = stat[field] ?? 0
+        const total = stat.capacitytotal
+        return { type, label, amountLabel, value, total, percent: total > 0 ? 100 * value / total : 0 }
+      })
     },
     zoneSelectedKey () {
       if (this.zones.length === 0) {
@@ -440,18 +427,6 @@ export default {
         return 'active'
       }
       return 'normal'
-    },
-    displayPercentUsedOrAllocated (used, allocated, total) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return parseFloat(100.0 * value / total)
-    },
-    displayPercentFormatUsedOrAllocated (used, allocated, total) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return parseFloat(100.0 * value / total).toFixed(2) + '%'
-    },
-    displayDataUsedOrAllocated (dataType, used, allocated) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return this.displayData(dataType, value)
     },
     displayData (dataType, value) {
       if (!value) {
