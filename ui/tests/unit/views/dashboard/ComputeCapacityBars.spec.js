@@ -34,7 +34,7 @@ const Progress = {
   template: '<output :data-percent="percent">{{ format(percent) }}</output>'
 }
 
-test('shows CPU and memory usage and allocation at the same time in one compute card', async () => {
+test('shows CPU and memory usage and allocation in the same compute card as the existing GPU bar', async () => {
   const gib = 1024 ** 3
   const wrapper = shallowMount(Dashboard, {
     global: {
@@ -58,14 +58,20 @@ test('shows CPU and memory usage and allocation at the same time in one compute 
   })
   const compute = wrapper.findAll('section').find(card => card.find('h3').exists() && card.find('h3').text() === 'label.compute')
   expect(compute.findAll('strong').map(label => label.text())).toEqual([
-    'label.cpuusedghz', 'label.cpuallocatedghz', 'label.memory.used', 'label.memoryallocated'
+    'label.cpuusedghz', 'label.cpuallocatedghz', 'label.memory.used', 'label.memoryallocated', 'label.gpu'
   ])
-  expect(compute.findAll('output').map(bar => bar.text())).toEqual(['25.00%', '120.00%', '25.00%', '75.00%'])
+  expect(compute.findAll('output').map(bar => bar.text())).toEqual(['25.00%', '120.00%', '25.00%', '75.00%', '25.00%'])
   expect(compute.text()).toContain('5.00 GHz label.used | 20.00 GHz label.total')
   expect(compute.text()).toContain('24.00 GHz label.allocated | 20.00 GHz label.total')
   expect(compute.text()).toContain('8.00 GiB label.used | 32.00 GiB label.total')
   expect(compute.text()).toContain('24.00 GiB label.allocated | 32.00 GiB label.total')
+  expect(compute.text()).toContain('1 label.used | 4 label.total')
   expect(compute.find('a-switch').exists()).toBe(false)
+
+  wrapper.vm.statsMap.GPU = { capacityused: 0, capacityallocated: 0, capacitytotal: 0 }
+  await wrapper.vm.$nextTick()
+  expect(compute.findAll('strong').map(label => label.text())).not.toContain('label.gpu')
+  expect(compute.findAll('output')).toHaveLength(4)
 
   wrapper.vm.statsMap = { CPU: { capacitytotal: 0 } }
   await wrapper.vm.$nextTick()

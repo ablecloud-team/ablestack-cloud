@@ -375,12 +375,16 @@ export default {
   },
   computed: {
     computeCapacityBars () {
-      return [
+      const bars = [
         { type: 'CPU', field: 'capacityused', label: 'label.cpuusedghz', amountLabel: 'label.used' },
         { type: 'CPU', field: 'capacityallocated', label: 'label.cpuallocatedghz', amountLabel: 'label.allocated' },
         { type: 'MEMORY', field: 'capacityused', label: 'label.memory.used', amountLabel: 'label.used' },
         { type: 'MEMORY', field: 'capacityallocated', label: 'label.memoryallocated', amountLabel: 'label.allocated' }
-      ].filter(({ type }) => this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
+      ]
+      if (this.statsMap.GPU?.capacitytotal > 0) {
+        bars.push({ type: 'GPU', field: 'capacityused', label: 'label.gpu', amountLabel: 'label.used' })
+      }
+      return bars.filter(({ type }) => this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
         const stat = this.statsMap[type]
         const value = stat[field] ?? 0
         const total = stat.capacitytotal
