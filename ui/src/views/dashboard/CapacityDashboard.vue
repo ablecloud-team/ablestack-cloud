@@ -182,18 +182,21 @@
           <div>
             <strong>{{ $t(bar.label) }}</strong>
           </div>
-          <a-progress
-            status="active"
-            :percent="bar.percent"
-            :format="() => bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%'"
-            stroke-color="#52c41a"
-            size="small"
-            style="width:95%; float: left"
-          />
-          <br/>
-          <div style="text-align: center">
-            {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t('label.total') }}
-          </div>
+          <template v-if="bar.available">
+            <a-progress
+              status="active"
+              :percent="bar.percent"
+              :format="() => bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%'"
+              stroke-color="#52c41a"
+              size="small"
+              style="width:95%; float: left"
+            />
+            <br/>
+            <div style="text-align: center">
+              {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t(bar.totalLabel) }}
+            </div>
+          </template>
+          <div v-else>{{ $t('label.capacity.admission.state.missing') }}</div>
         </div>
       </chart-card>
     </a-col>
@@ -347,6 +350,7 @@ export default {
       zones: [],
       zoneSelected: {},
       statsMap: {},
+      physicalCompute: null,
       admissionMode: null,
       data: {
         pods: 0,
@@ -386,9 +390,14 @@ export default {
       }
       return bars.filter(({ type }) => this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
         const stat = this.statsMap[type]
-        const value = stat[field] ?? 0
-        const total = stat.capacitytotal
-        return { type, label, amountLabel, value, total, percent: total > 0 ? 100 * value / total : 0 }
+        const measured = type !== 'GPU' && field === 'capacityused'
+        // listCapacity already applies each cluster's overcommit ratio to the allocation denominator.
+        const capacity = measured ? this.physicalCompute?.[type] : { value: stat[field] ?? 0, total: stat.capacitytotal }
+        const totalLabel = type === 'GPU' ? 'label.total' : measured
+          ? 'label.capacity.admission.physical.total'
+          : 'label.capacity.admission.allocated.limit'
+        const { value, total } = capacity || {}
+        return { type, label, amountLabel, totalLabel, value, total, available: !!capacity, percent: total > 0 ? 100 * value / total : 0 }
       })
     },
     zoneSelectedKey () {
@@ -462,42 +471,74 @@ export default {
       this.listAlerts()
       this.listEvents()
     },
-    listCapacity (zone, latest = false, additive = false) {
-      this.capacityLoading = true
-      this.readDashboard('listCapacity', { zoneid: zone.id, fetchlatest: latest }, json => {
-        this.capacityLoading = false
-        let stats = []
-        if (json && json.listcapacityresponse && json.listcapacityresponse.capacity) {
-          stats = json.listcapacityresponse.capacity
+    summarizePhysicalCompute (clusters) {
+      const observations = clusters.filter(cluster => cluster.allocationstate !== 'Disabled')
+        .map(cluster => cluster.capacityadmission)
+        .filter(observation => observation?.eligiblehosts !== 0)
+      if (!observations.length) return null
+
+      const totals = { CPU: { value: 0, total: 0 }, MEMORY: { value: 0, total: 0 } }
+      for (const observation of observations) {
+        if (observation?.state !== 'READY') return null
+        const { physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused } = observation
+        if (![physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused].every(Number.isFinite)) return null
+        totals.CPU.value += physicalcpuused
+        totals.CPU.total += physicalcpu
+        totals.MEMORY.value += physicalmemoryused
+        totals.MEMORY.total += physicalmemory
+      }
+      return totals
+    },
+    async listClusterCapacity (zone, capacities) {
+      const clusters = new Map()
+      for (let page = 1; ; page++) {
+        let response
+        await this.readDashboard('listClusters', { zoneid: zone.id, page, pagesize: 100 }, json => {
+          response = json?.listclustersresponse
+        })
+        if (capacities !== this.statsMap || !response) return
+        const entries = response.cluster || []
+        const count = response.count ?? entries.length
+        this.data.clusters = count
+        const previousSize = clusters.size
+        for (const cluster of entries) {
+          clusters.set(cluster.id, cluster)
         }
-        for (const stat of stats) {
-          if (additive) {
-            for (const [key, value] of Object.entries(stat)) {
-              if (stat.name in this.statsMap) {
-                if (key in this.statsMap[stat.name]) {
-                  this.statsMap[stat.name][key] += value
-                } else {
-                  this.statsMap[stat.name][key] = value
-                }
-              } else {
-                this.statsMap[stat.name] = { key: value }
-              }
-            }
-          } else {
-            this.statsMap[stat.name] = stat
+        if (clusters.size >= count) {
+          this.physicalCompute = this.summarizePhysicalCompute([...clusters.values()])
+          return
+        }
+        if (clusters.size === previousSize) return
+      }
+    },
+    listCapacity (zone, latest, capacities) {
+      return this.readDashboard('listCapacity', { zoneid: zone.id, fetchlatest: latest }, json => {
+        if (capacities !== this.statsMap) return
+        for (const stat of json?.listcapacityresponse?.capacity || []) {
+          if (stat.tag) continue
+          const prior = capacities[stat.name]
+          if (!prior) {
+            capacities[stat.name] = { ...stat }
+            continue
+          }
+          for (const field of ['capacityused', 'capacityallocated', 'capacitytotal']) {
+            prior[field] = (prior[field] ?? 0) + (stat[field] ?? 0)
           }
         }
       })
     },
     updateData (zone, latest = false) {
       this.statsMap = {}
-      if (!zone.id) {
-        for (const zone of this.zones.slice(1)) {
-          this.listCapacity(zone, latest, true)
-        }
-      } else {
-        this.listCapacity(this.zoneSelected, latest)
-      }
+      this.physicalCompute = null
+      this.capacityLoading = true
+      const capacities = this.statsMap
+      const zones = zone.id ? [zone] : this.zones.slice(1)
+      Promise.all([
+        ...zones.map(item => this.listCapacity(item, latest, capacities)),
+        this.listClusterCapacity(zone, capacities)
+      ]).finally(() => {
+        if (capacities === this.statsMap) this.capacityLoading = false
+      })
 
       this.data = {
         pods: 0,
@@ -514,12 +555,6 @@ export default {
         this.data.pods = json?.listpodsresponse?.count
         if (!this.data.pods) {
           this.data.pods = 0
-        }
-      })
-      this.readDashboard('listClusters', { zoneid: zone.id }, json => {
-        this.data.clusters = json?.listclustersresponse?.count
-        if (!this.data.clusters) {
-          this.data.clusters = 0
         }
       })
       this.readDashboard('listHosts', { zoneid: zone.id, listall: true, details: 'min', type: 'routing', page: 1, pagesize: 1 }, json => {
