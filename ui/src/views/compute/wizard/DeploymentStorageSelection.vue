@@ -168,7 +168,7 @@ export default {
 .storage-meta { font-size: 12px; opacity: .75; margin-top: 4px; }
 .storage-warning { color: var(--warning-color, #d48806); opacity: 1; }
 .storage-options { display: block; }
-.storage-pool-list { margin-top: 10px; border: 1px solid var(--ui-border); border-radius: 4px; }
+.storage-pool-list { font-size: 14px; margin-top: 10px; border: 1px solid var(--ui-border); border-radius: 4px; }
 .storage-pool-row {
   display: grid;
   grid-template-columns: minmax(100px, 1.25fr) repeat(3, minmax(0, 1fr));
