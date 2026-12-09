@@ -503,7 +503,7 @@
   "label.vmprocess.tools.reboot": "Mark reboot required",
   "label.vmprocess.tools.verify": "Verify installation",
   "message.vmprocess.tools.catalog.not_configured": "No Tools ISO is registered for {os} in {zone}. Ask your administrator to select one in Tools ISO Management.",
-  "message.vmprocess.tools.catalog.os_unknown": "The guest OS could not be identified. Check QGA before selecting a Tools ISO.",
+  "message.vmprocess.tools.catalog.os_unknown": "Mold could not confirm the guest OS and architecture. Check both in the VM console, then select the verified Tools ISO in the CD-ROM tab or restore QGA and check again.",
   "message.vmprocess.tools.catalog.os_mismatch": "The OS registered in Cloud differs from the OS observed by QGA. Correct the VM OS registration and check again.",
   "message.vmprocess.tools.catalog.unsupported_os": "This OS version or architecture is not supported by the process management Tools.",
   "message.vmprocess.tools.catalog.no_match": "No Tools ISO matches this VM zone, OS, version and architecture. Ask an administrator to register one.",
