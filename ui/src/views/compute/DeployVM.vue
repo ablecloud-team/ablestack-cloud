@@ -117,7 +117,7 @@
           </a-form-item>
         </div>
         <div v-if="!isNormalUserOrProject" class="vm-deployment-owner">
-          <h4 class="network-form-group-label">{{ $t('label.owner') }}</h4>
+          <h4 class="network-form-group-label">{{ $t('label.owners') }}</h4>
           <ownership-selection
             safe-scope
             @fetch-owner="fetchOwnerOptions"/>
