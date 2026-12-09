@@ -482,7 +482,7 @@
   "message.vmprocess.tools.file.size": "64 KB 이하의 메타데이터 파일을 선택하세요.",
   "message.vmprocess.tools.connect.next": "이 ISO를 VM에 연결합니다. 이미 연결된 CD-ROM 매체는 유지됩니다.",
   "message.vmprocess.tools.console.linux": "VM 콘솔에서 lsblk로 Tools ISO 장치를 찾고 /dev/srX를 실제 장치로 바꾼 뒤 마운트하세요.",
-  "message.vmprocess.tools.console.windows": "VM 콘솔에서 관리자 PowerShell을 열고 X:를 Tools ISO의 실제 드라이브 문자로 바꾸세요.",
+  "message.vmprocess.tools.console.windows": "VM 콘솔에서 64비트 Windows PowerShell을 관리자 권한으로 열고 X:를 Tools ISO의 실제 드라이브 문자로 바꾸세요.",
   "message.vmprocess.tools.catalog.deleted": "{zone} 영역의 {os} Tools ISO가 삭제됐습니다. 관리자에게 교체를 요청한 뒤 다시 확인하세요.",
   "message.vmprocess.tools.catalog.out_of_zone": "{os} Tools ISO가 {zone} 영역에 없습니다. 관리자에게 이 영역에 등록을 요청하세요.",
   "message.vmprocess.tools.catalog.not_ready": "{zone} 영역의 {os} Tools ISO를 준비 중입니다. 다운로드 완료 후 다시 확인하세요.",

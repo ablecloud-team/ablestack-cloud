@@ -482,7 +482,7 @@
   "message.vmprocess.tools.file.size": "Select a metadata file of 64 KB or less.",
   "message.vmprocess.tools.connect.next": "Connect the ISO to this VM. Existing CD-ROM media will be retained.",
   "message.vmprocess.tools.console.linux": "In the VM console, identify the Tools ISO with lsblk and replace /dev/srX with its device before mounting it.",
-  "message.vmprocess.tools.console.windows": "Open an administrator PowerShell in the VM console. Identify the Tools ISO drive and replace X: with its drive letter.",
+  "message.vmprocess.tools.console.windows": "Open 64-bit Windows PowerShell as an administrator in the VM console. Identify the Tools ISO drive and replace X: with its drive letter.",
   "message.vmprocess.tools.catalog.deleted": "The {os} Tools ISO in {zone} was deleted. Ask your administrator to replace it and check again.",
   "message.vmprocess.tools.catalog.out_of_zone": "The {os} Tools ISO is unavailable in {zone}. Ask your administrator to register it in this zone.",
   "message.vmprocess.tools.catalog.not_ready": "The {os} Tools ISO in {zone} is still being prepared. Check again after the download finishes.",
