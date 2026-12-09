@@ -255,9 +255,15 @@
                 <strong>{{ $t(ts[ctype]) }}</strong>
                 <a-tooltip
                   v-if="ctype === 'VIRTUAL_NETWORK_PUBLIC_IP'"
-                  :title="$t('message.dashboard.public.ip.pool')"
                   :trigger="['hover', 'click']"
                 >
+                  <template #title>
+                    <div class="network-capacity-tooltip">
+                      <span>{{ $t('message.dashboard.public.ip.pool') }}</span>
+                      <span>{{ $t('message.dashboard.public.ip.pool.scope') }}</span>
+                      <span>{{ $t('message.dashboard.public.ip.pool.projects') }}</span>
+                    </div>
+                  </template>
                   <button type="button" class="network-capacity-info" :aria-label="$t('label.dashboard.public.ip.pool.help')">
                     <info-circle-outlined />
                   </button>
@@ -707,6 +713,11 @@ export default {
 .center {
   display: block;
   text-align: center;
+}
+
+.network-capacity-tooltip {
+  display: grid;
+  gap: 8px;
 }
 
 .network-capacity-info {
