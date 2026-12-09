@@ -36,14 +36,13 @@
       layout="vertical"
     >
       <section v-show="activeWizardSectionIds.has(0)" class="resource-create-section" data-wizard-step="0">
-        <h3 class="network-form-group-label">{{ $t('label.select.deployment.infrastructure') }}</h3>
-        <div style="margin-top: 15px">
-          <span>{{ $t('message.select.a.zone') }}</span><br/>
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.placement') }}</h3>
+        <div class="mold-form-grid">
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
-            <zone-block-radio-group-select
-              block-size="medium"
-              :items="zones"
-              :selectedValue="form.zoneid"
+            <deployment-zone-select
+              :zones="zones"
+              :value="form.zoneid"
+              :loading="loading.zones"
               @change="onSelectZoneId" />
           </a-form-item>
           <a-form-item
@@ -821,8 +820,7 @@ import store from '@/store'
 import eventBus from '@/config/eventBus'
 
 import DeployButtons from '@views/compute/wizard/DeployButtons'
-import ResourceIcon from '@/components/view/ResourceIcon'
-import ZoneBlockRadioGroupSelect from '@views/compute/wizard/ZoneBlockRadioGroupSelect.vue'
+import DeploymentZoneSelect from '@views/compute/wizard/DeploymentZoneSelect.vue'
 import BlockRadioGroupSelect from '@/components/widgets/BlockRadioGroupSelect'
 import ComputeOfferingSelection from '@views/compute/wizard/ComputeOfferingSelection'
 import ComputeSelection from '@views/compute/wizard/ComputeSelection'
@@ -853,8 +851,7 @@ export default {
     DeploymentStorageSelection,
     ResourceCreateSummaryFields,
     DeployButtons,
-    ResourceIcon,
-    ZoneBlockRadioGroupSelect,
+    DeploymentZoneSelect,
     BlockRadioGroupSelect,
     SshKeyPairSelection,
     UserDataSelection,
@@ -1309,14 +1306,6 @@ export default {
     },
     networkOfferingIds () {
       return _.map(this.networks, 'id')
-    },
-    zoneSelectOptions () {
-      return this.options.zones.map((zone) => {
-        return {
-          label: zone.name,
-          value: zone.id
-        }
-      })
     },
     hypervisorSelectOptions () {
       return this.options.hypervisors.map((hypervisor) => {

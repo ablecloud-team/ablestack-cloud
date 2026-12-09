@@ -62,10 +62,10 @@
         <h3 class="network-form-group-label">{{ $t('label.vm.wizard.placement') }}</h3>
         <div class="mold-form-grid">
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
-            <zone-block-radio-group-select
-              block-size="medium"
-              :items="zones"
-              :selectedValue="form.zoneid"
+            <deployment-zone-select
+              :zones="zones"
+              :value="form.zoneid"
+              :loading="loading.zones"
               @change="onSelectZoneId" />
           </a-form-item>
           <a-form-item
@@ -1206,8 +1206,7 @@ import eventBus from '@/config/eventBus'
 
 import OwnershipSelection from '@views/compute/wizard/OwnershipSelection'
 import DeployButtons from '@views/compute/wizard/DeployButtons'
-import ResourceIcon from '@/components/view/ResourceIcon'
-import ZoneBlockRadioGroupSelect from '@views/compute/wizard/ZoneBlockRadioGroupSelect'
+import DeploymentZoneSelect from '@views/compute/wizard/DeploymentZoneSelect.vue'
 import BlockRadioGroupSelect from '@/components/widgets/BlockRadioGroupSelect'
 import ComputeOfferingSelection from '@views/compute/wizard/ComputeOfferingSelection'
 import ComputeSelection from '@views/compute/wizard/ComputeSelection'
@@ -1249,8 +1248,7 @@ export default {
     MoldDialog,
     OwnershipSelection,
     DeployButtons,
-    ResourceIcon,
-    ZoneBlockRadioGroupSelect,
+    DeploymentZoneSelect,
     BlockRadioGroupSelect,
     SshKeyPairSelection,
     UserDataSelection,
@@ -1954,14 +1952,6 @@ export default {
     },
     networkOfferingIds () {
       return _.map(this.networks, 'id')
-    },
-    zoneSelectOptions () {
-      return this.options.zones.map((zone) => {
-        return {
-          label: zone.name,
-          value: zone.id
-        }
-      })
     },
     hypervisorSelectOptions () {
       return this.options.hypervisors.map((hypervisor) => {
