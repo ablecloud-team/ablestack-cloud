@@ -24,6 +24,7 @@
     return-route="/vnfapp"
     :validate-step="validateWizardStep"
     split-scroll
+    grouped
     summary-title-key="label.vm.wizard.summary"
     :busy="loading.deploy">
     <a-form
@@ -34,8 +35,8 @@
       @finish="handleWizardEnter"
       layout="vertical"
     >
-      <section v-show="wizardStep === 0" class="resource-create-section" data-wizard-step="0">
-        <h3 class="resource-create-section-title">{{ $t('label.select.deployment.infrastructure') }}</h3>
+      <section v-show="activeWizardSectionIds.has(0)" class="resource-create-section" data-wizard-step="0">
+        <h3 class="network-form-group-label">{{ $t('label.select.deployment.infrastructure') }}</h3>
         <div style="margin-top: 15px">
           <span>{{ $t('message.select.a.zone') }}</span><br/>
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
@@ -93,8 +94,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 11" class="resource-create-section" data-wizard-step="11">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.basic') }}</h3>
+      <section v-show="activeWizardSectionIds.has(11)" class="resource-create-section" data-wizard-step="11">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.basic') }}</h3>
         <template v-if="zoneSelected">
           <div style="margin-top: 15px">
             <a-form-item :label="$t('label.name.optional')" name="name" ref="name">
@@ -122,8 +123,8 @@
           </div>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(1)" v-show="wizardStep === 1" class="resource-create-section" data-wizard-step="1">
-        <h3 class="resource-create-section-title">{{ $t('label.arch') }}</h3>
+      <section v-if="wizardStepIds.has(1)" v-show="activeWizardSectionIds.has(1)" class="resource-create-section" data-wizard-step="1">
+        <h3 class="network-form-group-label">{{ $t('label.arch') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           {{ $t('message.instance.architecture') }}
           <block-radio-group-select
@@ -140,8 +141,8 @@
           </block-radio-group-select>
         </div>
       </section>
-      <section v-show="wizardStep === 2" class="resource-create-section" data-wizard-step="2">
-        <h3 class="resource-create-section-title">{{ $t('label.template.select') }}</h3>
+      <section v-show="activeWizardSectionIds.has(2)" class="resource-create-section" data-wizard-step="2">
+        <h3 class="network-form-group-label">{{ $t('label.template.select') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           <os-based-image-selection
             v-if="isModernImageSelection"
@@ -153,15 +154,12 @@
             :selectedGuestOsCategoryId="form.guestoscategoryid"
             :imageItems="options.templates"
             :imagesLoading="loading.templates"
-            :diskSizeSelectionDeployAsIsMessageVisible="template && template.deployasis"
-            :rootDiskOverrideDisabled="rootDiskSizeFixed > 0 || (template && template.deployasis) || showOverrideDiskOfferingOption"
-            :rootDiskOverrideChecked="form.rootdisksizeitem"
+            :diskSizeSelectionAllowed="false"
             :filterOption="filterOption"
             :preFillContent="dataPreFill"
             @change-guest-os-category="onSelectGuestOsCategory"
             @handle-image-search-filter="($event) => fetchAllTemplates($event)"
-            @update-image="updateFieldValue"
-            @update-disk-size="updateFieldValue" />
+            @update-image="updateFieldValue" />
           <a-card
             v-else
             :tabList="imageTypeList"
@@ -177,23 +175,6 @@
                 :key="templateKey"
                 @handle-search-filter="($event) => fetchAllTemplates($event)"
                 @update-template-iso="updateFieldValue" />
-               <div>
-                {{ $t('label.override.rootdisk.size') }}
-                <a-switch
-                  v-model:checked="form.rootdisksizeitem"
-                  :disabled="rootDiskSizeFixed > 0 || (template && template.deployasis) || showOverrideDiskOfferingOption"
-                  @change="val => { showRootDiskSizeChanger = val }"
-                  style="margin-left: 10px;"/>
-                <div v-if="template && template.deployasis">  {{ $t('message.deployasis') }} </div>
-              </div>
-              <disk-size-selection
-                v-if="showRootDiskSizeChanger"
-                input-decorator="rootdisksize"
-                :preFillContent="dataPreFill"
-                :isCustomized="true"
-                :minDiskSize="dataPreFill.minrootdisksize"
-                @update-disk-size="updateFieldValue"
-                style="margin-top: 10px;"/>
             </div>
           </a-card>
           <a-form-item class="form-item-hidden">
@@ -204,8 +185,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 3" class="resource-create-section" data-wizard-step="3">
-        <h3 class="resource-create-section-title">{{ $t('label.serviceofferingid') }}</h3>
+      <section v-show="activeWizardSectionIds.has(3)" class="resource-create-section" data-wizard-step="3">
+        <h3 class="network-form-group-label">{{ $t('label.serviceofferingid') }}</h3>
         <div v-if="zoneSelected">
           <a-form-item v-if="zoneSelected && templateConfigurationExists" name="templateConfiguration" ref="templateConfiguration">
             <template #label>
@@ -328,8 +309,33 @@
           </span>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(4)" v-show="wizardStep === 4" class="resource-create-section" data-wizard-step="4">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(13)" v-show="activeWizardSectionIds.has(13)" class="resource-create-section" data-wizard-step="13">
+        <h3 class="network-form-group-label">{{ $t('label.rootdisk') }}</h3>
+        <a-form-item v-if="imageType === 'templateid'" :label="$t('label.override.rootdisk.size')">
+          <a-switch
+            v-model:checked="form.rootdisksizeitem"
+            :disabled="rootDiskSizeFixed > 0 || template?.deployasis || showOverrideDiskOfferingOption"
+            @change="val => { showRootDiskSizeChanger = val }" />
+        </a-form-item>
+        <a-alert v-if="template?.deployasis" type="info" show-icon :message="$t('message.deployasis')" />
+        <disk-size-selection
+          v-if="showRootDiskSizeChanger"
+          input-decorator="rootdisksize"
+          :preFillContent="dataPreFill"
+          :isCustomized="true"
+          :minDiskSize="dataPreFill.minrootdisksize"
+          @update-disk-size="updateFieldValue" />
+        <a-descriptions v-else-if="selectedRootStorageSize" :column="1" size="small" bordered>
+          <a-descriptions-item :label="$t('label.vm.root.capacity')">{{ selectedRootStorageSize }} GB</a-descriptions-item>
+        </a-descriptions>
+        <deployment-storage-selection
+          v-if="storageSelectionEnabled"
+          v-model:value="rootStorageSelection"
+          :title="$t('label.vm.storage.root')"
+          :query="rootStorageQuery" />
+      </section>
+      <section v-if="wizardStepIds.has(4)" v-show="activeWizardSectionIds.has(4)" class="resource-create-section" data-wizard-step="4">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <div v-if="zoneSelected">
           <multi-disk-selection
             :items="template.childtemplates"
@@ -338,8 +344,8 @@
             @select-multi-disk-offering="updateMultiDiskOffering($event)" />
         </div>
       </section>
-      <section v-if="wizardStepIds.has(5)" v-show="wizardStep === 5" class="resource-create-section" data-wizard-step="5">
-        <h3 class="resource-create-section-title">{{ imageType === 'templateid' ? $t('label.data.disk') : $t('label.disk.size') }}</h3>
+      <section v-if="wizardStepIds.has(5)" v-show="activeWizardSectionIds.has(5)" class="resource-create-section" data-wizard-step="5">
+        <h3 class="network-form-group-label">{{ imageType === 'templateid' ? $t('label.data.disk') : $t('label.disk.size') }}</h3>
         <div v-if="zoneSelected">
           <span>
             {{ $t('label.data.disk') }}
@@ -370,13 +376,18 @@
             @handler-error="handlerError"
             @update-disk-size="updateFieldValue"
             @update-iops-value="updateIOPSValue"/>
+          <deployment-storage-selection
+            v-if="dataStorageSelectionEnabled"
+            v-model:value="dataStorageSelection"
+            :title="$t('label.vm.storage.data')"
+            :query="dataStorageQuery" />
           <a-form-item class="form-item-hidden">
             <a-input v-model:value="form.size"/>
           </a-form-item>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(6)" v-show="wizardStep === 6" class="resource-create-section" data-wizard-step="6">
-        <h3 class="resource-create-section-title">{{ $t('label.networks') }}</h3>
+      <section v-if="wizardStepIds.has(6)" v-show="activeWizardSectionIds.has(6)" class="resource-create-section" data-wizard-step="6">
+        <h3 class="network-form-group-label">{{ $t('label.networks') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 5px">
           <div style="margin-bottom: 10px">
             {{ $t('message.vnf.appliance.networks') }}
@@ -411,8 +422,8 @@
           </div>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(7)" v-show="wizardStep === 7" class="resource-create-section" data-wizard-step="7">
-        <h3 class="resource-create-section-title">{{ $t('label.vnf.nic.mappings') }}</h3>
+      <section v-if="wizardStepIds.has(7)" v-show="activeWizardSectionIds.has(7)" class="resource-create-section" data-wizard-step="7">
+        <h3 class="network-form-group-label">{{ $t('label.vnf.nic.mappings') }}</h3>
         <div>
           <vnf-nics-selection
             :items="templateVnfNics"
@@ -435,8 +446,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(8)" v-show="wizardStep === 8" class="resource-create-section" data-wizard-step="8">
-        <h3 class="resource-create-section-title">{{ $t('label.security.groups') }}</h3>
+      <section v-if="wizardStepIds.has(8)" v-show="activeWizardSectionIds.has(8)" class="resource-create-section" data-wizard-step="8">
+        <h3 class="network-form-group-label">{{ $t('label.security.groups') }}</h3>
         <security-group-selection
           :zoneId="zoneId"
           :value="securitygroupids"
@@ -444,8 +455,8 @@
           :preFillContent="dataPreFill"
           @select-security-group-item="($event) => updateSecurityGroups($event)"></security-group-selection>
       </section>
-      <section v-if="wizardStepIds.has(9)" v-show="wizardStep === 9" class="resource-create-section" data-wizard-step="9">
-        <h3 class="resource-create-section-title">{{ $t('label.ovf.properties') }}</h3>
+      <section v-if="wizardStepIds.has(9)" v-show="activeWizardSectionIds.has(9)" class="resource-create-section" data-wizard-step="9">
+        <h3 class="network-form-group-label">{{ $t('label.ovf.properties') }}</h3>
         <div v-for="(props, category) in templateProperties" :key="category">
           <a-alert :message="'Category: ' + category + ' (' + props.length + ' properties)'" type="info" />
           <div style="margin-left: 15px; margin-top: 10px">
@@ -497,8 +508,8 @@
           </div>
         </div>
       </section>
-      <section v-show="wizardStep === 10" class="resource-create-section" data-wizard-step="10">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.advanced') }}</h3>
+      <section v-show="activeWizardSectionIds.has(10)" class="resource-create-section" data-wizard-step="10">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.advanced') }}</h3>
         <template v-if="zoneSelected">
           <span>
             {{ $t('label.isadvanced') }}
@@ -745,8 +756,9 @@
           </div>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(12)" v-show="wizardStep === 12" class="resource-create-section" data-wizard-step="12">
-        <h3 class="resource-create-section-title">{{ $t('label.license.agreements') }}</h3>
+      <KubernetesCreateReview v-if="wizardStep === 12" :name="form.name" :items="wizardReviewItems" />
+      <section v-if="wizardStepIds.has(12)" v-show="activeWizardSectionIds.has(12)" class="resource-create-section" data-wizard-step="12">
+        <h3 class="network-form-group-label">{{ $t('label.license.agreements') }}</h3>
         <div style="margin-top: 10px">
           {{ $t('message.read.accept.license.agreements') }}
           <a-form-item
@@ -771,7 +783,7 @@
       </section>
     </a-form>
     <template #summary>
-      <resource-create-summary-fields tabindex="0" title-key="label.vm.wizard.summary" icon="gateway-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary" />
+      <resource-create-summary-fields title-key="label.vm.wizard.summary" icon="gateway-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary" />
     </template>
     <template #submit>
       <deploy-buttons
@@ -787,7 +799,11 @@
 
 <script>
 import ResourceCreateWizard from './wizard/ResourceCreateWizard.vue'
+import { groupResourceCreateStages, resourceCreateReview } from './wizard/resourceCreateStages'
+import KubernetesCreateReview from '@/components/view/KubernetesCreateReview.vue'
 import ResourceCreateSummaryFields from './wizard/ResourceCreateSummaryFields.vue'
+import DeploymentStorageSelection from './wizard/DeploymentStorageSelection.vue'
+import { deploymentStorageQuery, dataDiskRequest } from '@/utils/vmDiskDeployment'
 import { ref, reactive, toRaw, nextTick, h } from 'vue'
 import { affinitySelectionIds, affinitySelectionGroups, fetchAffinityGroupOptions } from '@/utils/affinityGroupSelection'
 import { getAPI, postAPI } from '@/api'
@@ -825,6 +841,8 @@ export default {
   name: 'Wizard',
   components: {
     ResourceCreateWizard,
+    KubernetesCreateReview,
+    DeploymentStorageSelection,
     ResourceCreateSummaryFields,
     DeployButtons,
     ResourceIcon,
@@ -860,6 +878,8 @@ export default {
   data () {
     return {
       wizardStep: 0,
+      rootStorageSelection: {},
+      dataStorageSelection: {},
       keyboardOverridden: false,
       zoneId: '',
       podId: null,
@@ -1012,6 +1032,87 @@ export default {
   },
   computed: {
     wizardStages () {
+      return groupResourceCreateStages('vnf', this.wizardSections)
+    },
+    activeWizardSectionIds () {
+      return new Set(this.wizardStages.find(stage => stage.id === this.wizardStep)?.sections)
+    },
+    storageSelectionEnabled () {
+      return this.$store.getters.userInfo.roletype === 'Admin' &&
+        Boolean(this.$store.getters.apis.listDeploymentStoragePools) &&
+        this.imageType === 'templateid' && Boolean(this.template?.id && this.serviceOffering?.id) &&
+        !this.template.deployasis && this.template.hypervisor !== 'External'
+    },
+    dataStorageSelectionEnabled () {
+      return this.storageSelectionEnabled && !this.template?.childtemplates?.length &&
+        this.showDiskOfferingOption && this.template?.templatetype !== 'VNF' &&
+        Boolean(this.diskOffering?.id && this.form.diskofferingid !== '0')
+    },
+    storageScope () { return JSON.stringify(this.storageQuery) },
+    storageQuery () {
+      return deploymentStorageQuery({ form: this.form, imageType: this.imageType, template: this.template })
+    },
+    selectedRootStorageSize () {
+      if (this.showOverrideDiskOfferingOption && this.overrideDiskOffering?.id) {
+        return this.overrideDiskOffering.iscustomized ? Number(this.form.rootdisksize) || undefined : this.overrideDiskOffering.disksize
+      }
+      if (this.showRootDiskSizeChanger) return Number(this.form.rootdisksize) || undefined
+      return this.rootDiskSizeFixed || this.dataPreFill.minrootdisksize || undefined
+    },
+    selectedDataStorageSize () {
+      return this.diskOffering?.iscustomized ? Number(this.form.size) || undefined : this.diskOffering?.disksize
+    },
+    rootStorageQuery () {
+      return {
+        ...this.storageQuery,
+        rootdisk: true,
+        diskcount: 1,
+        size: this.selectedRootStorageSize,
+        diskofferingid: this.overrideDiskOffering?.id,
+        otherstorageid: this.dataStorageSelectionEnabled ? this.dataStorageSelection.id : undefined,
+        otherrequiredbytes: this.dataStorageSelectionEnabled && this.dataStorageSelection.id ? (this.selectedDataStorageSize || 0) * 1024 ** 3 : undefined
+      }
+    },
+    dataStorageQuery () {
+      return {
+        ...this.storageQuery,
+        rootdisk: false,
+        diskcount: 1,
+        size: this.selectedDataStorageSize,
+        diskofferingid: this.diskOffering?.id,
+        otherstorageid: this.rootStorageSelection.id,
+        otherrequiredbytes: this.rootStorageSelection.id ? (this.selectedRootStorageSize || 0) * 1024 ** 3 : undefined
+      }
+    },
+    storageSelectionInvalid () {
+      return (this.storageSelectionEnabled && this.rootStorageSelection.id && this.rootStorageSelection.valid !== true) ||
+        (this.dataStorageSelectionEnabled && this.dataStorageSelection.id && this.dataStorageSelection.valid !== true)
+    },
+    wizardReviewItems () {
+      return resourceCreateReview({
+        resource: this.vmSummary,
+        architecture: this.selectedArchitecture,
+        networkGroup: 'label.vm.wizard.stage.network.nic',
+        location: [
+          ['label.group', this.form.group],
+          ['label.action.start.instance', this.$t(this.form.startvm ? 'label.yes' : 'label.no')]
+        ],
+        pools: this.storageSelectionEnabled ? [
+          ['label.vm.storage.root', this.rootStorageSelection.name || this.$t('label.vm.storage.auto')],
+          ['label.vm.storage.data', this.dataStorageSelectionEnabled ? this.dataStorageSelection.name || this.$t('label.vm.storage.auto') : undefined]
+        ] : [],
+        network: [
+          ['label.vnf.nic.mappings', Object.entries(this.vnfNicNetworks).map(([nic, network]) => network?.name ? nic + ' · ' + network.name : '').filter(Boolean).join(', ')],
+          ['label.vnf.cidr.list', this.form.vnfconfiguremanagement ? this.form.vnfcidrlist : undefined]
+        ],
+        advanced: [
+          ['label.sshkeypairs', (this.sshKeyPairs || []).join(', ')],
+          ['label.boottype', this.form.boottype],
+          ['label.bootmode', this.form.bootmode]
+        ]
+      })
+    },
+    wizardSections () {
       const hasChildTemplates = this.template && !this.template.deployasis && this.template.childtemplates?.length > 0
       const hasTemplateProperties = this.vm.templateid && this.templateProperties && Object.keys(this.templateProperties).length > 0
       const hasTemplateLicenses = this.vm.templateid && this.templateLicenses?.length > 0
@@ -1021,6 +1122,7 @@ export default {
         { id: 1, label: 'label.arch', available: !this.zoneSelected || this.isZoneSelectedMultiArch },
         { id: 2, label: 'label.template.select' },
         { id: 3, label: 'label.serviceofferingid' },
+        { id: 13, label: 'label.rootdisk', available: !!this.template?.id || !!this.form.isoid },
         { id: 4, label: 'label.data.disk', available: hasChildTemplates },
         { id: 5, label: this.imageType === 'templateid' ? 'label.data.disk' : 'label.disk.size', available: !hasChildTemplates && this.vm.templateid && this.template && this.template.templatetype !== 'VNF' },
         { id: 6, label: 'label.networks', available: this.zone && this.zone.networktype !== 'Basic' },
@@ -1032,7 +1134,7 @@ export default {
       ].filter(stage => !('available' in stage) || stage.available)
     },
     wizardStepIds () {
-      return new Set(this.wizardStages.map(stage => stage.id))
+      return new Set(this.wizardSections.map(section => section.id))
     },
     vmSummary () {
       const iso = this.imageType === 'isoid'
@@ -1194,7 +1296,7 @@ export default {
       // None needs no library lookup. A requested UUID still uses the shared
       // fail-closed guard, including prefill before the advanced picker mounts.
       const id = this.form.userdataid || this.dataPreFill.userdataid
-      return JSON.stringify(this.userDataOwner) !== this.deploymentOwnerScope ||
+      return this.storageSelectionInvalid || JSON.stringify(this.userDataOwner) !== this.deploymentOwnerScope ||
         Boolean(id && id !== NO_USER_DATA && this.userDataSelectionBlocked)
     },
     networkOfferingIds () {
@@ -1364,6 +1466,13 @@ export default {
     }
   },
   watch: {
+    storageScope () {
+      this.rootStorageSelection = {}
+      this.dataStorageSelection = {}
+    },
+    'diskOffering.id' () {
+      this.dataStorageSelection = {}
+    },
     userDataScopeKey (current, previous) {
       const [owner, zone] = JSON.parse(current)
       const [oldOwner, oldZone] = JSON.parse(previous)
@@ -1583,6 +1692,7 @@ export default {
       if (step === 1 && !this.selectedArchitecture) return 'message.instance.architecture'
       if (step === 2 && !(this.form.templateid || this.form.isoid)) return 'message.template.iso'
       if (step === 3 && !this.form.computeofferingid) return 'message.step.2.continue'
+      if ((step === 13 || step === 5) && this.storageSelectionInvalid) return 'message.vm.wizard.storage.incomplete'
       if (step === 7) return this.vnfNetworkError(this.form.networkids)
       return ''
     },
@@ -2264,6 +2374,9 @@ export default {
           createVnfAppData['details[0].minIops'] = this.minIops
           createVnfAppData['details[0].maxIops'] = this.maxIops
         }
+        if (this.storageSelectionEnabled && this.rootStorageSelection.id) {
+          createVnfAppData.rootstorageid = this.rootStorageSelection.id
+        }
         // step 4: select disk offering
         if (!this.template.deployasis && this.template.childtemplates && this.template.childtemplates.length > 0) {
           if (values.multidiskoffering) {
@@ -2276,6 +2389,12 @@ export default {
               i++
             })
           }
+        } else if (this.dataStorageSelectionEnabled && this.dataStorageSelection.id) {
+          Object.assign(createVnfAppData, dataDiskRequest(this.diskOffering, this.selectedDataStorageSize, 1, {
+            storageid: this.dataStorageSelection.id,
+            miniops: this.isCustomizedDiskIOPS ? this.diskIOpsMin : undefined,
+            maxiops: this.isCustomizedDiskIOPS ? this.diskIOpsMax : undefined
+          }))
         } else {
           createVnfAppData.diskofferingid = values.diskofferingid
           if (values.size) {
@@ -2349,7 +2468,7 @@ export default {
           createVnfAppData.securitygroupids = this.securitygroupids.join(',')
         }
         // step 7: select ssh key pair
-        createVnfAppData.keypairs = this.sshKeyPairs.join(',')
+        createVnfAppData.keypairs = (this.sshKeyPairs || []).join(',')
         if (isUserdataAllowed) {
           createVnfAppData.userdataid = values.userdataid
         }

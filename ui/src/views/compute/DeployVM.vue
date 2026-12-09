@@ -21,6 +21,7 @@
     v-model:step="wizardStep"
     :stages="wizardStages"
     split-scroll
+    grouped
     summary-title-key="label.vm.wizard.summary"
     :title="$t('label.newinstance')"
     return-route="/vm"
@@ -57,16 +58,9 @@
         <a-alert v-if="operation.error"  type="error" show-icon :message="operation.error" />
       </div>
       <creation-source-operations v-model:operations="sourceOperations" :storage-key="sourceOperationsKey" />
-      <section v-show="wizardStep === 0" class="resource-create-section" data-wizard-step="0">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.account.infrastructure') }}</h3>
-        <div v-if="!isNormalUserOrProject" class="vm-deployment-owner">
-          {{ $t('label.assigning.vms') }}
-          <ownership-selection
-            safe-scope
-            @fetch-owner="fetchOwnerOptions"/>
-        </div>
-        <div>
-          <span>{{ $t('message.select.a.zone') }}</span><br/>
+      <section v-show="activeWizardSectionIds.has(0)" class="resource-create-section" data-wizard-step="0">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.placement') }}</h3>
+        <div class="mold-form-grid">
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
             <zone-block-radio-group-select
               :items="zones"
@@ -95,7 +89,7 @@
             ref="clusterid">
             <a-select
               v-model:value="form.clusterid"
-              :disabled="imageType === 'volumeid' && selectedCreationSource?.storage?.scope === 'CLUSTER'"
+              :disabled="!form.podid || (imageType === 'volumeid' && selectedCreationSource?.storage?.scope === 'CLUSTER')"
               showSearch
               optionFilterProp="label"
               :filterOption="filterOption"
@@ -111,6 +105,7 @@
             ref="hostid">
             <a-select
               v-model:value="form.hostid"
+              :disabled="!form.clusterid"
               showSearch
               optionFilterProp="label"
               :filterOption="filterOption"
@@ -120,9 +115,15 @@
             ></a-select>
           </a-form-item>
         </div>
+        <div v-if="!isNormalUserOrProject" class="vm-deployment-owner">
+          <h4 class="network-form-group-label">{{ $t('label.assigning.vms') }}</h4>
+          <ownership-selection
+            safe-scope
+            @fetch-owner="fetchOwnerOptions"/>
+        </div>
       </section>
-      <section v-show="wizardStep === 16" class="resource-create-section" data-wizard-step="16">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.basic') }}</h3>
+      <section v-show="activeWizardSectionIds.has(16)" class="resource-create-section" data-wizard-step="16">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.basic') }}</h3>
         <template v-if="zoneSelected">
           <div style="margin-top: 15px">
             <a-form-item :label="$t('label.name.optional')" name="name" ref="name">
@@ -157,8 +158,8 @@
           </div>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(2)" v-show="wizardStep === 2" class="resource-create-section" data-wizard-step="2">
-        <h3 class="resource-create-section-title">{{ $t('label.arch') }}</h3>
+      <section v-if="wizardStepIds.has(2)" v-show="activeWizardSectionIds.has(2)" class="resource-create-section" data-wizard-step="2">
+        <h3 class="network-form-group-label">{{ $t('label.arch') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           {{ $t('message.instance.architecture') }}
           <block-radio-group-select
@@ -175,8 +176,8 @@
           </block-radio-group-select>
         </div>
       </section>
-      <section v-show="wizardStep === 3" class="resource-create-section" data-wizard-step="3">
-        <h3 class="resource-create-section-title">{{ $t('label.image') }}</h3>
+      <section v-show="activeWizardSectionIds.has(3)" class="resource-create-section" data-wizard-step="3">
+        <h3 class="network-form-group-label">{{ $t('label.image') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           <template v-if="isCreationSource">
             <creation-source-selection
@@ -287,8 +288,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 4" class="resource-create-section" data-wizard-step="4">
-        <h3 class="resource-create-section-title">{{ $t('label.serviceofferingid') }}</h3>
+      <section v-show="activeWizardSectionIds.has(4)" class="resource-create-section" data-wizard-step="4">
+        <h3 class="network-form-group-label">{{ $t('label.serviceofferingid') }}</h3>
         <div v-if="zoneSelected">
           <a-form-item v-if="zoneSelected && templateConfigurationExists" name="templateConfiguration" ref="templateConfiguration">
             <template #label>
@@ -420,12 +421,12 @@
           </span>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(5)" v-show="wizardStep === 5" class="resource-create-section" data-wizard-step="5">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.storage.root') }}</h3>
+      <section v-if="wizardStepIds.has(5)" v-show="activeWizardSectionIds.has(5)" class="resource-create-section" data-wizard-step="5">
+        <h3 class="network-form-group-label">{{ $t('label.vm.storage.root') }}</h3>
         <deployment-storage-selection :title="$t('label.vm.storage.root')" v-model:value="rootStorageSelection" :query="rootStorageQuery" />
       </section>
-      <section v-if="wizardStepIds.has(6)" v-show="wizardStep === 6" class="resource-create-section" data-wizard-step="6">
-        <h3 class="resource-create-section-title">{{ $t('label.rootdisk') }}</h3>
+      <section v-if="wizardStepIds.has(6)" v-show="activeWizardSectionIds.has(6)" class="resource-create-section" data-wizard-step="6">
+        <h3 class="network-form-group-label">{{ $t('label.rootdisk') }}</h3>
         <div v-if="zoneSelected && serviceOffering?.id" class="root-disk-configuration">
           <template v-if="imageType === 'templateid'">
             <section class="root-configuration-section root-offering-section">
@@ -590,8 +591,8 @@
           </template>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(7)" v-show="wizardStep === 7" class="resource-create-section" data-wizard-step="7">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(7)" v-show="activeWizardSectionIds.has(7)" class="resource-create-section" data-wizard-step="7">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <div v-if="zoneSelected">
           <multi-disk-selection
             :items="template.childtemplates"
@@ -600,8 +601,8 @@
             @select-multi-disk-offering="updateMultiDiskOffering($event)" />
         </div>
       </section>
-      <section v-if="wizardStepIds.has(8)" v-show="wizardStep === 8" class="resource-create-section" data-wizard-step="8">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(8)" v-show="activeWizardSectionIds.has(8)" class="resource-create-section" data-wizard-step="8">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <div v-if="zoneSelected && !isTemplateHypervisorExternal">
           <disk-offering-selection
             :items="options.diskOfferings"
@@ -649,8 +650,8 @@
           {{ $t('message.host.external.datadisk') }}
         </div>
       </section>
-      <section v-if="wizardStepIds.has(9)" v-show="wizardStep === 9" class="resource-create-section" data-wizard-step="9">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(9)" v-show="activeWizardSectionIds.has(9)" class="resource-create-section" data-wizard-step="9">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <iso-additional-data-disks
           v-model:value="isoDataDiskSelection"
           :items="options.diskOfferings"
@@ -670,8 +671,8 @@
             :query="dataStorageQuery" />
         </iso-additional-data-disks>
       </section>
-      <section v-if="wizardStepIds.has(10)" v-show="wizardStep === 10" class="resource-create-section" data-wizard-step="10">
-        <h3 class="resource-create-section-title">{{ $t('label.networks') }}</h3>
+      <section v-if="wizardStepIds.has(10)" v-show="activeWizardSectionIds.has(10)" class="resource-create-section" data-wizard-step="10">
+        <h3 class="network-form-group-label">{{ $t('label.networks') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 5px">
           <div style="margin-bottom: 10px">
             {{ $t('message.network.selection') + ('createNetwork' in $store.getters.apis ? ' ' + $t('message.network.selection.new.network') : '') }}
@@ -687,6 +688,7 @@
           <div v-show="!(vm.templateid && templateNics && templateNics.length > 0)" >
             <network-selection
               :key="deploymentNetworkScope"
+              :creation-owner="networkCreationOwner"
               :items="options.networks"
               :row-count="rowCount.networks"
               :value="networkOfferingIds"
@@ -696,6 +698,7 @@
               @select-network-item="($event) => updateNetworks($event)"
               @handle-search-filter="($event) => handleSearchFilter('networks', $event)"
             ></network-selection>
+            <h4 v-if="networks.length > 0" class="network-form-group-label">{{ $t('label.vm.wizard.nic.configuration') }}</h4>
             <network-configuration
               v-if="networks.length > 0"
               :items="networks"
@@ -713,8 +716,8 @@
           </div>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(11)" v-show="wizardStep === 11" class="resource-create-section" data-wizard-step="11">
-        <h3 class="resource-create-section-title">{{ $t('label.security.groups') }}</h3>
+      <section v-if="wizardStepIds.has(11)" v-show="activeWizardSectionIds.has(11)" class="resource-create-section" data-wizard-step="11">
+        <h3 class="network-form-group-label">{{ $t('label.security.groups') }}</h3>
         <security-group-selection
           :zoneId="zoneId"
           :value="securitygroupids"
@@ -725,8 +728,8 @@
           :projectId="owner.projectid"
           @select-security-group-item="($event) => updateSecurityGroups($event)"></security-group-selection>
       </section>
-      <section v-if="wizardStepIds.has(12)" v-show="wizardStep === 12" class="resource-create-section" data-wizard-step="12">
-        <h3 class="resource-create-section-title">{{ $t('label.sshkeypairs') }}</h3>
+      <section v-if="wizardStepIds.has(12)" v-show="activeWizardSectionIds.has(12)" class="resource-create-section" data-wizard-step="12">
+        <h3 class="network-form-group-label">{{ $t('label.sshkeypairs') }}</h3>
         <div v-if="zoneSelected">
           <ssh-key-pair-selection
             :items="options.sshKeyPairs"
@@ -740,8 +743,8 @@
           />
         </div>
       </section>
-      <section v-if="wizardStepIds.has(13)" v-show="wizardStep === 13" class="resource-create-section" data-wizard-step="13">
-        <h3 class="resource-create-section-title">{{ $t('label.ovf.properties') }}</h3>
+      <section v-if="wizardStepIds.has(13)" v-show="activeWizardSectionIds.has(13)" class="resource-create-section" data-wizard-step="13">
+        <h3 class="network-form-group-label">{{ $t('label.ovf.properties') }}</h3>
         <div v-for="(props, category) in templateProperties" :key="category">
           <a-alert :message="'Category: ' + category + ' (' + props.length + ' properties)'" type="info" />
           <div style="margin-left: 15px; margin-top: 10px">
@@ -795,8 +798,8 @@
           </div>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(14)" v-show="wizardStep === 14" class="resource-create-section" data-wizard-step="14">
-        <h3 class="resource-create-section-title">{{ $t('label.backup') }}</h3>
+      <section v-if="wizardStepIds.has(14)" v-show="activeWizardSectionIds.has(14)" class="resource-create-section" data-wizard-step="14">
+        <h3 class="network-form-group-label">{{ $t('label.backup') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           <deploy-instance-backup-selection
             :zoneId="zoneId"
@@ -810,8 +813,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 15" class="resource-create-section" data-wizard-step="15">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.advanced') }}</h3>
+      <section v-show="activeWizardSectionIds.has(15)" class="resource-create-section" data-wizard-step="15">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.advanced') }}</h3>
         <template v-if="zoneSelected">
           <span>
             {{ $t('label.isadvanced') }}
@@ -1113,8 +1116,9 @@
           </a-form-item>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(17)" v-show="wizardStep === 17" class="resource-create-section" data-wizard-step="17">
-        <h3 class="resource-create-section-title">{{ $t('label.license.agreements') }}</h3>
+      <KubernetesCreateReview v-if="wizardStep === 17" :name="form.name" :items="wizardReviewItems" />
+      <section v-if="wizardStepIds.has(17)" v-show="activeWizardSectionIds.has(17)" class="resource-create-section" data-wizard-step="17">
+        <h3 class="network-form-group-label">{{ $t('label.license.agreements') }}</h3>
         <div style="margin-top: 10px">
           {{ $t('message.read.accept.license.agreements') }}
           <a-form-item
@@ -1139,7 +1143,7 @@
       </section>
     </a-form>
     <template #summary>
-      <resource-create-summary-fields tabindex="0" title-key="label.vm.wizard.summary" icon="cloud-server-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary">
+      <resource-create-summary-fields title-key="label.vm.wizard.summary" icon="cloud-server-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary">
         <template v-if="isCreationSource || (serviceOffering?.id && !isTemplateHypervisorExternal)">
           <creation-source-summary v-if="isCreationSource" :source="selectedCreationSource" :target-storage="rootStorageSelection" :execution-profile="creationSourceExecutionProfile" />
           <div v-else class="vm-storage-summary">
@@ -1175,6 +1179,8 @@
 
 <script>
 import ResourceCreateWizard from './wizard/ResourceCreateWizard.vue'
+import { groupResourceCreateStages, resourceCreateReview } from './wizard/resourceCreateStages'
+import KubernetesCreateReview from '@/components/view/KubernetesCreateReview.vue'
 import ResourceCreateSummaryFields from './wizard/ResourceCreateSummaryFields.vue'
 import { strictTemplateCustomRoot } from '@/utils/templateRootDisk'
 import { deploymentTpmParams } from '@/utils/tpm'
@@ -1231,6 +1237,7 @@ export default {
   name: 'Wizard',
   components: {
     ResourceCreateWizard,
+    KubernetesCreateReview,
     ResourceCreateSummaryFields,
     ReloadOutlined,
     AdditionalIsoSelection,
@@ -1481,6 +1488,47 @@ export default {
   },
   computed: {
     wizardStages () {
+      return groupResourceCreateStages('vm', this.wizardSections)
+    },
+    activeWizardSectionIds () {
+      return new Set(this.wizardStages.find(stage => stage.id === this.wizardStep)?.sections)
+    },
+    wizardReviewItems () {
+      const enabled = this.$t(this.form.startvm ? 'label.yes' : 'label.no')
+      const placement = (options, id) => options.find(item => item.id === id)?.name
+      return resourceCreateReview({
+        resource: {
+          ...this.vmSummary,
+          ...(this.isCreationSource ? { templatename: this.selectedCreationSource?.name } : {})
+        },
+        architecture: this.selectedArchitecture,
+        networkGroup: 'label.vm.wizard.stage.network.access',
+        location: [
+          ['label.owner.account', this.owner.account],
+          ['label.podid', placement(this.options.pods, this.form.podid)],
+          ['label.clusterid', placement(this.options.clusters, this.form.clusterid)],
+          ['label.hostid', placement(this.options.hosts, this.form.hostid)],
+          ['label.group', this.form.group],
+          ['label.deploy.vm.number', this.form.vmNumber],
+          ['label.vm.start.after.creation', enabled]
+        ],
+        pools: this.storageSelectionEnabled ? [
+          ['label.vm.storage.root', this.rootStorageSelection.name || this.$t('label.vm.storage.auto')],
+          ['label.vm.storage.data', this.selectedDataDiskOffering?.id ? this.dataStorageSelection.name || this.$t('label.vm.storage.auto') : undefined]
+        ] : [],
+        network: [
+          ['label.ipaddress', this.networks.map(item => item.ipAddress).filter(Boolean).join(', ')],
+          ['label.macaddress', this.networks.map(item => item.macAddress).filter(Boolean).join(', ')],
+          ['label.sshkeypairs', (this.sshKeyPairs || []).join(', ')]
+        ],
+        advanced: [
+          ['label.backup', this.selectedBackupOffering?.name],
+          ['label.boottype', this.form.boottype],
+          ['label.bootmode', this.form.bootmode]
+        ]
+      })
+    },
+    wizardSections () {
       const hasChildTemplates = this.template && !this.template.deployasis && this.template.childtemplates?.length > 0
       const hasTemplateProperties = this.vm.templateid && this.templateProperties && Object.keys(this.templateProperties).length > 0
       const hasTemplateLicenses = this.vm.templateid && this.templateLicenses?.length > 0
@@ -1505,9 +1553,10 @@ export default {
       ].filter(stage => !('available' in stage) || stage.available)
     },
     wizardStepIds () {
-      return new Set(this.wizardStages.map(stage => stage.id))
+      return new Set(this.wizardSections.map(section => section.id))
     },
     groupOwnerKey () { return vmGroupOwnerKey(this.owner) },
+    networkCreationOwner () { return vmGroupOwner(this.owner) },
     deploymentNetworkScope () {
       const { userInfo, project, apis } = this.$store.getters
       return JSON.stringify([this.zoneId, this.groupOwnerKey, this.deploymentOwnerPending, project?.id, userInfo?.id, userInfo?.roleid,
@@ -3398,7 +3447,7 @@ export default {
           deployVmData.securitygroupids = this.securitygroupids.join(',')
         }
         // step 7: select ssh key pair
-        deployVmData.keypairs = this.sshKeyPairs.join(',')
+        deployVmData.keypairs = (this.sshKeyPairs || []).join(',')
         if (isUserdataAllowed) {
           deployVmData.userdataid = values.userdataid
         }
@@ -4044,6 +4093,7 @@ export default {
       this.zoneId = value
       this.podId = null
       this.clusterId = null
+      this.hostId = null
       this.zone = _.find(this.options.zones, (option) => option.id === value)
       this.zoneSelected = true
       this.isZoneSelectedMultiArch = this.zone.ismultiarch
@@ -4069,6 +4119,12 @@ export default {
       this.fetchKmsKeys()
     },
     onSelectPodId (value) {
+      if (value !== this.podId) {
+        this.clusterId = null
+        this.hostId = null
+        this.form.clusterid = undefined
+        this.form.hostid = undefined
+      }
       this.podId = value
       if (this.podId === null) {
         this.form.podid = undefined
@@ -4078,6 +4134,10 @@ export default {
       this.fetchOptions(this.params.hosts, 'hosts')
     },
     onSelectClusterId (value) {
+      if (value !== this.clusterId) {
+        this.hostId = null
+        this.form.hostid = undefined
+      }
       this.clusterId = value
       if (this.clusterId === null) {
         this.form.clusterid = undefined

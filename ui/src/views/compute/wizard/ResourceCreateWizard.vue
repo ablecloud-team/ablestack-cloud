@@ -20,7 +20,7 @@
     <div
       ref="content"
       class="mold-form-dialog kubernetes-create-dialog resource-create-wizard"
-      :class="{ 'resource-create-wizard--split': splitScroll }">
+      :class="{ 'resource-create-wizard--split': splitScroll, 'resource-create-wizard--grouped': grouped }">
       <div
         v-if="splitScroll"
         ref="steps"
@@ -28,6 +28,7 @@
         role="region"
         :aria-label="title"
         tabindex="0"
+        v-scroll-activity="grouped ? { label: $t('label.vm.wizard.steps') } : null"
         @wheel="scrollSteps">
         <ol>
           <li v-for="(stage, index) in stages" :key="stage.id" :aria-current="index === activeIndex ? 'step' : undefined">
@@ -54,15 +55,23 @@
           class="kubernetes-wizard-main"
           :tabindex="splitScroll ? 0 : undefined"
           :role="splitScroll ? 'region' : undefined"
-          :aria-label="splitScroll ? title : undefined">
+          :aria-label="splitScroll ? title : undefined"
+          v-scroll-activity="grouped ? { label: $t('label.vm.wizard.inputs') } : null">
+          <a-alert v-if="grouped && !isLastStep && activeStage?.sections?.length === 0" type="info" show-icon :message="$t('message.vm.wizard.no.options')" />
           <a-alert v-if="stepError" type="error" show-icon :message="$t(stepError)" class="resource-create-wizard-error" />
           <slot />
         </div>
-        <slot name="summary" />
+        <div v-if="grouped && $slots.summary" class="resource-create-summary-viewport" v-scroll-activity="{ label: $t(summaryTitleKey) }">
+          <slot name="summary" />
+        </div>
+        <slot v-else name="summary" />
       </div>
       <details v-if="$slots.summary" class="kubernetes-summary-mobile">
         <summary>{{ $t(summaryTitleKey) }}</summary>
-        <slot name="summary" />
+        <div v-if="grouped" class="resource-create-mobile-summary" v-scroll-activity="{ label: $t(summaryTitleKey) }">
+          <slot name="summary" />
+        </div>
+        <slot v-else name="summary" />
       </details>
     </div>
     <template #footer>
@@ -78,10 +87,12 @@
 
 <script>
 import MoldDialog from '@/components/view/MoldDialog.vue'
+import scrollActivity from '@/utils/scrollActivity'
 
 export default {
   name: 'ResourceCreateWizard',
   components: { MoldDialog },
+  directives: { scrollActivity },
   props: {
     title: { type: String, required: true },
     returnRoute: String,
@@ -90,6 +101,7 @@ export default {
     stages: { type: Array, required: true },
     validateStep: { type: Function, required: true },
     splitScroll: Boolean,
+    grouped: Boolean,
     summaryTitleKey: { type: String, default: 'label.kubernetes.ui.summary' },
     busy: Boolean,
     blocked: Boolean
@@ -100,6 +112,7 @@ export default {
   },
   computed: {
     activeIndex () { return this.stages.findIndex(stage => stage.id === this.step) },
+    activeStage () { return this.stages[this.activeIndex] },
     isLastStep () { return this.activeIndex === this.stages.length - 1 }
   },
   watch: {
@@ -136,15 +149,19 @@ export default {
     revealStep () {
       const steps = this.$refs.steps?.$el || this.$refs.steps
       const active = steps?.querySelector(this.splitScroll ? '[aria-current="step"]' : '.ant-steps-item-process')
-      if (!active || steps.scrollWidth <= steps.clientWidth) return
+      if (!active) return
       if (!this.splitScroll) {
-        steps.scrollLeft = active.offsetLeft
+        if (steps.scrollWidth > steps.clientWidth) steps.scrollLeft = active.offsetLeft
         return
       }
       const viewport = steps.getBoundingClientRect()
       const item = active.getBoundingClientRect()
       if (item.left < viewport.left) steps.scrollLeft += item.left - viewport.left
-      if (item.right > viewport.right) steps.scrollLeft += item.right - viewport.right
+      if (item.right > viewport.left + steps.clientWidth) steps.scrollLeft += item.right - viewport.left - steps.clientWidth
+      if (this.grouped && steps.scrollHeight > steps.clientHeight) {
+        if (item.top < viewport.top) steps.scrollTop += item.top - viewport.top
+        if (item.bottom > viewport.top + steps.clientHeight) steps.scrollTop += item.bottom - viewport.top - steps.clientHeight
+      }
     },
     scrollSteps (event) {
       const steps = this.$refs.steps
@@ -160,21 +177,25 @@ export default {
       if (this.blocked) return
 
       const from = this.step
-      const path = this.stages.slice(0, targetIndex + 1).map(stage => stage.id)
+      const path = this.stages.slice(0, targetIndex + 1)
       this.validating = true
       this.stepError = ''
       try {
         // Recheck preceding steps because a change or a request may invalidate
         // selections the user previously completed.
         for (const prerequisite of path.slice(0, -1)) {
-          const message = await this.validateStep(prerequisite)
-          if (this.step !== from || this.busy || this.blocked || path.some((id, index) => this.stages[index]?.id !== id)) return
-          if (!message) continue
+          for (const section of prerequisite.sections || [prerequisite.id]) {
+            const message = await this.validateStep(section)
+            if (this.step !== from || this.busy || this.blocked ||
+              path.some((stage, index) => this.stages[index]?.id !== stage.id ||
+                this.stages[index]?.sections?.join() !== stage.sections?.join())) return
+            if (!message) continue
 
-          await this.moveTo(prerequisite)
-          this.stepError = message
-          await this.showInvalidField(prerequisite)
-          return
+            await this.moveTo(prerequisite.id)
+            this.stepError = message
+            await this.showInvalidField(section)
+            return
+          }
         }
         await this.moveTo(step)
       } finally {
@@ -199,12 +220,15 @@ export default {
       await this.$nextTick()
       const content = step === undefined ? this.$refs.content : this.$refs.content?.querySelector('[data-wizard-step="' + step + '"]')
       const error = content?.querySelector('.ant-form-item-has-error')
-      const stage = error?.closest('[data-wizard-step]')
+      const fieldSection = (error || (step !== undefined ? content : null))?.closest('[data-wizard-step]')
+      if (!fieldSection) return
+      const sectionId = Number(fieldSection.dataset.wizardStep)
+      const stage = this.stages.find(item => item.sections ? item.sections.includes(sectionId) : item.id === sectionId)
       if (!stage) return
-      const stepId = Number(stage.dataset.wizardStep)
-      if (this.step !== stepId) await this.moveTo(stepId)
-      error.scrollIntoView({ block: 'nearest' })
-      const control = error.querySelector('input, select, textarea, button, [tabindex="0"]')
+      if (this.step !== stage.id) await this.moveTo(stage.id)
+      const target = error || fieldSection
+      target.scrollIntoView({ block: 'nearest' })
+      const control = target.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]')
       if (control) control.focus({ preventScroll: true })
     }
   }
@@ -237,12 +261,12 @@ export default {
   overflow: auto;
   overscroll-behavior: contain;
 }
-.resource-create-wizard--split .kubernetes-wizard-main,
-.resource-create-wizard--split :deep(.kubernetes-create-summary) {
+.resource-create-wizard--split:not(.resource-create-wizard--grouped) .kubernetes-wizard-main,
+.resource-create-wizard--split:not(.resource-create-wizard--grouped) :deep(.kubernetes-create-summary) {
   scrollbar-width: none;
 }
-.resource-create-wizard--split .kubernetes-wizard-main::-webkit-scrollbar,
-.resource-create-wizard--split :deep(.kubernetes-create-summary::-webkit-scrollbar) {
+.resource-create-wizard--split:not(.resource-create-wizard--grouped) .kubernetes-wizard-main::-webkit-scrollbar,
+.resource-create-wizard--split:not(.resource-create-wizard--grouped) :deep(.kubernetes-create-summary::-webkit-scrollbar) {
   display: none;
 }
 .resource-create-wizard--split .kubernetes-wizard-main { padding-inline: 2px 8px; }
@@ -278,9 +302,9 @@ export default {
   margin-bottom: 16px;
   padding: 4px;
   overflow-x: auto;
-  scrollbar-width: none;
 }
-.resource-create-step-strip::-webkit-scrollbar { display: none; }
+.resource-create-step-strip:not(.workspace-scroll-region) { scrollbar-width: none; }
+.resource-create-step-strip:not(.workspace-scroll-region)::-webkit-scrollbar { display: none; }
 .resource-create-step-strip ol {
   display: flex;
   margin: 0;
@@ -338,5 +362,25 @@ export default {
 @media (max-width: 576px) {
   .resource-create-wizard { max-height: calc(100dvh - 155px); }
   .resource-create-wizard--split { height: calc(100dvh - 155px); }
+}
+.resource-create-wizard--grouped { height: calc(100dvh - 180px); max-height: calc(100dvh - 180px); }
+.resource-create-wizard--grouped .kubernetes-wizard-body { overflow: clip; }
+.resource-create-wizard--grouped .resource-create-step-strip { margin-bottom: 24px; padding-inline: 2px; }
+.resource-create-wizard--grouped .resource-create-step-strip ol { min-width: 100%; }
+.resource-create-wizard--grouped .resource-create-step-strip li + li { flex: 1 0 auto; }
+.resource-create-wizard--grouped .resource-create-step-strip li + li::before { flex: 1 0 12px; }
+.resource-create-summary-viewport,.resource-create-mobile-summary { overflow: auto; min-width: 0; min-height: 0; }
+.resource-create-summary-viewport { padding-inline-end: 6px; }
+.resource-create-mobile-summary { max-height: 180px; }
+.resource-create-mobile-summary :deep(.kubernetes-create-summary) { max-height: none; overflow: visible; }
+@media (max-width: 765px) {
+  .resource-create-wizard--grouped .resource-create-step-strip { max-height: 100px; overflow: auto; }
+  .resource-create-wizard--grouped .resource-create-step-strip ol { flex-direction: column; width: auto; gap: 4px; }
+  .resource-create-wizard--grouped .resource-create-step-strip li + li { flex: initial; }
+  .resource-create-wizard--grouped .resource-create-step-strip li + li::before { display: none; }
+  .resource-create-summary-viewport { display: none; }
+}
+@media (max-width: 576px) {
+  .resource-create-wizard--grouped { height: calc(100dvh - 160px); max-height: calc(100dvh - 160px); }
 }
 </style>

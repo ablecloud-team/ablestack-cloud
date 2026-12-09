@@ -20,7 +20,7 @@
     <section v-for="[title, rows] in sections" :key="title">
       <h3 v-if="title" class="network-form-group-label">{{ $t(title) }}</h3>
       <a-descriptions :column="1" bordered size="small">
-        <a-descriptions-item v-for="item in rows" :key="item.label" :label="$t(item.label)">{{ item.value || '—' }}</a-descriptions-item>
+        <a-descriptions-item v-for="item in rows" :key="item.label" :label="$t(item.label)">{{ item.value === 0 ? 0 : item.value || '—' }}</a-descriptions-item>
       </a-descriptions>
     </section>
   </div>

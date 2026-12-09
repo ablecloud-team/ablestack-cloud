@@ -320,7 +320,7 @@
 }
 
 /* Match the themed workbench selectors so this region owns both scrollbar colors. */
-.layout-content .workspace-scroll-region {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region {
   --workspace-scroll-thumb: transparent;
   scrollbar-width: thin;
   scrollbar-color: var(--workspace-scroll-thumb) transparent;
@@ -331,18 +331,18 @@
   --workspace-scroll-thumb: var(--ui-scroll-thumb);
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar-track,
-.layout-content .workspace-scroll-region::-webkit-scrollbar-corner {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-track,
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar-thumb,
-.layout-content .workspace-scroll-region::-webkit-scrollbar-thumb:hover {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-thumb,
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-thumb:hover {
   background: var(--workspace-scroll-thumb);
   border-color: transparent;
   background-clip: padding-box;
