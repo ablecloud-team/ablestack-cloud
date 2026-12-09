@@ -408,7 +408,12 @@ export default {
           : 'label.capacity.admission.allocated.limit'
         const { value, total } = capacity || {}
         return {
-          type, label, amountLabel, totalLabel, value, total,
+          type,
+          label,
+          amountLabel,
+          totalLabel,
+          value,
+          total,
           available: !!capacity,
           percent: total > 0 ? 100 * value / total : 0,
           reason: this.physicalCompute?.reason || 'label.capacity.admission.state.missing'
