@@ -270,6 +270,16 @@ export default {
           component: shallowRef(defineAsyncComponent(() => import('@/views/image/RegisterOrUploadIso.vue')))
         },
         {
+          api: 'listVmProcessToolsIsos',
+          selfManagedDialog: true,
+          icon: 'setting-outlined',
+          label: 'label.vmprocess.tools.manage',
+          listView: true,
+          popup: true,
+          show: () => store.getters.userInfo?.roletype === 'Admin' && 'updateVmProcessToolsIso' in store.getters.apis,
+          component: shallowRef(defineAsyncComponent(() => import('@/views/image/VmProcessToolsIsoManagement.vue')))
+        },
+        {
           api: 'getUploadParamsForIso',
           selfManagedDialog: true,
           icon: 'cloud-upload-outlined',

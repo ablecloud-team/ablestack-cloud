@@ -242,6 +242,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
 public class TemplateManagerImpl extends ManagerBase implements TemplateManager, TemplateApiService, Configurable {
+    @Inject
+    private com.cloud.vm.process.VmProcessToolsIsoRegistry processToolsIsoRegistry;
 
     @Inject
     private VMTemplateDao _tmpltDao;
@@ -1731,6 +1733,14 @@ public class TemplateManagerImpl extends ManagerBase implements TemplateManager,
             throw new InvalidParameterValueException("Please specify a valid ISO.");
         }
 
+        return processToolsIsoRegistry.withLock(() -> {
+            processToolsIsoRegistry.checkDeletion(template, zoneId);
+            return deleteUnprotectedIso(cmd, template, zoneId);
+        });
+    }
+
+    private boolean deleteUnprotectedIso(DeleteIsoCmd cmd, VMTemplateVO template, Long zoneId) {
+        long templateId = template.getId();
         // check if there is any VM using this ISO.
         if (!templateIsDeleteable(templateId)) {
             throw new InvalidParameterValueException("Unable to delete ISO, as it's used by other instances");

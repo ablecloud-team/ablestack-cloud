@@ -113,7 +113,7 @@ v-if="confirm"
       </template>
     </a-modal>
     <VmProcessProfilesDialog :visible="profilesDialog" :resource="resource" :platform="capability?.os?.family" @close="profilesDialog = false" @updated="profilesUpdated" />
-    <VmProcessToolsDialog :visible="toolsDialog" :resource="resource" :catalog="toolsDialogCatalog" :capability="toolsDialogCapability" @close="toolsDialog = false" @verified="refreshAll" />
+    <VmProcessToolsDialog :visible="toolsDialog" :resource="resource" @close="toolsDialog = false" @verified="refreshAll" />
   </div>
 </template>
 
@@ -146,7 +146,7 @@ export default {
   props: { resource: { type: Object, required: true }, active: { type: Boolean, default: false } },
   emits: ['open-iso'],
   data () {
-    return { profiles: [], profilesDialog: false, profilesAvailable: false, capability: null, toolsIso: null, toolsDialog: false, toolsDialogCatalog: null, toolsDialogCapability: null, capabilityLoading: false, refreshing: false, profilesLoading: false, initializing: this.active, disabled: false, rows: [], snapshotId: null, collectionStatus: null, observedAt: null, receivedAt: 0, ageSeconds: 0, total: 0, page: 1, pageSize: 10, search: '', keyword: '', sortBy: 'pid', descending: false, loading: false, errorText: '', snapshotFailure: null, selected: null, confirm: null, ack: false, submitting: false, operation: null, operationChecking: false, generation: 0, disposed: false }
+    return { profiles: [], profilesDialog: false, profilesAvailable: false, capability: null, toolsDialog: false, capabilityLoading: false, refreshing: false, profilesLoading: false, initializing: this.active, disabled: false, rows: [], snapshotId: null, collectionStatus: null, observedAt: null, receivedAt: 0, ageSeconds: 0, total: 0, page: 1, pageSize: 10, search: '', keyword: '', sortBy: 'pid', descending: false, loading: false, errorText: '', snapshotFailure: null, selected: null, confirm: null, ack: false, submitting: false, operation: null, operationChecking: false, generation: 0, disposed: false }
   },
   computed: {
     scopeKey () { return JSON.stringify([this.resource.id, this.$store.getters.userInfo?.id, this.$store.getters.project?.id, this.$store.state?.user?.token]) },
@@ -199,11 +199,9 @@ export default {
     storageKey () { return `vm-process-operation:${this.scopeKey}` },
     saveOperation () { try { if (this.operation && ['PENDING', 'UNKNOWN'].includes(this.operation.state)) sessionStorage.setItem(this.storageKey(), JSON.stringify(this.operation)); else sessionStorage.removeItem(this.storageKey()) } catch (_) {} },
     openToolsDialog () {
-      this.toolsDialogCatalog = this.toolsIso ? { ...this.toolsIso } : null
-      this.toolsDialogCapability = this.capability ? { ...this.capability } : null
       this.toolsDialog = true
     },
-    reset () { this.profiles = []; this.profilesAvailable = false; this.profilesDialog = false; this.capability = null; this.toolsIso = null; this.toolsDialog = false; this.initializing = false; this.disabled = false; this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.observedAt = null; this.receivedAt = 0; this.ageSeconds = 0; this.total = 0; this.selected = null; this.confirm = null; this.operation = null; this.errorText = ''; this.snapshotFailure = null; this.page = 1; this.keyword = ''; this.search = '' },
+    reset () { this.profiles = []; this.profilesAvailable = false; this.profilesDialog = false; this.capability = null; this.toolsDialog = false; this.initializing = false; this.disabled = false; this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.observedAt = null; this.receivedAt = 0; this.ageSeconds = 0; this.total = 0; this.selected = null; this.confirm = null; this.operation = null; this.errorText = ''; this.snapshotFailure = null; this.page = 1; this.keyword = ''; this.search = '' },
     deactivate () { this.profilesDialog = false; this.toolsDialog = false; this.generation++; clearInterval(this.tickTimer); clearInterval(this.refreshTimer); this.tickTimer = null; this.refreshTimer = null; this.confirm = null; this.loading = false; this.initializing = false; this.capabilityLoading = false; this.refreshing = false; this.profilesLoading = false; this.operationChecking = false; this.submitting = false },
     async activate () {
       if (this.disposed || !this.active) return
@@ -229,7 +227,6 @@ export default {
         if (!this.current(token)) return
         const response = result(json, 'getVirtualMachineProcessCapabilities')?.processcapability
         this.capability = response?.processstate || null
-        this.toolsIso = response?.toolsiso || null
         this.disabled = false
         this.errorText = ''
         if (refresh && this.rpcsReady) await this.refreshSnapshot(token)
@@ -238,7 +235,7 @@ export default {
         const message = errorMessage(error)
         this.disabled = /disabled/i.test(message)
         this.errorText = this.disabled ? '' : message
-        this.capability = null; this.toolsIso = null
+        this.capability = null
         const denied = [401, 403, 432, 531].includes(Number(error?.response?.data?.errorresponse?.errorcode || error?.response?.status))
         if (this.disabled || denied) { this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.snapshotFailure = null; this.total = 0; this.selected = null }
       } finally { if (this.current(token)) this.capabilityLoading = false }
