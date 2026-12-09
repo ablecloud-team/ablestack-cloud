@@ -14463,6 +14463,8 @@
   "label.capacity.admission.state.ready": "Current",
   "label.capacity.admission.state.partial": "Some hosts unavailable",
   "label.capacity.admission.state.missing": "No measurement",
+  "label.dashboard.compute.agent.connection.failed": "Agent connection failed",
+  "label.dashboard.compute.read.failed": "Failed to read compute usage",
   "label.capacity.admission.state.stale": "Expired",
   "label.capacity.admission.state.unsupported": "Unsupported",
   "message.capacity.admission.sample": "Placement telemetry is missing or out of date. Refresh the resource and retry when a current measurement appears.",

@@ -14471,6 +14471,8 @@
   "label.capacity.admission.state.ready": "최신",
   "label.capacity.admission.state.partial": "일부 호스트 측정 불가",
   "label.capacity.admission.state.missing": "측정값 없음",
+  "label.dashboard.compute.agent.connection.failed": "에이전트 연결 실패",
+  "label.dashboard.compute.read.failed": "컴퓨트 사용량 조회 실패",
   "label.capacity.admission.state.stale": "측정 만료",
   "label.capacity.admission.state.unsupported": "측정 미지원",
   "message.capacity.admission.sample": "배치 지표가 없거나 만료되었습니다. 자원을 새로 고쳐 최신 측정값을 확인한 후 다시 시도하세요.",

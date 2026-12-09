@@ -30,8 +30,8 @@ const Dashboard = {
 const Chart = { template: '<section><slot name="title" /><slot /></section>' }
 const Slot = { template: '<div><slot /></div>' }
 const Progress = {
-  props: ['percent', 'format'],
-  template: '<output :data-percent="percent">{{ format(percent) }}</output>'
+  props: ['percent', 'format', 'showInfo'],
+  template: '<output :data-percent="percent"><template v-if="showInfo !== false">{{ format(percent) }}</template></output>'
 }
 
 test('uses measured physical capacity and overprovisioned allocated capacity independently', async () => {
@@ -49,7 +49,7 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
     }
   })
   await wrapper.setData({
-    physicalCompute: { CPU: { value: 5000, total: 20000 }, MEMORY: { value: 8 * gib, total: 32 * gib } },
+    physicalCompute: { totals: { CPU: { value: 5000, total: 20000 }, MEMORY: { value: 8 * gib, total: 32 * gib } } },
     statsMap: {
       CPU: { capacityused: 9000, capacityallocated: 24000, capacitytotal: 40000 },
       MEMORY: { capacityused: 14 * gib, capacityallocated: 24 * gib, capacitytotal: 48 * gib },
@@ -61,7 +61,7 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
   expect(compute.findAll('strong').map(label => label.text())).toEqual([
     'label.cpuusedghz', 'label.cpuallocatedghz', 'label.memory.used', 'label.memoryallocated', 'label.gpu'
   ])
-  expect(compute.findAll('output').map(bar => bar.text())).toEqual(['25.00%', '60.00%', '25.00%', '50.00%', '25.00%'])
+  expect(compute.findAll('.capacity-dashboard-compute-track').map(bar => bar.text())).toEqual(['25.00%', '60.00%', '25.00%', '50.00%', '25.00%'])
   expect(compute.text()).toContain('5.00 GHz label.used | 20.00 GHz label.capacity.admission.physical.total')
   expect(compute.text()).toContain('24.00 GHz label.allocated | 40.00 GHz label.capacity.admission.allocated.limit')
   expect(compute.text()).toContain('8.00 GiB label.used | 32.00 GiB label.capacity.admission.physical.total')
@@ -74,12 +74,32 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
   expect(compute.findAll('strong').map(label => label.text())).not.toContain('label.gpu')
   expect(compute.findAll('output')).toHaveLength(4)
 
-  wrapper.vm.physicalCompute = null
-  wrapper.vm.statsMap = { CPU: { capacityused: 9000, capacitytotal: 0 } }
+  const bars = () => compute.findAll('.capacity-dashboard-compute-bar')
+  const tracks = () => bars().map(bar => bar.find('output').element)
+  const ratios = () => bars().map(bar => bar.find('.capacity-dashboard-compute-track').text())
+  const descriptions = () => bars().map(bar => bar.find('.capacity-dashboard-compute-details').text())
+  const originalTracks = tracks()
+  wrapper.vm.physicalCompute = { reason: 'label.dashboard.compute.agent.connection.failed' }
   await wrapper.vm.$nextTick()
-  expect(compute.text()).toContain('label.capacity.admission.state.missing')
+  tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
+  expect(ratios()).toEqual(['', '60.00%', '', '50.00%'])
+  expect(bars().map(bar => bar.find('output').attributes('data-percent'))).toEqual(['0', '60', '0', '50'])
+  expect(descriptions()[0]).toBe('label.dashboard.compute.agent.connection.failed')
+  expect(descriptions()[2]).toBe(descriptions()[0])
   expect(compute.text()).not.toContain('9.00 GHz')
-  expect(compute.findAll('output').map(bar => bar.text())).toEqual(['0%'])
+
+  wrapper.vm.physicalCompute = { totals: { CPU: { value: 0, total: 20000 }, MEMORY: { value: 8 * gib, total: 32 * gib } } }
+  await wrapper.vm.$nextTick()
+  tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
+  expect(ratios()).toEqual(['0.00%', '60.00%', '25.00%', '50.00%'])
+  expect(descriptions()[0]).toBe('0.00 GHz label.used | 20.00 GHz label.capacity.admission.physical.total')
+
+  wrapper.vm.physicalCompute = null
+  wrapper.vm.statsMap = {}
+  await wrapper.vm.$nextTick()
+  expect(bars()).toHaveLength(2)
+  expect(ratios()).toEqual(['', ''])
+  expect(descriptions()).toEqual(Array(2).fill('label.capacity.admission.state.missing'))
   wrapper.unmount()
 })
 
@@ -99,8 +119,9 @@ test('adds physical measurements across all cluster pages without using observat
   await CapacityDashboard.methods.listClusterCapacity.call(vm, { id: 'zone' }, vm.statsMap)
   expect(vm.readDashboard).toHaveBeenNthCalledWith(2, 'listClusters', { zoneid: 'zone', pagesize: 100, page: 2 }, expect.any(Function))
   expect(vm.data.clusters).toBe(3)
-  expect(vm.physicalCompute).toEqual({ CPU: { value: 30000, total: 100000 }, MEMORY: { value: 50000, total: 130000 } })
-  expect(vm.summarizePhysicalCompute([first, { id: 'd', capacityadmission: { state: 'PARTIAL', eligiblehosts: 2 } }])).toBeNull()
+  expect(vm.physicalCompute).toEqual({ totals: { CPU: { value: 30000, total: 100000 }, MEMORY: { value: 50000, total: 130000 } } })
+  expect(vm.summarizePhysicalCompute([first, { id: 'd', capacityadmission: { state: 'PARTIAL', eligiblehosts: 2 } }]))
+    .toEqual({ reason: 'label.capacity.admission.state.partial' })
 })
 
 test('adds already overprovisioned zone totals once and ignores tag-specific and stale responses', async () => {
@@ -125,4 +146,27 @@ test('adds already overprovisioned zone totals once and ignores tag-specific and
   await request.call(vm, { id: 'zone-a' }, false, scope)
   expect(vm.statsMap).toEqual({})
   expect(scope.CPU.capacitytotal).toBe(130000)
+})
+
+test.each([
+  [{ state: 'MISSING', eligiblehosts: 0, reason: 'AGENT_CONNECTION_LOST' }, 'label.dashboard.compute.agent.connection.failed'],
+  [{ state: 'READY', eligiblehosts: 2, reason: 'AGENT_CONNECTION_LOST' }, 'label.dashboard.compute.agent.connection.failed'],
+  [{ state: 'MISSING', eligiblehosts: 2, reason: 'UNRECOGNIZED' }, 'label.capacity.admission.state.missing'],
+  [{ state: 'MISSING', eligiblehosts: 2 }, 'label.capacity.admission.state.missing']
+])('reports the reason from the selected cluster observation %#', (observation, reason) => {
+  const result = CapacityDashboard.methods.summarizePhysicalCompute([{ allocationstate: 'Enabled', capacityadmission: observation }])
+  expect(result).toEqual({ reason })
+})
+
+test('records a cluster request failure only for the current zone', async () => {
+  const vm = {
+    statsMap: {},
+    physicalCompute: null,
+    readDashboard: jest.fn(async () => {})
+  }
+  const request = CapacityDashboard.methods.listClusterCapacity
+  await request.call(vm, { id: 'old' }, {})
+  expect(vm.physicalCompute).toBeNull()
+  await request.call(vm, { id: 'current' }, vm.statsMap)
+  expect(vm.physicalCompute).toEqual({ reason: 'label.dashboard.compute.read.failed' })
 })

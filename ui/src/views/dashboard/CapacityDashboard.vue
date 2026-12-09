@@ -180,25 +180,33 @@
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
           </div>
         </template>
-        <div v-for="bar in computeCapacityBars" :key="bar.label">
-          <div>
-            <strong>{{ $t(bar.label) }}</strong>
-          </div>
-          <template v-if="bar.available">
+        <div
+          v-for="bar in computeCapacityBars"
+          :key="bar.label"
+          class="capacity-dashboard-compute-bar"
+          role="group"
+          :aria-labelledby="'compute-' + bar.label"
+          :aria-describedby="'compute-details-' + bar.label">
+          <strong :id="'compute-' + bar.label">{{ $t(bar.label) }}</strong>
+          <div class="capacity-dashboard-compute-track">
             <a-progress
               status="active"
               :percent="bar.percent"
-              :format="() => bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%'"
+              :show-info="false"
+              aria-hidden="true"
               stroke-color="#52c41a"
               size="small"
-              style="width:95%; float: left"
             />
-            <br/>
-            <div style="text-align: center">
+            <span v-if="bar.available">{{ bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%' }}</span>
+          </div>
+          <div :id="'compute-details-' + bar.label" class="capacity-dashboard-compute-details">
+            <template v-if="bar.available">
               {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t(bar.totalLabel) }}
-            </div>
-          </template>
-          <div v-else>{{ $t('label.capacity.admission.state.missing') }}</div>
+            </template>
+            <template v-else>
+              {{ $t(bar.reason) }}
+            </template>
+          </div>
         </div>
       </chart-card>
     </a-col>
@@ -390,16 +398,21 @@ export default {
       if (this.statsMap.GPU?.capacitytotal > 0) {
         bars.push({ type: 'GPU', field: 'capacityused', label: 'label.gpu', amountLabel: 'label.used' })
       }
-      return bars.filter(({ type }) => this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
+      return bars.filter(({ type, field }) => field === 'capacityused' || this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
         const stat = this.statsMap[type]
         const measured = type !== 'GPU' && field === 'capacityused'
         // listCapacity already applies each cluster's overcommit ratio to the allocation denominator.
-        const capacity = measured ? this.physicalCompute?.[type] : { value: stat[field] ?? 0, total: stat.capacitytotal }
+        const capacity = measured ? this.physicalCompute?.totals?.[type] : { value: stat[field] ?? 0, total: stat.capacitytotal }
         const totalLabel = type === 'GPU' ? 'label.total' : measured
           ? 'label.capacity.admission.physical.total'
           : 'label.capacity.admission.allocated.limit'
         const { value, total } = capacity || {}
-        return { type, label, amountLabel, totalLabel, value, total, available: !!capacity, percent: total > 0 ? 100 * value / total : 0 }
+        return {
+          type, label, amountLabel, totalLabel, value, total,
+          available: !!capacity,
+          percent: total > 0 ? 100 * value / total : 0,
+          reason: this.physicalCompute?.reason || 'label.capacity.admission.state.missing'
+        }
       })
     },
     zoneSelectedKey () {
@@ -414,6 +427,9 @@ export default {
     this.fetchData()
   },
   watch: {
+    dashboardScope () {
+      this.physicalCompute = null
+    },
     '$route' (to, from) {
       if (to.name === 'dashboard') {
         this.fetchData()
@@ -474,22 +490,31 @@ export default {
       this.listEvents()
     },
     summarizePhysicalCompute (clusters) {
-      const observations = clusters.filter(cluster => cluster.allocationstate !== 'Disabled')
+      const selected = clusters.filter(cluster => cluster.allocationstate !== 'Disabled')
         .map(cluster => cluster.capacityadmission)
-        .filter(observation => observation?.eligiblehosts !== 0)
-      if (!observations.length) return null
+      // A disconnected host is excluded from eligiblehosts, including when the entire cluster is offline.
+      if (selected.some(observation => observation?.reason === 'AGENT_CONNECTION_LOST')) {
+        return { reason: 'label.dashboard.compute.agent.connection.failed' }
+      }
+      const observations = selected.filter(observation => observation?.eligiblehosts !== 0)
+      if (observations.some(observation => observation?.state === 'PARTIAL')) {
+        return { reason: 'label.capacity.admission.state.partial' }
+      }
+      if (!observations.length) return { reason: 'label.capacity.admission.state.missing' }
 
       const totals = { CPU: { value: 0, total: 0 }, MEMORY: { value: 0, total: 0 } }
       for (const observation of observations) {
-        if (observation?.state !== 'READY') return null
+        if (observation?.state !== 'READY') return { reason: 'label.capacity.admission.state.missing' }
         const { physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused } = observation
-        if (![physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused].every(Number.isFinite)) return null
+        if (![physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused].every(Number.isFinite)) {
+          return { reason: 'label.capacity.admission.state.missing' }
+        }
         totals.CPU.value += physicalcpuused
         totals.CPU.total += physicalcpu
         totals.MEMORY.value += physicalmemoryused
         totals.MEMORY.total += physicalmemory
       }
-      return totals
+      return { totals }
     },
     async listClusterCapacity (zone, capacities) {
       const clusters = new Map()
@@ -498,7 +523,11 @@ export default {
         await this.readDashboard('listClusters', { zoneid: zone.id, page, pagesize: 100 }, json => {
           response = json?.listclustersresponse
         })
-        if (capacities !== this.statsMap || !response) return
+        if (capacities !== this.statsMap) return
+        if (!response) {
+          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
+          return
+        }
         const entries = response.cluster || []
         const count = response.count ?? entries.length
         this.data.clusters = count
@@ -510,7 +539,10 @@ export default {
           this.physicalCompute = this.summarizePhysicalCompute([...clusters.values()])
           return
         }
-        if (clusters.size === previousSize) return
+        if (clusters.size === previousSize) {
+          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
+          return
+        }
       }
     },
     listCapacity (zone, latest, capacities) {
@@ -682,6 +714,20 @@ export default {
      text-align: center;
      white-space: nowrap;
      overflow: hidden;
+  }
+
+  &-compute-track {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5em;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &-compute-details {
+    min-height: 1.5em;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
 
   &-select {

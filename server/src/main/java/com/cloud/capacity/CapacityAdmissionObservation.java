@@ -64,13 +64,19 @@ public final class CapacityAdmissionObservation {
         StatsCollector stats = StatsCollector.getInstance();
         int eligible = 0;
         int measured = 0;
+        boolean agentConnectionLost = false;
         long cpu = 0;
         long cpuUsed = 0;
         long ram = 0;
         long ramUsed = 0;
         long earliest = Long.MAX_VALUE;
         for (Host host : hosts) {
-            if (host.getStatus() != Status.Up || host.getResourceState() != ResourceState.Enabled) {
+            if (host.getResourceState() != ResourceState.Enabled) {
+                continue;
+            }
+            Status status = host.getStatus();
+            if (status != Status.Up) {
+                agentConnectionLost |= status == Status.Disconnected || status == Status.Alert || status == Status.Down;
                 continue;
             }
             eligible++;
@@ -90,6 +96,9 @@ public final class CapacityAdmissionObservation {
         observation.put("state", measured == 0 ? "MISSING" : measured < eligible ? "PARTIAL" : "READY");
         observation.put("eligiblehosts", eligible);
         observation.put("measuredhosts", measured);
+        if (agentConnectionLost) {
+            observation.put("reason", "AGENT_CONNECTION_LOST");
+        }
         if (measured > 0) {
             observation.put("physicalcpu", cpu);
             observation.put("physicalcpuused", cpuUsed);
