@@ -3051,7 +3051,7 @@ export default {
             this.$t('label.zone'), this.$t('label.zoneid'), this.$t('label.ip'), this.$t('label.ipaddress'), this.$t('label.privateip'),
             this.$t('label.linklocalip'), this.$t('label.size'), this.$t('label.sizegb'), this.$t('label.current'),
             this.$t('label.created'), this.$t('label.order'), this.$t('label.networkname'), this.$t('label.kvdoenable'),
-            this.$t('label.usedfsbytes'), this.$t('label.qemuagentversion')].includes(column.title)
+            this.$t('label.qemuagentversion')].includes(column.title)
         })
         this.chosenColumns.splice(this.chosenColumns.length - 1, 1)
 

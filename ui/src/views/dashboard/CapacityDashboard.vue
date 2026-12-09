@@ -253,6 +253,15 @@
             <div v-if="statsMap[ctype]">
               <div>
                 <strong>{{ $t(ts[ctype]) }}</strong>
+                <a-tooltip
+                  v-if="ctype === 'VIRTUAL_NETWORK_PUBLIC_IP'"
+                  :title="$t('message.dashboard.public.ip.pool')"
+                  :trigger="['hover', 'click']"
+                >
+                  <button type="button" class="network-capacity-info" :aria-label="$t('label.dashboard.public.ip.pool.help')">
+                    <info-circle-outlined />
+                  </button>
+                </a-tooltip>
               </div>
               <a-progress
               status="active"
@@ -264,7 +273,7 @@
               />
               <br/>
               <div style="text-align: center">
-                {{ displayData(ctype, statsMap[ctype]?.capacityused) }} {{ $t('label.allocated') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
+                {{ displayData(ctype, statsMap[ctype]?.capacityused) }} {{ $t(ctype === 'VIRTUAL_NETWORK_PUBLIC_IP' ? 'label.dashboard.public.ip.pool.occupied' : 'label.allocated') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
               </div>
             </div>
           </div>
@@ -386,7 +395,7 @@ export default {
         OBJECT_STORAGE: 'label.object.storage',
         STORAGE: 'label.primary.storage.used',
         STORAGE_ALLOCATED: 'label.primary.storage.allocated',
-        VIRTUAL_NETWORK_PUBLIC_IP: 'label.public.ips',
+        VIRTUAL_NETWORK_PUBLIC_IP: 'label.dashboard.public.ip.pool',
         VLAN: 'label.vlan',
         VIRTUAL_NETWORK_IPV6_SUBNET: 'label.ipv6.subnets'
       }
@@ -698,6 +707,24 @@ export default {
 .center {
   display: block;
   text-align: center;
+}
+
+.network-capacity-info {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  vertical-align: middle;
+  cursor: help;
+
+  &:focus-visible {
+    outline: 2px solid var(--ui-action-primary-bg);
+  }
 }
 
 </style>
