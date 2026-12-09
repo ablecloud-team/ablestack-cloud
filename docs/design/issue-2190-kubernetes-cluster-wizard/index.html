@@ -1,0 +1,628 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mold 쿠버네티스 클러스터 생성 마법사 목업</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f5f7fa; --panel: #ffffff; --rail: #f7f9fc; --subtle: #f5f7fa; --input: #fff;
+  --line: #d9dfe7; --strong-line: #8a98a9; --text: #1f2937; --secondary: #4b5563; --muted: #596579;
+  --accent: #0969da; --primary: #0969da; --primary-hover: #0856b6; --on-primary: #fff; --active: #e6f4ff;
+  --focus: #0969da; --info-bg: #eaf4ff; --info-text: #0b3b66; --info-border: #91caff;
+  --good-bg: #f0f9eb; --good-text: #1f4d1d; --good-border: #9ac28f;
+  --warn-bg: #fff8e6; --warn-text: #5c3b00; --warn-border: #cda34d;
+  --error-bg: #fff1f0; --error-text: #8c2725; --error-border: #d67470;
+  --shadow: 0 18px 60px #1824351c, 0 2px 8px #1824350b;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --page: #161b22; --panel: #22282f; --rail: #1b2128; --subtle: #272e36; --input: #1b2128;
+  --line: #46505c; --strong-line: #778594; --text: #f0f3f6; --secondary: #c5ccd4; --muted: #a9b5c1;
+  --accent: #8ac2ff; --primary: #1267cc; --primary-hover: #0958b6; --on-primary: #fff; --active: #17375a;
+  --focus: #80bcff; --info-bg: #172b3d; --info-text: #d6ebff; --info-border: #3a7ab3;
+  --good-bg: #1b3024; --good-text: #d3f4dc; --good-border: #528461;
+  --warn-bg: #332a16; --warn-text: #ffe7a3; --warn-border: #927024;
+  --error-bg: #412726; --error-text: #ffcfca; --error-border: #ae6660;
+  --shadow: 0 18px 60px #0006, 0 2px 8px #0003;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body { word-break: keep-all; background: var(--page); color: var(--text); font: 14px/1.55 "Noto Sans KR", "Malgun Gothic", "Noto Sans CJK KR", system-ui, sans-serif; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, summary, select, input[type=checkbox], input[type=radio] { cursor: pointer; }
+button:disabled, select:disabled { cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--focus); outline-offset: 2px;
+}
+[hidden] { display: none !important; }
+h1, h2, h3, p { margin: 0; }
+button { border: 1px solid var(--strong-line); border-radius: 6px; background: var(--panel); min-height: 38px; padding: 6px 14px; font-weight: 600; white-space: nowrap; }
+button:hover:not(:disabled) { background: var(--subtle); }
+button:disabled { background: var(--subtle); color: var(--muted); border-color: var(--line); }
+.btn-primary, .btn-primary:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn-text { color: var(--accent); border-color: transparent; background: transparent; }
+.viewer { max-width: 1184px; padding: 0 22px 20px; margin: 0 auto; }
+.toolbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.brand strong { font-size: 18px; letter-spacing: -0.035em; }
+.brand span { color: var(--secondary); font-size: 12px; }
+.theme { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
+.theme button { border: 1px solid transparent; border-radius: 5px; min-height: 30px; background: transparent; color: var(--secondary); font-size: 12px; padding: 3px 10px; }
+.theme button[aria-pressed=true] { background: var(--panel); color: var(--text); border-color: var(--line); }
+.dialog {
+  display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; height: clamp(420px, calc(100dvh - 80px), 870px);
+  border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--panel); box-shadow: var(--shadow);
+}
+.dialog-head, .dialog-foot { display:flex; align-items:center; justify-content:space-between; gap: 14px; padding: 16px 22px; }
+.dialog-head { grid-row: 1; border-bottom: 1px solid var(--line); }
+.dialog-head h1 { font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -0.027em; }
+.dialog-head .type-title { color: var(--secondary); margin-top: 3px; font-size: 12px; }
+.reset { min-height: 32px; font-size: 12px; padding: 5px 10px; }
+.mobile-nav { grid-row: 2; display: none; }
+.shell { grid-row: 3; min-height: 0; min-width: 0; display: grid; grid-template-columns: 182px minmax(0,1fr) 230px; }
+.shell.no-summary { grid-template-columns: 182px minmax(0,1fr); }
+.steps, .summary { min-width: 0; min-height: 0; overflow: auto; background: var(--rail); }
+.steps { border-inline-end: 1px solid var(--line); padding: 20px 12px; }
+.step-group { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.step-group button { width: 100%; min-height: 44px; display: flex; gap: 9px; text-align: start; align-items: center; border-color: transparent; color: var(--secondary); background: transparent; padding: 6px 7px; white-space: normal; }
+.step-group button[aria-current=step] { background: var(--active); border-color: var(--info-border); color: var(--text); }
+.step-no { flex: 0 0 24px; font-size: 12px; min-height: 24px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--strong-line); font-variant-numeric: tabular-nums; }
+.step-group button[aria-current=step] .step-no { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.step-group button[data-complete=true] .step-no { color: var(--good-text); background: var(--good-bg); border-color: var(--good-border); }
+.step-group .step-label { line-height: 1.35; overflow-wrap: anywhere; }
+.step-sub { margin: 14px 6px 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
+.step-sub button { margin-top: 6px; padding-inline: 7px; display: block; width: 100%; text-align: start; white-space: normal; color: var(--secondary); border-color: transparent; }
+.step-sub button[aria-current=step] { background: var(--active); border-color: var(--info-border); color: var(--text); }
+.form-scroll { overflow: auto; min-height: 0; min-width: 0; padding: 22px 24px 26px; scrollbar-color: var(--strong-line) transparent; }
+.step-intro { margin-bottom: 19px; }
+.step-intro h2 { font-size: 22px; line-height: 1.25; letter-spacing: -0.03em; }
+.step-intro p { margin-top: 6px; color: var(--secondary); }
+.form-section { display: grid; gap: 10px; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
+.form-section:first-child { margin-top: 0; }
+.form-section h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
+.section-help, .field small, .help { color: var(--secondary); font-size: 12px; line-height: 1.55; }
+.section-help { margin-top: -5px; }
+.grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 14px; }
+.field { display: grid; align-content: start; gap: 5px; min-width: 0; }
+.field label { font-weight: 600; }
+.field.full, .form-section .full { grid-column: 1 / -1; }
+.req { font-weight: 700; color: var(--error-text); margin-inline-start: 3px; }
+.field :is(input, select, textarea), .search { width: 100%; min-width: 0; min-height: 38px; border: 1px solid var(--strong-line); background: var(--input); border-radius: 6px; padding: 7px 9px; }
+.field textarea { min-height: 66px; resize: vertical; }
+.field :is(input, textarea)::placeholder, .search::placeholder { color: var(--muted); opacity: 1; }
+.field :is(input, select, textarea):disabled { background: var(--subtle); color: var(--muted); }
+.field [aria-invalid=true] { border-color: var(--error-border); }
+.field .field-error { color: var(--error-text); }
+.choice-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+.choice { background: var(--panel); border: 1px solid var(--strong-line); border-radius: 7px; padding: 11px; display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; align-content: start; cursor: pointer; }
+.choice input, .check-row input, .pick input { margin: 4px 0 0; accent-color: var(--primary); }
+.choice:has(input:checked) { background: var(--active); border-color: var(--focus); }
+.choice b { font-weight: 700; }
+.choice small { grid-column: 2; color: var(--secondary); font-size: 12px; }
+.check-row { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 9px; align-items: start; padding: 10px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); cursor: pointer; }
+.check-row strong { font-weight: 650; }
+.check-row small { display: block; color: var(--secondary); margin-top: 2px; font-size: 12px; }
+.callout { padding: 9px 11px; border: 1px solid var(--info-border); background: var(--info-bg); color: var(--info-text); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.callout strong { display: block; margin-bottom: 2px; }
+.form-section + .callout { margin-top: 12px; }
+.inline-preview { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); }
+.inline-preview summary { font-weight: 600; color: var(--accent); }
+.inline-preview dl { margin: 8px 0 0; }
+.callout.good { background: var(--good-bg); border-color: var(--good-border); color: var(--good-text); }
+.callout.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.callout.error { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+.role { padding: 11px; display: grid; gap: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); }
+.role strong { font-size: 13px; }
+.split-line { border-top: 1px solid var(--line); padding-top: 9px; display: grid; gap: 8px; }
+.summary { padding: 20px 15px; border-inline-start: 1px solid var(--line); }
+.summary h2 { font-size: 14px; }
+.summary .cluster-name { font-size: 15px; font-weight: 700; margin: 6px 0 13px; overflow-wrap: anywhere; }
+.summary dl, .review-list { margin: 0; }
+.summary .pair { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
+.summary dt { font-size: 12px; color: var(--secondary); }
+.summary dd, .review-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.summary dd { font-weight: 600; font-size: 13px; }
+.mobile-summary { display: none; }
+.review-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.review-head button { min-height: 30px; padding: 3px 8px; }
+.review-list .pair { display: grid; grid-template-columns: minmax(115px,0.45fr) minmax(0,1fr); gap: 8px; border-top: 1px solid var(--line); padding: 7px 0; }
+.review-list dt { color: var(--secondary); }
+.review-list dd { font-weight: 600; }
+.result-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: start; }
+.pick { cursor: pointer; display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 9px 0; align-items: start; border-top: 1px solid var(--line); }
+.pick:last-child { border-bottom: 1px solid var(--line); }
+.pick strong, .pick small { display: block; overflow-wrap: anywhere; }
+.pick small { color: var(--secondary); }
+.vm-state { font-size: 12px; color: var(--secondary); }
+.dialog-foot { grid-row: 4; min-height: 64px; border-top: 1px solid var(--line); background: var(--panel); }
+.foot-status { color: var(--secondary); font-size: 12px; }
+.actions { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 950px) {
+  .shell, .shell.no-summary { grid-template-columns: 161px minmax(0,1fr); }
+  .summary { display: none; }
+  .mobile-summary { display: block; padding: 8px 11px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--rail); }
+  .mobile-summary summary { font-weight: 650; }
+  .mobile-summary dl { margin: 8px 0 0; }
+}
+@media (max-width: 640px) {
+  .viewer { padding: 0 8px 8px; }
+  .toolbar { min-height: 48px; }
+  .dialog { height: max(355px, calc(100dvh - 56px)); border-radius: 8px; }
+  .dialog-head, .dialog-foot { padding: 10px 12px; }
+  .dialog-head h1 { font-size: 16px; }
+  .reset { padding-inline: 7px; }
+  .mobile-nav { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 12px; }
+  .mobile-nav select { min-width: 0; flex: 1; background: var(--input); border: 1px solid var(--strong-line); border-radius: 5px; padding: 4px; }
+  .steps { display: none; }
+  .shell, .shell.no-summary { grid-template-columns: minmax(0,1fr); }
+  .form-scroll { padding: 14px 12px 20px; }
+  .form-section { padding: 12px; }
+  .form-section h3 { font-size: 14px; }
+  .step-intro h2 { font-size: 19px; }
+  .grid, .choice-grid { grid-template-columns: minmax(0,1fr); }
+  .dialog-foot { min-height: 58px; }
+  .foot-status { display: none; }
+  .actions { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+  .actions button { padding-inline: 9px; }
+  .review-list .pair { grid-template-columns: minmax(78px,0.45fr) minmax(0,1fr); }
+}
+</style>
+</head>
+<body>
+<div class="viewer">
+  <header class="toolbar">
+    <div class="brand"><strong>Mold</strong><span>검토용 목업</span></div>
+    <div class="theme" role="group" aria-label="화면 모드">
+      <button type="button" data-theme-button="light" aria-pressed="true">라이트</button>
+      <button type="button" data-theme-button="dark" aria-pressed="false">다크</button>
+    </div>
+  </header>
+  <section class="dialog" aria-labelledby="dialog-title" role="dialog">
+    <header class="dialog-head">
+      <div><h1 id="dialog-title">쿠버네티스 클러스터 생성</h1><p class="type-title" id="type-title"></p></div>
+      <button type="button" class="reset btn-text" data-action="reset">예시 초기화</button>
+    </header>
+    <div class="mobile-nav" id="mobile-nav"></div>
+    <div class="shell" id="shell">
+      <nav class="steps" id="steps" aria-label="마법사 단계"></nav>
+      <main class="form-scroll" id="form-scroll" aria-labelledby="step-title"></main>
+      <aside class="summary" id="summary" aria-label="클러스터 요약"></aside>
+    </div>
+    <footer class="dialog-foot">
+      <span class="foot-status" id="foot-status" role="status"></span>
+      <div class="actions" id="actions"></div>
+    </footer>
+  </section>
+</div>
+<script>
+'use strict'
+
+const $ = id => document.getElementById(id)
+const safe = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const caption = {managed:'Mold 관리형', external:'외부 관리형'}
+const zones = {'seoul':'서울 Zone', 'nsx':'부산 Zone · NSX', 'edge':'Edge Zone'}
+const catalogs = {
+  standard: {label:'표준 · 4 vCPU / 8 GiB', cpu:4, ram:8},
+  worker: {label:'컴퓨트 · 8 vCPU / 16 GiB', cpu:8, ram:16},
+  compact: {label:'소형 · 2 vCPU / 4 GiB', cpu:2, ram:4}
+}
+const variants = {
+  managed: [['basic','기본 정보'],['nodes','노드·스토리지'],['network','네트워크·접속'],['addons','부가 설정'],['review','생성 검토']],
+  external: [['basic','기본 정보'],['network','연결 정보'],['review','등록 검토']]
+}
+const descriptions = {
+  managed: {basic:'클러스터를 만들 위치와 쿠버네티스 실행 환경을 선택합니다.', nodes:'노드 수와 컴퓨트 오퍼링, 루트 디스크 조건을 확인합니다.',
+    network:'노드가 사용할 네트워크와 운영자 접속 방식을 선택합니다.', addons:'클러스터에 적용할 선택 기능을 설정합니다.', review:'생성할 노드와 설정을 확인합니다.'},
+  external: {basic:'외부에서 운영하는 클러스터의 등록 위치와 소유자를 정합니다.', network:'Mold에 저장할 연결 정보를 선택합니다.', review:'등록할 정보와 등록 이후 작업을 확인합니다.'}
+}
+const values = obj => Object.entries(obj)
+const names = {managed:'platform-k8s',external:'edge-platform'}
+const optionVersions = [['1.34.2','1.34.2'],['1.33.6','1.33.6'],['1.32.10','1.32.10']]
+const vms = [
+  {id:'a',name:'edge-k8s-worker-01',status:'실행 중'},
+  {id:'b',name:'edge-k8s-worker-02',status:'실행 중'},
+  {id:'c',name:'edge-k8s-control-01',status:'실행 중'}
+]
+function fresh (flow) {
+  const common = {name:names[flow],description:flow === 'managed' ? '플랫폼 서비스용 클러스터' : '외부 운영팀이 설치한 클러스터',
+    zone:'seoul',owner:'account',domain:'ROOT',account:'platform',project:'platform-ops',version:'1.34.2',key:'operations-key',
+    network:flow === 'managed' ? '' : 'edge-services'}
+  return flow === 'managed' ? {...common, hypervisor:'KVM',offering:'standard',root:40,workers:3,ha:false,control:3,advanced:false,
+    controlOffering:'',workerOffering:'worker',etcdOffering:'compact',controlTemplate:'',workerTemplate:'',etcdTemplate:'',
+    controlAffinity:'',workerAffinity:'spread-workers',etcdAffinity:'',etcd:3,lb:'',asn:'64520',cni:'',podCidr:'10.244.0.0/16',
+    csi:false,registry:false,registryUrl:'https://registry.example.net',registryUser:'',registryPassword:''}
+    : {...common,continueNodes:true,registered:false,linked:0}
+}
+const state = {
+  flow:'managed', step:'basic', forms:{managed:fresh('managed'),external:fresh('external')},
+  error:null, search:'', role:'worker', selected:new Set()
+}
+const form = () => state.forms[state.flow]
+const isManaged = () => state.flow === 'managed'
+const stages = () => variants[state.flow]
+const index = () => stages().findIndex(([step]) => step === state.step)
+const canUseHa = () => form().version !== '1.32.10'
+const showAsn = () => isManaged() && form().advanced && !form().network && form().zone !== 'nsx'
+function networkOptions () {
+  const f = form()
+  const custom = f.zone === 'edge' ? [['edge-services','Edge 서비스 네트워크'],['edge-tools','Edge 운영 네트워크']]
+    : [['edge-services','플랫폼 서비스 네트워크'],['admin-shared','관리 공유 네트워크']]
+  return [[ '', isManaged() ? '자동 구성' : '선택 안 함' ], ...custom]
+}
+const option = (pairs, key, fallback = '선택 안 함') => pairs.find(([value]) => value === key)?.[1] || fallback
+const ownerLabel = () => form().owner === 'project' ? form().project : form().domain + ' / ' + form().account
+const labelOffering = key => catalogs[key]?.label || '기본 오퍼링 사용'
+const offerOptions = values(catalogs).map(([id, row]) => [id, row.label])
+const netLabel = () => option(networkOptions(), form().network)
+const keyOptions = [['','선택 안 함'],['operations-key','operations-key'],['platform-ci','platform-ci']]
+const roleCaption = {control:'컨트롤',worker:'워커',etcd:'etcd'}
+function capacity () {
+  const f = form()
+  const counts = {control:(f.ha && canUseHa()) ? Number(f.control || 0) : 1, worker:Number(f.workers || 0), etcd:f.advanced ? Number(f.etcd || 0) : 0}
+  let cpu = 0, ram = 0
+  for (const [role, count] of Object.entries(counts)) {
+    const roleOffering = f.advanced ? f[role + 'Offering'] : ''
+    const offering = catalogs[roleOffering || f.offering]
+    cpu += offering.cpu * count
+    ram += offering.ram * count
+  }
+  return {counts,cpu,ram}
+}
+const pair = (title,value) => `<div class="pair"><dt>${safe(title)}</dt><dd>${safe(value || '미입력')}</dd></div>`
+const grid = (...rows) => `<div class="grid">${rows.join('')}</div>`
+const section = (title, content, help = '') => `<section class="form-section"><h3>${safe(title)}</h3>${help ? `<p class="section-help">${safe(help)}</p>` : ''}${content}</section>`
+function note (text, kind = '', heading = '') {
+  return `<div class="callout ${kind}">${heading ? `<strong>${safe(heading)}</strong>` : ''}${safe(text)}</div>`
+}
+function field (key, title, config = {}) {
+  const {type='text', list, help='', required=false, full=false, repaint=false, disabled=false, min, placeholder=''} = config
+  const id = 'field-' + key
+  const bad = state.error?.key === key
+  const f = form()
+  const attrs = `id="${id}" data-key="${key}" ${repaint?'data-repaint':''} ${required?'required':''} ${disabled?'disabled':''} ${bad?'aria-invalid="true"':''} ${(bad || help)?`aria-describedby="${id}-hint"`:''}`
+  let control
+  if (list) {
+    control = `<select ${attrs}>${list.map(([value,label]) => `<option value="${safe(value)}"${String(value) === String(f[key])?' selected':''}>${safe(label)}</option>`).join('')}</select>`
+  } else if (type === 'textarea') {
+    control = `<textarea ${attrs} placeholder="${safe(placeholder)}">${safe(f[key])}</textarea>`
+  } else {
+    control = `<input ${attrs} type="${type}" value="${safe(f[key])}"${min === undefined?'':` min="${min}"`} placeholder="${safe(placeholder)}"${type==='password'?' autocomplete="off"':''}>`
+  }
+  return `<div class="field${full?' full':''}"><label for="${id}">${safe(title)}${required?'<span class="req" aria-hidden="true">*</span>':''}</label>${control}${(bad || help)?`<small id="${id}-hint" ${bad?'class="field-error"':''}>${safe(bad?state.error.text:help)}</small>`:''}</div>`
+}
+function toggle (key, title, help) {
+  return `<label class="check-row"><input id="field-${key}" type="checkbox" data-key="${key}" data-repaint ${form()[key]?'checked':''}><span><strong>${safe(title)}</strong><small>${safe(help)}</small></span></label>`
+}
+function management () {
+  const purpose = {managed:'노드 VM을 배포하고 쿠버네티스를 구성합니다.',external:'운영 중인 클러스터를 Mold에 등록합니다.'}
+  return `<div class="choice-grid">${Object.keys(caption).map(flow => `<label class="choice"><input id="flow-${flow}" type="radio" name="management" data-flow="${flow}" ${state.flow===flow?'checked':''}><b>${caption[flow]}</b><small>${purpose[flow]}</small></label>`).join('')}</div>`
+}
+function basic () {
+  const f = form()
+  return section('관리 방식', management()) +
+    section('클러스터 정보', grid(field('name','클러스터 이름',{required:true}), field('description','설명',{type:isManaged()?'text':'textarea'}))) +
+    section('위치와 소유권', grid(
+      field('zone','Zone',{list:values(zones),required:true,repaint:true}),
+      field('owner','소유자 유형',{list:[['account','계정'],['project','프로젝트']],repaint:true}),
+      ...(f.owner === 'project'
+        ? [field('project','프로젝트',{list:[['platform-ops','platform-ops'],['edge-ops','edge-ops']],required:true})]
+        : [field('domain','도메인',{list:[['ROOT','ROOT'],['engineering','engineering']],required:true}),
+          field('account','계정',{list:[['platform','platform'],['operations','operations']],required:true})]))) +
+    (isManaged()
+      ? section('실행 환경', grid(field('hypervisor','하이퍼바이저',{list:[['KVM','KVM']],disabled:true,help:'선택한 Zone에서 지원하는 하이퍼바이저입니다.'}),
+        field('version','쿠버네티스 버전',{list:optionVersions,required:true,repaint:true})))
+      : note('Mold에 관리 정보를 저장합니다. 쿠버네티스 설치와 노드 조인은 외부 운영자가 수행합니다.'))
+}
+function roleCard (key, title) {
+  const templateChoices = [['','기본 템플릿 사용'],['rocky','Rocky Linux 노드 템플릿'],['ubuntu','Ubuntu 노드 템플릿']]
+  const affinityChoices = [['','선택 안 함'],['spread-workers','노드 분산'],['cluster-nodes','클러스터 노드 그룹']]
+  return `<div class="role"><strong>${safe(title)}</strong>${grid(
+    field(key+'Offering','컴퓨트 오퍼링',{list:[['','기본 오퍼링 사용'],...offerOptions]}),
+    field(key+'Template','VM 템플릿',{list:templateChoices}),
+    field(key+'Affinity','Affinity 그룹',{list:affinityChoices,full:true}))}</div>`
+}
+function managedNodes () {
+  const f = form()
+  const cap = capacity()
+  const haControl = canUseHa()
+    ? toggle('ha','고가용성 사용','컨트롤 노드 수를 지정할 수 있습니다.')
+    : note('선택한 쿠버네티스 버전은 고가용성을 지원하지 않습니다. 컨트롤 노드 한 대를 구성합니다.','info')
+  return section('기본 컴퓨트와 루트 디스크', grid(
+    field('offering','컴퓨트 오퍼링',{list:offerOptions,required:true,repaint:true}),
+    field('root','노드 루트 디스크 크기 (GiB)',{type:'number',min:8,help:'최소 8 GiB'}))) +
+    section('노드 수와 고가용성', haControl + grid(
+      f.ha && canUseHa() ? field('control','컨트롤 노드 수',{type:'number',required:true,min:1})
+        : `<div class="field"><strong>컨트롤 노드 수</strong><span>1대</span></div>`,
+      field('workers','워커 노드 수',{type:'number',required:true,min:1}))) +
+    section('역할별 고급 설정', toggle('advanced','고급 설정 사용','노드별 오퍼링, 템플릿, Affinity 그룹과 선택 기능을 설정합니다.') +
+      (f.advanced ? roleCard('control','컨트롤 노드') + roleCard('worker','워커 노드') +
+        grid(field('etcd','전용 etcd 노드 수',{type:'number',min:0,repaint:true,help:'0이면 전용 etcd를 추가하지 않습니다.'})) +
+        (Number(f.etcd)>0 ? roleCard('etcd','etcd 노드') : '') : '')) +
+    section('스토리지 배치 조건', note('루트 디스크 태그와 네트워크에 필요한 가상 라우터의 디스크 오퍼링 조건을 확인합니다. 네트워크를 변경하면 검토 단계에서 다시 확인합니다.')+
+      `<p class="help">${cap.counts.control+cap.counts.worker+cap.counts.etcd}대 · 노드당 ${safe(f.root || 8)} GiB 루트 디스크</p>` +
+      `<details class="inline-preview"><summary>배치 조건 상세</summary><dl class="review-list">
+      ${Object.entries(cap.counts).filter(([,count])=>count>0).map(([key])=>pair(roleCaption[key],labelOffering((f.advanced && f[key+'Offering']) || f.offering)+' · 스토리지 태그 없음')).join('')}
+      ${pair('가상 라우터','검토 단계에서 네트워크 기준 확인')}</dl></details>`)
+}
+function managedNetwork () {
+  const f = form()
+  return section('노드 네트워크', grid(
+    field('network','네트워크',{list:networkOptions(),repaint:true,full:true,help:f.network?'선택한 네트워크에 노드를 배치합니다.':'Zone의 기본 네트워크 오퍼링으로 구성합니다.'}),
+    showAsn() ? field('asn','AS 번호',{type:'number',min:1,help:'동적 라우팅 기본 오퍼링에서 사용하는 BGP AS 번호입니다.'}) : '')) +
+    section('운영자 접속', grid(
+      field('key','SSH 키 쌍',{list:keyOptions,help:'노드 VM에 접속할 때 사용합니다.'}),
+      f.ha && canUseHa() && f.zone!=='nsx' ? field('lb','외부 로드밸런서 IP',{placeholder:'192.0.2.20',help:'고가용성 컨트롤 플레인의 선택 주소입니다.'}) : ''))
+}
+function externalNetwork () {
+  const edge = form().zone === 'edge'
+  return section('연결 범위', grid(
+    field('network','네트워크',{list:networkOptions(),required:edge,full:true,help:edge?'Edge Zone에서는 네트워크가 필요합니다.':'등록 후 연결할 기존 VM의 검색 범위를 지정할 수 있습니다.'}))) +
+    section('선택 정보', grid(
+      field('version','쿠버네티스 버전',{list:[['','선택 안 함'],...optionVersions],help:'외부에서 운영 중인 버전을 기록합니다.'}),
+      field('key','SSH 키 쌍',{list:keyOptions,help:'등록 정보에 포함할 기존 키 쌍입니다.'})))
+}
+function previewValues () {
+  return [pair('POD_CIDR',form().podCidr),pair('AS_NUMBER',showAsn()?form().asn:'자동')].join('')
+}
+function addons () {
+  const f = form()
+  const networkAddons = f.advanced
+    ? section('네트워크 플러그인', grid(field('cni','CNI 구성',{list:[['','기본 구성'],['calico','Calico · 운영망 예시']],repaint:true,full:true}),
+        f.cni ? field('podCidr','POD_CIDR',{required:true,help:'선택한 CNI 구성에 사용하는 Pod 주소 범위입니다.'}) : '',
+        f.cni ? `<div class="field"><strong>AS_NUMBER</strong><span>${showAsn()?safe(f.asn || '자동'):'자동'}</span><small>네트워크 설정의 값을 사용합니다.</small></div>` : '') +
+        (f.cni ? `<details class="inline-preview"><summary>변수 치환 미리보기</summary><dl id="cni-preview-values" class="review-list">${previewValues()}</dl></details>` : '')) +
+      section('영구 볼륨', toggle('csi','CSI 사용','클러스터에서 영구 볼륨을 프로비저닝할 수 있도록 구성합니다.'))
+    : section('CNI와 CSI', note('고급 설정을 켜면 CNI 구성과 CSI를 선택할 수 있습니다.')+
+        '<div><button type="button" class="btn-text" data-go="nodes">노드·스토리지에서 고급 설정 열기</button></div>')
+  return networkAddons + section('프라이빗 레지스트리', toggle('registry','프라이빗 레지스트리 사용','노드에서 컨테이너 이미지를 가져올 주소와 인증 정보를 설정합니다.') +
+    (f.registry ? grid(field('registryUrl','레지스트리 주소',{full:true,type:'url'}),field('registryUser','사용자 이름'),field('registryPassword','비밀번호',{type:'password'})) : ''))
+}
+function reviewGroup (title, stage, rows) {
+  return `<section class="form-section"><div class="review-head"><h3>${safe(title)}</h3><button type="button" class="btn-text" data-go="${stage}" aria-label="${safe(title)} 수정">수정</button></div><dl class="review-list">${rows.map(([key,value]) => pair(key,value)).join('')}</dl></section>`
+}
+function review () {
+  const f = form()
+  const basic = [['클러스터 이름',f.name],['관리 방식',caption[state.flow]],['Zone · 소유권',zones[f.zone]+' · '+ownerLabel()]]
+  if (isManaged()) {
+    const {counts,cpu,ram} = capacity()
+    basic.push(['실행 환경',f.hypervisor+' · Kubernetes '+f.version])
+    return reviewGroup('기본 정보','basic',basic) + reviewGroup('노드·스토리지','nodes',[
+      ['노드 구성',`컨트롤 ${counts.control}대 · 워커 ${counts.worker}대 · etcd ${counts.etcd}대`],
+      ['할당 자원 합계',`${cpu} vCPU · ${ram} GiB 메모리`],['루트 디스크',`${f.root || 8} GiB / 노드`]]) +
+      reviewGroup('네트워크·접속','network',[
+        ['네트워크',netLabel()],['SSH 키 쌍',option(keyOptions,f.key)],
+        ...(showAsn()?[['AS 번호',f.asn]]:[]),...(f.ha&&canUseHa()&&f.zone!=='nsx'?[['외부 로드밸런서 IP',f.lb||'선택 안 함']]:[])]) +
+      reviewGroup('부가 설정','addons',[['CNI',f.advanced&&f.cni?'Calico · 운영망 예시':'기본 구성'],['CSI',f.advanced&&f.csi?'사용':'사용 안 함'],
+        ['프라이빗 레지스트리',f.registry?f.registryUrl:'사용 안 함']]) +
+      note('스토리지 배치 조건은 계획에 사용됩니다. 실제 Primary 풀과 파일시스템은 생성 후 노드 볼륨에서 확인할 수 있습니다.')
+  }
+  return reviewGroup('등록 정보','basic',basic) + reviewGroup('연결 정보','network',[
+    ['네트워크',netLabel()],['쿠버네티스 버전',f.version||'선택 안 함'],['SSH 키 쌍',option(keyOptions,f.key)]]) +
+    section('등록 후 작업', toggle('continueNodes','등록 후 기존 VM 연결','등록이 완료되면 VM과 노드 역할을 선택하는 화면을 엽니다.')+
+      note('등록은 관리 정보를 저장합니다. VM 배포와 쿠버네티스 설치·조인·Ready 확인은 외부 운영 환경에서 진행합니다.'))
+}
+function vmRows () {
+  const matches = vms.filter(vm => vm.name.toLowerCase().includes(state.search.trim().toLowerCase()))
+  return matches.length ? matches.map(vm => `<label class="pick"><input type="checkbox" data-vm="${vm.id}" ${state.selected.has(vm.id)?'checked':''}><span><strong>${safe(vm.name)}</strong><small>${safe(zones[form().zone])} · ${safe(netLabel())}</small></span><span class="vm-state">${vm.status}</span></label>`).join('')
+    : note('검색 조건에 맞는 VM이 없습니다.')
+}
+function vmLink () {
+  const role = title => `<label class="choice"><input type="radio" name="vmRole" data-role="${title}" ${state.role===title?'checked':''}><b>${roleCaption[title]}</b></label>`
+  return note(form().name+' 등록이 완료됐습니다. 선택한 기존 VM에 역할을 연결합니다.','good') +
+    section('노드 역할', `<div class="choice-grid">${role('worker')}${role('control')}</div>`, '한 번에 선택한 VM에는 같은 역할을 적용합니다.') +
+    section('기존 VM 선택', `<label for="vm-search">VM 이름 검색</label><input class="search" type="search" id="vm-search" data-search value="${safe(state.search)}" placeholder="이름으로 검색">
+      <div id="vm-rows">${vmRows()}</div><div class="help" id="selected-count" role="status">${state.selected.size}대 선택</div>`,
+    '등록한 Zone·소유권·네트워크 범위의 VM이 표시됩니다.') +
+    note('VM 연결은 Mold의 연결 정보를 저장합니다. 실제 Kubernetes 조인과 노드 상태는 외부 운영 환경에서 확인합니다.')
+}
+function result () {
+  if (isManaged()) {
+    return note('노드 VM 배포와 클러스터 구성 요청을 접수한 화면입니다.','good','생성 요청 접수') +
+      section('생성 요청', `<dl class="review-list">${pair('이름',form().name)}${pair('진행 상태','작업 진행 중')}${pair('다음 확인','쿠버네티스 클러스터 목록에서 상태 확인')}</dl>`)
+  }
+  const action = form().linked ? form().linked+'대 연결 완료' : '나중에 연결';
+  return note('외부 클러스터 관리 정보가 등록된 화면입니다.','good','클러스터 등록 완료') +
+    section('등록 결과',`<dl class="review-list">${pair('이름',form().name)}${pair('VM 연결',action)}${pair('쿠버네티스 운영','외부 운영 환경에서 상태 확인')}</dl>`)
+}
+function summaryHtml () {
+  const f = form()
+  const rows = [['관리 방식',caption[state.flow]],['Zone',zones[f.zone]],['소유권',ownerLabel()]]
+  if (f.version) rows.push(['쿠버네티스 버전',f.version])
+  if (isManaged() && index()>=1) {
+    const {cpu,ram} = capacity()
+    rows.push(['노드 할당량',cpu+' vCPU · '+ram+' GiB'])
+  }
+  if (state.step === 'network' || state.step === 'addons' || state.step === 'link') rows.push(['네트워크',netLabel()])
+  return `<dl>${rows.map(([l,v])=>pair(l,v)).join('')}</dl>`
+}
+function renderSummary () {
+  const code = summaryHtml()
+  $('summary').innerHTML = '<h2>설정 요약</h2><p class="cluster-name">'+safe(form().name||'이름 입력 전')+'</p>'+code
+  const mobile = $('mobile-summary-content')
+  if (mobile) mobile.innerHTML = code
+}
+function renderSteps () {
+  const completed = n => index()>n || state.step==='link' || state.step==='result'
+  const item = ([id,label], n) => `<li><button type="button" data-go="${id}" data-complete="${completed(n)}" ${id===state.step?'aria-current="step"':''}>
+    <span class="step-no" aria-hidden="true">${completed(n)?'✓':n+1}</span><span class="step-label">${label}</span>${completed(n)?'<span class="sr-only">완료</span>':''}</button></li>`
+  const after = isManaged() || !form().continueNodes ? '' : `<div class="step-sub">등록 후 작업
+    <button data-go="link" type="button" ${form().registered?'':'disabled'} ${state.step==='link'?'aria-current="step"':''}>기존 VM 연결</button></div>`
+  $('steps').innerHTML = '<ol class="step-group">'+stages().map(item).join('')+'</ol>'+after
+  const extra = state.step==='link'||state.step==='result'||state.step==='closed'
+    ? `<option value="${state.step}" selected>${{link:'기존 VM 연결',result:'완료 화면',closed:'검토 종료'}[state.step]}</option>` : ''
+  $('mobile-nav').innerHTML = '<label for="step-select">단계</label><select id="step-select">'+stages().map(([id,title],n) =>
+    `<option value="${id}" ${state.step===id?'selected':''}>${n+1}. ${title}</option>`).join('')+extra+'</select>'
+}
+function renderActions () {
+  const btn = (key,text,opts='') => `<button type="button" data-action="${key}" ${opts}>${text}</button>`
+  const primary = 'class="btn-primary"'
+  if (state.step === 'link') {
+    $('foot-status').textContent = '등록 후 선택 작업'
+    $('actions').innerHTML = btn('later','나중에 연결') + btn('attach','선택한 VM 연결', primary + (state.selected.size?'':' disabled'))
+  } else if (state.step === 'result' || state.step === 'closed') {
+    $('foot-status').textContent = '검토용 결과'
+    $('actions').innerHTML = btn('reset','다시 보기',primary)
+  } else {
+    $('foot-status').textContent = (index()+1)+' / '+stages().length+' 단계'
+    $('actions').innerHTML = btn('cancel','취소') + (index()>0?btn('previous','이전'):'') +
+      (state.step==='review'?btn('submit',isManaged()?'클러스터 생성':'클러스터 등록',primary):btn('next','다음',primary))
+  }
+}
+function render ({focus=false,scroll=false} = {}) {
+  const c = $('form-scroll')
+  const oldTop = c.scrollTop
+  const focusedId = document.activeElement?.id
+  const hasSummary = !['review','result','closed'].includes(state.step)
+  $('type-title').textContent = caption[state.flow]
+  $('shell').classList.toggle('no-summary',!hasSummary)
+  $('summary').hidden = !hasSummary
+  renderSteps()
+  let title = stages()[index()]?.[1]
+  let detail = descriptions[state.flow][state.step] || ''
+  let content = ''
+  switch (state.step) {
+    case 'basic': content=basic(); break
+    case 'nodes': content=managedNodes(); break
+    case 'network': content=isManaged()?managedNetwork():externalNetwork(); break
+    case 'addons': content=addons(); break
+    case 'review': content=review(); break
+    case 'link': title='기존 VM 연결'; detail='등록한 클러스터에 이미 존재하는 VM을 연결합니다.'; content=vmLink(); break
+    case 'result': title=isManaged()?'생성 요청 결과':'등록 결과'; content=result(); break
+    case 'closed': title='검토 종료'; content=note('전체 흐름을 다시 열어 확인할 수 있습니다.'); break
+  }
+  c.innerHTML = '<div class="step-intro"><h2 id="step-title" tabindex="-1">'+safe(title)+'</h2>'+
+    (detail?'<p>'+safe(detail)+'</p>':'')+'</div>'+
+    (hasSummary?'<details class="mobile-summary"><summary>설정 요약</summary><div id="mobile-summary-content"></div></details>':'')+
+    content
+  renderSummary()
+  renderActions()
+  c.scrollTop = scroll ? 0 : oldTop
+  if (focus) $('step-title').focus({preventScroll:true})
+  else if (focusedId && $(focusedId)) $(focusedId).focus({preventScroll:true})
+}
+function validate (step) {
+  const f = form()
+  const needed = (key, text) => ({key,text,step})
+  if (step === 'basic' && !f.name.trim()) return needed('name','클러스터 이름을 입력하세요.')
+  if (step === 'network' && !isManaged() && f.zone === 'edge' && !f.network) return needed('network','Edge Zone에서 사용할 네트워크를 선택하세요.')
+  if (step === 'nodes' && Number(f.workers) < 1) return needed('workers','워커 노드 수를 1대 이상 입력하세요.')
+  if (step === 'nodes' && f.root !== '' && Number(f.root) < 8) return needed('root','루트 디스크 크기를 8 GiB 이상 입력하세요.')
+  if (step === 'nodes' && f.ha && Number(f.control)<1) return needed('control','컨트롤 노드 수를 1대 이상 입력하세요.')
+  if (step === 'addons' && f.advanced && f.cni && !f.podCidr.trim()) return needed('podCidr','Pod CIDR을 입력하세요.')
+  return null
+}
+function showError (error) {
+  state.step=error.step
+  state.error=error
+  render({scroll:true})
+  $('field-'+error.key).focus()
+}
+function go (step) {
+  const from=index()
+  const to=stages().findIndex(([id]) => id===step)
+  if (to>from && from>=0) {
+    for (const [candidate] of stages().slice(0,to)) {
+      const invalid=validate(candidate)
+      if (invalid) return showError(invalid)
+    }
+  }
+  if (to<0 && !(step==='link' && !isManaged() && form().registered)) return
+  state.step=step
+  state.error=null
+  render({scroll:true,focus:true})
+}
+function finish () {
+  for (const [step] of stages()) {
+    const bad=validate(step)
+    if (bad) return showError(bad)
+  }
+  if (!isManaged()) form().registered=true
+  state.step=!isManaged()&&form().continueNodes?'link':'result'
+  render({scroll:true,focus:true})
+}
+function reset () {
+  state.forms.managed=fresh('managed')
+  state.forms.external=fresh('external')
+  state.selected.clear()
+  state.search=''
+  state.role='worker'
+  go('basic')
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest('button')
+  if (!button || button.disabled) return
+  if (button.dataset.themeButton) return setTheme(button.dataset.themeButton)
+  if (button.dataset.go) return go(button.dataset.go)
+  const action=button.dataset.action
+  if (action==='reset') reset()
+  if (action==='cancel') {state.step='closed'; render({scroll:true,focus:true})}
+  if (action==='previous') go(stages()[index()-1][0])
+  if (action==='next') go(stages()[index()+1][0])
+  if (action==='submit') finish()
+  if (action==='later' || action==='attach') {
+    if (action==='attach') form().linked=state.selected.size
+    state.step='result'
+    render({scroll:true,focus:true})
+  }
+})
+document.addEventListener('change', event => {
+  const target=event.target
+  if (target.id==='step-select') return go(target.value)
+  if (target.dataset.flow) {
+    state.flow=target.dataset.flow
+    state.error=null
+    return render({scroll:true})
+  }
+  if (target.dataset.role) {state.role=target.dataset.role; return}
+  if (target.dataset.vm) {
+    if (target.checked) state.selected.add(target.dataset.vm)
+    else state.selected.delete(target.dataset.vm)
+    $('selected-count').textContent=state.selected.size+'대 선택'
+    return renderActions()
+  }
+  const key=target.dataset.key
+  if (!key) return
+  form()[key]=target.type==='checkbox'?target.checked:target.value
+  if (['zone','owner','domain','account','project'].includes(key)) {
+    form().network=''
+    if (isManaged()) {
+      form().cni=''
+      form().controlAffinity=form().workerAffinity=form().etcdAffinity=''
+    }
+  }
+  if (key==='version' && isManaged() && !canUseHa()) form().ha=false
+  if (state.error?.key === key && validate(state.step)?.key !== key) {
+    state.error=null
+    return render()
+  }
+  if (target.hasAttribute('data-repaint')) render()
+  else renderSummary()
+})
+document.addEventListener('input', event => {
+  const target=event.target
+  if (target.hasAttribute('data-search')) {
+    state.search=target.value
+    $('vm-rows').innerHTML=vmRows()
+  }
+  if (target.dataset.key && ['text','number','textarea','url','password'].includes(target.type)) {
+    form()[target.dataset.key]=target.value
+    renderSummary()
+    if (target.dataset.key==='podCidr' && $('cni-preview-values')) $('cni-preview-values').innerHTML=previewValues()
+  }
+})
+function setTheme (theme) {
+  document.documentElement.dataset.theme=theme
+  document.querySelectorAll('[data-theme-button]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.themeButton===theme))
+  })
+}
+setTheme(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')
+render()
+
+</script>
+</body>
+</html>
