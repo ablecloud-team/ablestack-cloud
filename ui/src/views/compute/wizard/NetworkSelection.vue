@@ -83,7 +83,7 @@
     <mold-dialog
       v-if="showCreateForm"
       :title="$t('label.add.network')"
-      :width="600"
+      size="md"
       :closable="!creatingNetwork"
       :keyboard="!creatingNetwork"
       form-actions
@@ -239,6 +239,7 @@ export default {
       } else {
         return {
           type: 'checkbox',
+          preserveSelectedRowKeys: Boolean(this.creationOwner),
           selectedRowKeys: this.selectedRowKeys,
           onChange: (rows) => {
             this.selectedRowKeys = rows
@@ -307,7 +308,7 @@ export default {
           this.$emit('select-network-item', this.selectedRowKeys)
           return
         }
-        if (this.preFillContent.networkids && this.items && this.items.length > 0) {
+        if (this.preFillContent.networkids && !this.createdNetworkId && this.items && this.items.length > 0) {
           this.applyPreFillSelection()
           return
         }

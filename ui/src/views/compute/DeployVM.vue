@@ -2259,8 +2259,12 @@ export default {
 
         this.zone = _.find(this.options.zones, (option) => option.id === this.instanceConfig.zoneid)
         this.affinityGroups = affinitySelectionGroups(instanceConfig.affinitygroupids, [...this.affinityGroups, ...this.options.affinityGroups])
-        // this.networks = this.getSelectedNetworksWithExistingConfig(_.filter(this.options.networks, (option) => _.includes(instanceConfig.networkids, option.id)))
-        this.networks = _.filter(this.options.networks, (option) => _.includes(instanceConfig.networkids, option.id))
+        const selectedNetworkIds = new Set(instanceConfig.networkids)
+        const selectedNetworks = new Map(this.networks.filter(network => selectedNetworkIds.has(network.id)).map(network => [network.id, network]))
+        for (const network of this.options.networks) {
+          if (selectedNetworkIds.has(network.id)) selectedNetworks.set(network.id, { ...network, ...selectedNetworks.get(network.id) })
+        }
+        this.networks = [...selectedNetworks.values()]
 
         this.diskOffering = this.isoRootOfferingStrict && this.mappedRootOffering ? this.mappedRootOffering : _.find(this.options.diskOfferings, (option) => option.id === instanceConfig.diskofferingid)
         this.sshKeyPair = _.find(this.options.sshKeyPairs, (option) => option.name === instanceConfig.keypair)

@@ -191,7 +191,25 @@ body .mold-dialog.network-rule-dialog .form__item--full { grid-column: ~"1 / -1"
   .kubernetes-scale-summary { grid-template-columns: 1fr; }
 }
 
+.mold-dialog .ant-modal-body:has(.create-wizard-scroll-layout) {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+
+  > .mold-dialog-focus-content,
+  > .form-layout,
+  .form-layout > .ant-spin-nested-loading,
+  .form-layout > .ant-spin-nested-loading > .ant-spin-container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
 .create-wizard-scroll-layout {
+  flex: 1 1 auto;
+  min-height: 0;
   height: calc(100dvh - 180px);
   max-height: calc(100dvh - 180px);
 
