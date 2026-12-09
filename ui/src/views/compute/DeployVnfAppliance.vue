@@ -41,6 +41,7 @@
           <span>{{ $t('message.select.a.zone') }}</span><br/>
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
             <zone-block-radio-group-select
+              block-size="medium"
               :items="zones"
               :selectedValue="form.zoneid"
               @change="onSelectZoneId" />

@@ -134,6 +134,7 @@
 .mold-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .mold-form-full { grid-column: ~"1 / -1"; }
 /* Keep vertical grid fields stacked when AntD applies mobile column flex-basis. */
+.create-wizard-scroll-layout .ant-form-vertical .mold-form-grid > .ant-form-item,
 .mold-form-dialog.ant-form-vertical .mold-form-grid > .ant-form-item {
   flex-wrap: nowrap;
   > .ant-form-item-label,

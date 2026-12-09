@@ -63,6 +63,7 @@
         <div class="mold-form-grid">
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
             <zone-block-radio-group-select
+              block-size="medium"
               :items="zones"
               :selectedValue="form.zoneid"
               @change="onSelectZoneId" />
@@ -116,7 +117,7 @@
           </a-form-item>
         </div>
         <div v-if="!isNormalUserOrProject" class="vm-deployment-owner">
-          <h4 class="network-form-group-label">{{ $t('label.assigning.vms') }}</h4>
+          <h4 class="network-form-group-label">{{ $t('label.owner') }}</h4>
           <ownership-selection
             safe-scope
             @fetch-owner="fetchOwnerOptions"/>

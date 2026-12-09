@@ -52,6 +52,7 @@
           <span>{{ $t('message.select.a.zone') }}</span><br/>
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
             <zone-block-radio-group-select
+              block-size="medium"
               :items="zones"
               :selectedValue="form.zoneid"
               @change="onSelectZoneId" />
@@ -488,7 +489,7 @@
         </div>
       </section>
       <section v-show="activeWizardSectionIds.has(10)" class="resource-create-section" data-wizard-step="10">
-        <h3 class="network-form-group-label">{{ $t('label.scaleup.policies') }}</h3>
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.stage.scale.out') }}</h3>
         <label>{{ $t('message.scaleup.policies') }}</label>
         <a-divider/>
         <div class="form autoscale-policy-toolbar">
@@ -629,7 +630,7 @@
         </div>
       </section>
       <section v-show="activeWizardSectionIds.has(11)" class="resource-create-section" data-wizard-step="11">
-        <h3 class="network-form-group-label">{{ $t('label.scaledown.policies') }}</h3>
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.stage.scale.in') }}</h3>
         <label>{{ $t('message.scaledown.policies') }}</label>
         <a-divider/>
         <div class="form autoscale-policy-toolbar">
@@ -1279,8 +1280,8 @@ export default {
         ] : [],
         network: [['label.loadbalancing', this.loadbalancer?.name]],
         policies: [
-          ['label.scaleup.policies', [['label.name', this.scaleUpPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]],
-          ['label.scaledown.policies', [['label.name', this.scaleDownPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]]
+          ['label.vm.wizard.stage.scale.out', [['label.name', this.scaleUpPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]],
+          ['label.vm.wizard.stage.scale.in', [['label.name', this.scaleDownPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]]
         ],
         advanced: [['label.sshkeypairs', (this.sshKeyPairs || []).join(', ')]]
       })
@@ -1302,8 +1303,8 @@ export default {
         { id: 7, label: 'label.loadbalancing', available: this.networks.length > 0 },
         { id: 8, label: 'label.security.groups', available: this.showSecurityGroupSection },
         { id: 9, label: 'label.ovf.properties', available: hasTemplateProperties },
-        { id: 10, label: 'label.scaleup.policies' },
-        { id: 11, label: 'label.scaledown.policies' },
+        { id: 10, label: 'label.vm.wizard.stage.scale.out' },
+        { id: 11, label: 'label.vm.wizard.stage.scale.in' },
         { id: 12, label: 'label.vm.wizard.advanced' },
         { id: 14, label: 'label.license.agreements', available: hasTemplateLicenses }
       ].filter(stage => !('available' in stage) || stage.available)
@@ -3376,40 +3377,41 @@ export default {
   .form.autoscale-policy-toolbar {
     flex-direction: row;
     align-items: center;
-    flex-wrap: wrap;
     gap: 8px;
-    margin-inline-end: 0;
   }
 
-  .autoscale-policy-select { flex: 1 1 200px; max-width: 100%; }
+  .autoscale-policy-select { flex: 1 1 200px; min-width: 0; max-width: 100%; }
 
   .form {
     display: flex;
-    margin-right: -20px;
+    flex-wrap: wrap;
+    gap: 12px;
     margin-bottom: 20px;
     flex-direction: column;
-    align-items: flex-start;
 
     @media (min-width: 760px) {
       flex-direction: row;
+      align-items: flex-start;
+    }
+
+    > .ant-form-item {
+      min-width: 0;
+      max-width: 100%;
     }
 
     &__item {
       display: flex;
       flex-direction: column;
-      flex: 1;
-      padding-right: 20px;
-      margin-bottom: 20px;
+      min-width: 0;
 
       @media (min-width: 760px) {
-        margin-bottom: 0;
+        flex: 1 1 124px;
       }
 
       input,
       .ant-select {
         margin-top: auto;
       }
-
     }
 
     &__label {
