@@ -31,6 +31,39 @@ describe('Components > View > ResourceContextMenu.vue', () => {
     wrapper.unmount()
   })
 
+  it('reclamps an open menu when its content grows and disconnects on close', async () => {
+    const originalObserver = global.ResizeObserver
+    const observe = jest.fn()
+    const disconnect = jest.fn()
+    let resize
+    global.ResizeObserver = jest.fn(callback => {
+      resize = callback
+      return { observe, disconnect }
+    })
+    const width = window.innerWidth
+    const height = window.innerHeight
+    const wrapper = shallowMount(ResourceContextMenu, {
+      props: { position: { x: width - 40, y: height - 45 } },
+      global: { stubs: { teleport: true } }
+    })
+    const menu = wrapper.get('.resource-context-menu').element
+    const rect = jest.spyOn(menu, 'getBoundingClientRect').mockReturnValue({ width: 30, height: 30 })
+    try {
+      await wrapper.vm.$nextTick()
+      expect(observe).toHaveBeenCalledWith(menu)
+      expect(wrapper.vm.menuStyle.top).toBe(`${height - 45}px`)
+      rect.mockReturnValue({ width: 120, height: 180 })
+      resize()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.vm.menuStyle.left).toBe(`${width - 128}px`)
+      expect(wrapper.vm.menuStyle.top).toBe(`${height - 188}px`)
+    } finally {
+      wrapper.unmount()
+      global.ResizeObserver = originalObserver
+    }
+    expect(disconnect).toHaveBeenCalledTimes(1)
+  })
+
   describe('handleWindowScroll()', () => {
     it('keeps the menu open while its own scroll container scrolls', () => {
       const close = jest.fn()

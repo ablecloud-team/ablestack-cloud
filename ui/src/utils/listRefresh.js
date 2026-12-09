@@ -70,8 +70,9 @@ export function canRefreshList (element) {
   if (root && root.nodeType !== 1) {
     root = root.nextElementSibling
   }
+  // Context menus are teleported to the document just like modals.
   return !!root?.getClientRects?.().length &&
     !root.querySelector?.('input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):focus, textarea:focus, [contenteditable="true"]:focus, [data-list-editing="true"]') &&
     root.getAttribute?.('data-list-editing') !== 'true' &&
-    !Array.from(document.querySelectorAll('.ant-modal-wrap')).some(el => el.getClientRects().length && getComputedStyle(el).display !== 'none')
+    !Array.from(document.querySelectorAll('.ant-modal-wrap, .resource-context-menu')).some(el => el.getClientRects().length && getComputedStyle(el).display !== 'none')
 }

@@ -67,6 +67,26 @@ describe('list refresh scheduling', () => {
     jest.advanceTimersByTime(1); await flush()
     expect(refresh).toHaveBeenCalledTimes(2)
   })
+  it('keeps a visible teleported context menu open across refresh intervals and resumes on close', async () => {
+    const root = document.createElement('div')
+    const menu = document.createElement('div')
+    menu.className = 'resource-context-menu'
+    root.getClientRects = menu.getClientRects = () => [{ width: 100, height: 100 }]
+    document.body.append(root, menu)
+    const refresh = jest.fn().mockResolvedValue(undefined)
+    try {
+      controller = createListRefresh({ refresh, active: () => canRefreshList(root) })
+      jest.advanceTimersByTime(30000)
+      expect(refresh).not.toHaveBeenCalled()
+      menu.remove()
+      jest.advanceTimersByTime(10000)
+      await flush()
+      expect(refresh).toHaveBeenCalledTimes(1)
+    } finally {
+      menu.remove()
+      root.remove()
+    }
+  })
   it('keeps keys stable across status changes and distinguishes scoped names', () => {
     expect(listRowKey({ id: 'a', state: 'Running' })).toBe(listRowKey({ id: 'a', state: 'Stopped' }))
     expect(listRowKey({ name: 'same', account: 'a' })).not.toBe(listRowKey({ name: 'same', account: 'b' }))
