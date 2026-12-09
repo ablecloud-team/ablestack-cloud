@@ -340,6 +340,10 @@ public interface StorageManager extends StorageService {
 
     List<StoragePoolHostVO> findStoragePoolsConnectedToHost(long hostId);
 
+    default boolean isStorageMountUnavailable(Host host, StoragePool pool) {
+        return false;
+    }
+
     boolean canHostAccessStoragePool(Host host, StoragePool pool);
 
     boolean canHostPrepareStoragePoolAccess(Host host, StoragePool pool);

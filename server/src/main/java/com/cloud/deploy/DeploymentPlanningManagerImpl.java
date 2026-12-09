@@ -700,6 +700,13 @@ StateListener<State, VirtualMachine.Event, VirtualMachine>, Configurable {
                 return dest;
             }
         }
+        for (List<StoragePool> pools : suitableVolumeStoragePools.values()) {
+            if (!pools.isEmpty() && pools.stream().allMatch(pool -> _storageMgr.isStorageMountUnavailable(host, pool))) {
+                throw new InsufficientServerCapacityException(String.format(
+                        "GFS2 storage pool %s is unavailable on host %s. Verify the Pacemaker-managed GFS2 mount on that host.",
+                        pools.get(0).getName(), host.getName()), Host.class, host.getId());
+            }
+        }
         logger.debug("Cannot deploy VM [{}] under host [{}], because no suitable pools were found.", vmProfile, host);
         return null;
     }
@@ -1731,6 +1738,9 @@ StateListener<State, VirtualMachine.Event, VirtualMachine>, Configurable {
     }
 
     protected boolean hostCanAccessSPool(Host host, StoragePool pool) {
+        if (_storageMgr.isStorageMountUnavailable(host, pool)) {
+            return false;
+        }
         if (!_storageMgr.checkIfHostAndStoragePoolHasCommonStorageAccessGroups(host, pool)) {
             if (logger.isDebugEnabled()) {
                 logger.debug(String.format("StoragePool %s and host %s does not have matching storage access groups", pool, host));

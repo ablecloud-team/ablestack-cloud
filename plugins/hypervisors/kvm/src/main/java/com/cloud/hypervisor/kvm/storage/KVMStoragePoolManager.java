@@ -38,6 +38,7 @@ import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.LogManager;
 import org.reflections.Reflections;
 
+import com.cloud.agent.api.storage.CheckGfs2MountsCommand.Mount;
 import com.cloud.agent.api.to.DiskTO;
 import com.cloud.agent.api.to.VirtualMachineTO;
 import com.cloud.hypervisor.kvm.resource.KVMHABase;
@@ -54,6 +55,29 @@ import com.cloud.utils.exception.CloudRuntimeException;
 import com.cloud.vm.VirtualMachine;
 
 public class KVMStoragePoolManager {
+    private final Map<String, Mount> gfs2Mounts = new ConcurrentHashMap<>();
+
+    public Map<String, String> checkGfs2Mounts(Map<String, Mount> mounts) {
+        gfs2Mounts.putAll(mounts);
+        Map<String, String> failures = new HashMap<>();
+        mounts.forEach((uuid, mount) -> {
+            String failure = Gfs2MountHealth.check(mount);
+            if (failure != null) {
+                failures.put(uuid, failure);
+            }
+        });
+        return failures;
+    }
+
+    private void requireGfs2Mount(String uuid) {
+        Mount mount = gfs2Mounts.get(uuid);
+        if (mount != null) {
+            String failure = Gfs2MountHealth.check(mount);
+            if (failure != null) {
+                throw new CloudRuntimeException("GFS2 pool " + uuid + ": " + failure);
+            }
+        }
+    }
     protected Logger logger = LogManager.getLogger(getClass());
     protected static final String KVM_HA_ON_STORAGE_HEARTBEAT = "kvm.ha.on.storage.heartbeat";
 
@@ -169,6 +193,7 @@ public class KVMStoragePoolManager {
 
     public boolean connectPhysicalDisk(StoragePoolType type, String poolUuid, String volPath, Map<String, String> details) {
         StorageAdaptor adaptor = getStorageAdaptor(type);
+        requireGfs2Mount(poolUuid);
         KVMStoragePool pool = adaptor.getStoragePool(poolUuid);
 
         return adaptor.connectPhysicalDisk(volPath, pool, details, false);
@@ -324,6 +349,7 @@ public class KVMStoragePoolManager {
     }
 
     private KVMStoragePool getStoragePoolLocked(StoragePoolType type, String uuid, boolean refreshInfo, boolean addDetails) {
+        requireGfs2Mount(uuid);
         StorageAdaptor adaptor = getStorageAdaptor(type);
         KVMStoragePool pool = null;
         try {
@@ -513,6 +539,7 @@ public class KVMStoragePoolManager {
 
     public boolean disconnectPhysicalDisk(StoragePoolType type, String poolUuid, String volPath) {
         StorageAdaptor adaptor = getStorageAdaptor(type);
+        requireGfs2Mount(poolUuid);
         KVMStoragePool pool = adaptor.getStoragePool(poolUuid);
 
         return adaptor.disconnectPhysicalDisk(volPath, pool);

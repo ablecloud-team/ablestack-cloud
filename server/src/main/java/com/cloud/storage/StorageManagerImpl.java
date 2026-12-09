@@ -47,7 +47,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
@@ -162,6 +166,7 @@ import com.cloud.agent.api.DeleteStoragePoolCommand;
 import com.cloud.agent.api.GetStoragePoolCapabilitiesAnswer;
 import com.cloud.agent.api.GetStoragePoolCapabilitiesCommand;
 import com.cloud.agent.api.GetStorageStatsAnswer;
+import com.cloud.agent.api.storage.CheckGfs2MountsCommand;
 import com.cloud.agent.api.GetStorageStatsCommand;
 import com.cloud.agent.api.GetVolumeStatsAnswer;
 import com.cloud.agent.api.GetVolumeStatsCommand;
@@ -448,6 +453,12 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
     protected SearchBuilder<StoragePoolVO> LocalStorageSearch;
 
     ScheduledExecutorService _executor = null;
+
+    private static final long GFS2_OBSERVATION_AGE = TimeUnit.SECONDS.toNanos(30);
+    private final Map<List<Long>, Gfs2Observation> gfs2Observations = new ConcurrentHashMap<>();
+    private final Set<Long> gfs2ChecksInFlight = ConcurrentHashMap.newKeySet();
+    private final ExecutorService gfs2CheckExecutor = new ThreadPoolExecutor(0, 16, 30, TimeUnit.SECONDS,
+            new SynchronousQueue<>(), new NamedThreadFactory("Gfs2MountMonitor"));
     int _storagePoolAcquisitionWaitSeconds = 1800; // 30 minutes
     int _downloadUrlCleanupInterval;
     int _downloadUrlExpirationInterval;
@@ -678,7 +689,7 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
                 VMInstanceVO vmInstance = _vmInstanceDao.findById(vmId);
                 if (vmInstance != null) {
                     Long hostId = vmInstance.getHostId();
-                    if (hostId != null && !avoidHosts.contains(vmInstance.getHostId())) {
+                    if (hostId != null && !avoidHosts.contains(hostId) && !isStorageMountUnavailable(_hostDao.findById(hostId), poolVO)) {
                         return hostId;
                     }
                 }
@@ -693,7 +704,7 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
         Collections.shuffle(poolHosts);
         if (poolHosts != null && poolHosts.size() > 0) {
             for (StoragePoolHostVO sphvo : poolHosts) {
-                if (!avoidHosts.contains(sphvo.getHostId())) {
+                if (!avoidHosts.contains(sphvo.getHostId()) && !isStorageMountUnavailable(_hostDao.findById(sphvo.getHostId()), poolVO)) {
                     return sphvo.getHostId();
                 }
             }
@@ -778,15 +789,15 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
         }
 
         _executor.scheduleWithFixedDelay(new DownloadURLGarbageCollector(), _downloadUrlCleanupInterval, _downloadUrlCleanupInterval, TimeUnit.SECONDS);
+        _executor.scheduleWithFixedDelay(new Gfs2MountCollector(), 0, 10, TimeUnit.SECONDS);
         enableDefaultDatastoreDownloadRedirectionForExistingInstallations();
         return true;
     }
 
     @Override
     public boolean stop() {
-        if (StorageCleanupEnabled.value()) {
-            _executor.shutdown();
-        }
+        _executor.shutdown();
+        gfs2CheckExecutor.shutdownNow();
         return true;
     }
 
@@ -2073,7 +2084,13 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
 
     @Override
     public Pair<Long, Answer[]> sendToPool(StoragePool pool, long[] hostIdsToTryFirst, List<Long> hostIdsToAvoid, Commands cmds) throws StorageUnavailableException {
-        List<Long> hostIds = getUpHostsInPool(pool.getId());
+        List<Long> hostIds = new ArrayList<>(getUpHostsInPool(pool.getId()));
+        if (pool.getPoolType() == StoragePoolType.SharedMountPoint && !hostIds.isEmpty()) {
+            hostIds.removeIf(hostId -> isStorageMountUnavailable(_hostDao.findById(hostId), pool));
+            if (hostIds.isEmpty()) {
+                throw new StorageUnavailableException("Verify the Pacemaker-managed GFS2 mount for storage pool " + pool.getName(), pool.getId());
+            }
+        }
         Collections.shuffle(hostIds);
         if (hostIdsToTryFirst != null) {
             for (int i = hostIdsToTryFirst.length - 1; i >= 0; i--) {
@@ -3355,9 +3372,131 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
         return _storagePoolHostDao.listByHostId(hostId);
     }
 
+    private static final class Gfs2Observation {
+        private final CheckGfs2MountsCommand.Mount mount;
+        private final Long managementServerId;
+        private final Date disconnectedOn;
+        private final long checkedAt;
+        private final String failure;
+
+        private Gfs2Observation(CheckGfs2MountsCommand.Mount mount, Long managementServerId,
+                Date disconnectedOn, long checkedAt, String failure) {
+            this.mount = mount;
+            this.managementServerId = managementServerId;
+            this.disconnectedOn = disconnectedOn;
+            this.checkedAt = checkedAt;
+            this.failure = failure;
+        }
+    }
+
+    @Override
+    public boolean isStorageMountUnavailable(Host host, StoragePool pool) {
+        if (pool == null || pool.getPoolType() != StoragePoolType.SharedMountPoint) {
+            return false;
+        }
+        StoragePoolDetailVO detail = _storagePoolDetailsDao.findDetail(pool.getId(), CheckGfs2MountsCommand.FILESYSTEM_UUID_DETAIL);
+        if (detail == null) {
+            return false;
+        }
+        if (host == null || host.getStatus() != Status.Up) {
+            return true;
+        }
+        Gfs2Observation check = gfs2Observations.get(List.of(host.getId(), pool.getId()));
+        boolean unavailable = check == null || check.failure != null
+                || !check.mount.equals(new CheckGfs2MountsCommand.Mount(pool.getPath(), detail.getValue()))
+                || System.nanoTime() - check.checkedAt >= GFS2_OBSERVATION_AGE
+                || !Objects.equals(host.getManagementServerId(), check.managementServerId)
+                || !Objects.equals(host.getDisconnectedOn(), check.disconnectedOn);
+        if (unavailable) {
+            logger.debug("Host {} is ineligible for GFS2 pool {}: {}", host.getId(), pool.getUuid(),
+                    check != null && check.failure != null ? check.failure : "no current healthy mount observation");
+        }
+        return unavailable;
+    }
+
+    private class Gfs2MountCollector extends ManagedContextRunnable {
+        @Override
+        protected void runInContext() {
+            try {
+                Map<Long, Map<StoragePoolVO, CheckGfs2MountsCommand.Mount>> poolsByHost = new HashMap<>();
+                for (StoragePoolDetailVO detail : _storagePoolDetailsDao.findDetails(CheckGfs2MountsCommand.FILESYSTEM_UUID_DETAIL)) {
+                    StoragePoolVO pool = _storagePoolDao.findById(detail.getResourceId());
+                    if (pool == null || pool.getPoolType() != StoragePoolType.SharedMountPoint) {
+                        continue;
+                    }
+                    CheckGfs2MountsCommand.Mount mount = new CheckGfs2MountsCommand.Mount(pool.getPath(), detail.getValue());
+                    for (StoragePoolHostVO link : _storagePoolHostDao.listByHostStatus(pool.getId(), Status.Up)) {
+                        poolsByHost.computeIfAbsent(link.getHostId(), ignored -> new HashMap<>()).put(pool, mount);
+                    }
+                }
+                long now = System.nanoTime();
+                gfs2Observations.entrySet().removeIf(entry -> now - entry.getValue().checkedAt >= GFS2_OBSERVATION_AGE);
+                poolsByHost.forEach(StorageManagerImpl.this::scheduleGfs2Check);
+            } catch (RuntimeException e) {
+                logger.warn("Unable to schedule host GFS2 mount observations", e);
+            }
+        }
+    }
+
+    private void scheduleGfs2Check(long hostId, Map<StoragePoolVO, CheckGfs2MountsCommand.Mount> pools) {
+        if (!gfs2ChecksInFlight.add(hostId)) {
+            return;
+        }
+        try {
+            gfs2CheckExecutor.execute(new ManagedContextRunnable() {
+                @Override
+                protected void runInContext() {
+                    try {
+                        collectGfs2Mounts(hostId, pools);
+                    } finally {
+                        gfs2ChecksInFlight.remove(hostId);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            gfs2ChecksInFlight.remove(hostId);
+        }
+    }
+
+    private void collectGfs2Mounts(long hostId, Map<StoragePoolVO, CheckGfs2MountsCommand.Mount> pools) {
+        HostVO host = _hostDao.findById(hostId);
+        if (host == null || host.getStatus() != Status.Up || host.getManagementServerId() == null) {
+            return;
+        }
+        Map<String, CheckGfs2MountsCommand.Mount> mounts = new HashMap<>();
+        pools.forEach((pool, mount) -> mounts.put(pool.getUuid(), mount));
+        long requestedAt = System.nanoTime();
+        Map<String, String> failures = null;
+        try {
+            Answer[] answers = _agentMgr.send(hostId, new Commands(new CheckGfs2MountsCommand(mounts)), 6);
+            if (answers != null && answers.length == 1 && answers[0] instanceof CheckGfs2MountsCommand.Result && answers[0].getResult()) {
+                failures = ((CheckGfs2MountsCommand.Result) answers[0]).getFailures();
+            }
+        } catch (AgentUnavailableException | OperationTimedoutException e) {
+            logger.debug("Unable to check GFS2 mounts on host {}", hostId, e);
+        }
+        HostVO current = _hostDao.findById(hostId);
+        if (current == null || current.getStatus() != Status.Up
+                || !Objects.equals(host.getManagementServerId(), current.getManagementServerId())
+                || !Objects.equals(host.getDisconnectedOn(), current.getDisconnectedOn())) {
+            return;
+        }
+        for (Map.Entry<StoragePoolVO, CheckGfs2MountsCommand.Mount> entry : pools.entrySet()) {
+            StoragePoolVO pool = entry.getKey();
+            String failure = failures == null ? "No GFS2 mount health response from Agent" : failures.get(pool.getUuid());
+            List<Long> key = List.of(hostId, pool.getId());
+            Gfs2Observation observation = new Gfs2Observation(entry.getValue(), host.getManagementServerId(),
+                    host.getDisconnectedOn(), requestedAt, failure);
+            Gfs2Observation previous = gfs2Observations.put(key, observation);
+            if (previous == null || !Objects.equals(previous.failure, failure)) {
+                logger.info("GFS2 pool {} on host {}: {}", pool.getUuid(), hostId, failure == null ? "mounted and accessible" : failure);
+            }
+        }
+    }
+
     @Override
     public boolean canHostAccessStoragePool(Host host, StoragePool pool) {
-        if (host == null || pool == null) {
+        if (host == null || pool == null || isStorageMountUnavailable(host, pool)) {
             return false;
         }
 
@@ -3722,7 +3861,13 @@ public class StorageManagerImpl extends ManagerBase implements StorageManager, C
             return null;
         }
         VsphereStoragePolicyVO storagePolicyVO = _vsphereStoragePolicyDao.findById(Long.parseLong(storagePolicyId));
-        List<Long> hostIds = getUpHostsInPool(pool.getId());
+        List<Long> hostIds = new ArrayList<>(getUpHostsInPool(pool.getId()));
+        if (pool.getPoolType() == StoragePoolType.SharedMountPoint && !hostIds.isEmpty()) {
+            hostIds.removeIf(hostId -> isStorageMountUnavailable(_hostDao.findById(hostId), pool));
+            if (hostIds.isEmpty()) {
+                throw new StorageUnavailableException("Verify the Pacemaker-managed GFS2 mount for storage pool " + pool.getName(), pool.getId());
+            }
+        }
         Collections.shuffle(hostIds);
 
         if (CollectionUtils.isEmpty(hostIds)) {
