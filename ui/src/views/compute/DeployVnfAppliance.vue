@@ -783,7 +783,14 @@
       </section>
     </a-form>
     <template #summary>
-      <resource-create-summary-fields title-key="label.vm.wizard.summary" icon="gateway-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary" />
+      <resource-create-summary-fields title-key="label.vm.wizard.summary" icon="gateway-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary">
+        <div v-if="storageSelectionEnabled && rootStorageSelection.id" class="kubernetes-summary-item">
+          <strong>{{ $t('label.vm.storage.root') }}</strong>{{ rootStorageSelection.name }}
+        </div>
+        <div v-if="dataStorageSelectionEnabled && dataStorageSelection.id" class="kubernetes-summary-item">
+          <strong>{{ $t('label.vm.storage.data') }}</strong>{{ dataStorageSelection.name }}
+        </div>
+      </resource-create-summary-fields>
     </template>
     <template #submit>
       <deploy-buttons

@@ -18,7 +18,7 @@
 const basic = 'label.vm.wizard.basic'
 const image = 'label.vm.wizard.stage.image.compute'
 const storage = 'label.storage'
-const advanced = 'label.vm.wizard.advanced'
+const advancedGroup = 'label.vm.wizard.advanced'
 const review = 'label.kubernetes.ui.step.review'
 
 export const resourceCreateStages = {
@@ -27,7 +27,7 @@ export const resourceCreateStages = {
     [3, image, [2, 3, 4]],
     [6, storage, [5, 6, 7, 8, 9]],
     [10, 'label.vm.wizard.stage.network.access', [10, 11, 12]],
-    [15, advanced, [13, 14, 15]],
+    [15, advancedGroup, [13, 14, 15]],
     [17, review, [17]]
   ],
   autoscale: [
@@ -37,7 +37,7 @@ export const resourceCreateStages = {
     [6, 'label.vm.wizard.stage.network.lb', [6, 7, 8]],
     [10, 'label.vm.wizard.stage.scale.out', [10]],
     [11, 'label.vm.wizard.stage.scale.in', [11]],
-    [12, advanced, [9, 12]],
+    [12, advancedGroup, [9, 12]],
     [14, review, [14]]
   ],
   vnf: [
@@ -45,7 +45,7 @@ export const resourceCreateStages = {
     [2, image, [1, 2, 3]],
     [4, storage, [13, 4, 5]],
     [6, 'label.vm.wizard.stage.network.nic', [6, 7, 8]],
-    [10, advanced, [9, 10]],
+    [10, advancedGroup, [9, 10]],
     [12, review, [12]]
   ]
 }
@@ -65,7 +65,7 @@ export function resourceCreateReview ({ resource, architecture, networkGroup, lo
     .map(([label, value]) => ({ group, label, value }))
   const disks = resource.disksizetotalgb
   return [
-    ...rows(basic, [['label.zoneid', resource.zonename], ...location]),
+    ...rows('label.kubernetes.ui.step.basic', [['label.zoneid', resource.zonename], ...location]),
     ...rows(image, [
       ['label.arch', architecture || resource.arch],
       ['label.image', resource.isodisplaytext || resource.isoname || resource.templatename],
@@ -83,6 +83,6 @@ export function resourceCreateReview ({ resource, architecture, networkGroup, lo
       ...network
     ]),
     ...policies.flatMap(([group, items]) => rows(group, items)),
-    ...rows(advanced, advanced)
+    ...rows(advancedGroup, advanced)
   ]
 }
