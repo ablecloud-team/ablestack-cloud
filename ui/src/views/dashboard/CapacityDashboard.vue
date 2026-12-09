@@ -724,6 +724,7 @@ export default {
   &-compute-track {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 5em;
+    min-height: 22px;
     align-items: center;
     gap: 8px;
     font-variant-numeric: tabular-nums;
