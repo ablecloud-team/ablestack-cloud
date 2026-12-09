@@ -186,9 +186,11 @@ export default {
 .storage-pool-capacity { position: relative; font-variant-numeric: tabular-nums; color: var(--ui-text-primary); }
 .storage-pool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 765px) {
+  .storage-toolbar strong { flex-basis: 100%; }
+  .storage-toolbar :deep(.ant-input-search) { min-width: 0; flex: 1 1 140px; }
   .storage-pool-header { display: none; }
   .storage-pool-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .storage-pool-name { grid-column: 1 / -1; }
+  .storage-pool-name { grid-column: ~"1 / -1"; }
   .storage-pool-capacity { display: grid; text-align: start; }
   .storage-pool-label { position: static; width: auto; height: auto; clip-path: none; color: var(--ui-text-secondary); font-size: 12px; }
 }
