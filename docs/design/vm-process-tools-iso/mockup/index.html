@@ -1,0 +1,495 @@
+<!doctype html>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements. See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to you under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License. You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mold · ABLESTACK Tools 설치 목업</title>
+</head>
+<body>
+<div id="mold-tools-review">
+  <div class="review-bar" aria-label="목업 화면 선택">
+    <div class="review-title">ABLESTACK Tools <span>UI 목업</span></div>
+    <div class="review-views" aria-label="화면">
+      <button type="button" data-view="admin" aria-pressed="true">관리자 · Tools ISO</button>
+      <button type="button" data-view="linux" aria-pressed="false">VM · Rocky Linux</button>
+      <button type="button" data-view="windows" aria-pressed="false">VM · Windows</button>
+    </div>
+    <label class="appearance"><span>테마</span>
+      <select id="mold-tools-appearance" aria-label="테마">
+        <option value="auto">시스템</option>
+        <option value="light">라이트</option>
+        <option value="dark">다크</option>
+      </select>
+    </label>
+  </div>
+  <div class="mold-window">
+    <header class="mold-header">
+      <div class="mold-brand"><span class="brand-mark" aria-hidden="true">M</span><strong>Mold</strong><span class="brand-divider"></span><span class="brand-company">ABLESTACK</span></div>
+      <span id="mold-tools-role" class="mold-account">관리자</span>
+    </header>
+    <div class="mold-layout">
+      <aside class="mold-sidebar" aria-label="Mold 메뉴">
+        <div class="side-item" data-side="compute"><span aria-hidden="true">▣</span> 컴퓨트</div>
+        <div class="side-sub" data-side="vm">가상머신</div>
+        <div class="side-item" data-side="image"><span aria-hidden="true">▧</span> 이미지</div>
+        <div class="side-sub" data-side="iso">ISO</div>
+      </aside>
+      <main id="mold-tools-stage" class="mold-stage"></main>
+    </div>
+    <div id="mold-tools-overlay"></div>
+  </div>
+  <div id="mold-tools-announcement" class="visually-hidden" aria-live="polite"></div>
+</div>
+<style>
+  #mold-tools-review {
+    color-scheme: light dark;
+    --work: light-dark(#f2f5f9,#161c23);
+    --surface: light-dark(#fff,#202730);
+    --surface-secondary: light-dark(#f4f6f9,#191f27);
+    --text: light-dark(#202d3d,#e8edf5);
+    --subtle: light-dark(#506276,#b0bece);
+    --line: light-dark(#d6dfe9,#394655);
+    --selected: light-dark(#eaf3ff,#223953);
+    --accent: light-dark(#125fac,#85beff);
+    --action: light-dark(#1767b4,#1f69ac);
+    --action-hover: light-dark(#135993,#255b91);
+    --negative: light-dark(#9e2633,#ffc1c5);
+    --negative-bg: light-dark(#fff0f1,#432b31);
+    --warning: light-dark(#765000,#f3c67f);
+    --warning-bg: light-dark(#fff6e5,#382e23);
+    --positive: light-dark(#146348,#a0e7c9);
+    --positive-bg: light-dark(#e8f6ef,#213931);
+    --shade: light-dark(#16253661,#05080cc2);
+    font: 14px/1.55 "Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",system-ui,sans-serif;
+    color: var(--text);
+    margin-inline: auto;
+    max-width: 1240px;
+  }
+  #mold-tools-review[data-theme="light"] { color-scheme: light; }
+  #mold-tools-review[data-theme="dark"] { color-scheme: dark; }
+  #mold-tools-review * { box-sizing: border-box; }
+  #mold-tools-review h1, #mold-tools-review h2, #mold-tools-review h3, #mold-tools-review p { margin: 0; }
+  #mold-tools-review h1 { font-size: 25px; line-height: 1.3; }
+  #mold-tools-review h2 { font-size: 18px; line-height: 1.4; }
+  #mold-tools-review h3 { font-size: 15px; }
+  #mold-tools-review strong { font-weight: 700; }
+  #mold-tools-review button, #mold-tools-review select { font: inherit; }
+  #mold-tools-review button {
+    background: var(--surface); color: var(--text); border: 1px solid var(--line);
+    padding: 6px 12px; min-height: 34px; border-radius: 5px;
+  }
+  #mold-tools-review button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+  #mold-tools-review button.primary { background: var(--action); border-color: var(--action); color: #fff; }
+  #mold-tools-review button.primary:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); color: #fff; }
+  #mold-tools-review button:disabled { color: var(--subtle); opacity: .62; }
+  #mold-tools-review button[aria-pressed="true"], #mold-tools-review button[aria-current="page"] {
+    background: var(--selected); border-color: var(--accent); color: var(--accent); font-weight: 700;
+  }
+  #mold-tools-review select { min-height: 34px; border-radius: 5px; border: 1px solid var(--line); color: var(--text); background: var(--surface); padding: 4px 7px; }
+  #mold-tools-review .review-bar {
+    display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap;
+    padding: 8px 10px; margin-bottom: 8px; background: var(--surface);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  #mold-tools-review .review-title { font-size: 15px; font-weight: 700; white-space: nowrap; }
+  #mold-tools-review .review-title span, #mold-tools-review .appearance span { font-size: 12px; color: var(--subtle); font-weight: 400; }
+  #mold-tools-review .review-views { display: flex; flex-wrap: wrap; gap: 5px; }
+  #mold-tools-review .appearance { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  #mold-tools-review .mold-window { position: relative; background: var(--work); border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+  #mold-tools-review .mold-header { display: flex; align-items: center; justify-content: space-between; background: var(--surface); border-bottom: 1px solid var(--line); padding: 0 20px; height: 48px; }
+  #mold-tools-review .mold-brand { display: flex; align-items: center; gap: 8px; }
+  #mold-tools-review .mold-brand strong { font-size: 19px; letter-spacing: -.4px; }
+  #mold-tools-review .brand-mark { color: #fff; background: var(--action); border-radius: 5px; width: 23px; height: 23px; display: grid; place-items: center; font-size: 13px; font-weight: 750; }
+  #mold-tools-review .brand-divider { height: 15px; border-left: 1px solid var(--line); margin: 0 2px; }
+  #mold-tools-review .brand-company, #mold-tools-review .mold-account { color: var(--subtle); font-size: 12px; }
+  #mold-tools-review .mold-layout { display: grid; grid-template-columns: 142px minmax(0,1fr); min-height: 525px; }
+  #mold-tools-review .mold-sidebar { padding: 18px 10px; background: var(--surface-secondary); border-right: 1px solid var(--line); }
+  #mold-tools-review .side-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; font-weight: 700; }
+  #mold-tools-review .side-sub { color: var(--subtle); padding: 8px 10px 8px 29px; margin-bottom: 8px; border-radius: 4px; }
+  #mold-tools-review .side-sub.is-current { background: var(--selected); color: var(--accent); font-weight: 700; }
+  #mold-tools-review .mold-stage { min-width: 0; padding: 24px 23px 28px; }
+  #mold-tools-review .crumb { color: var(--subtle); font-size: 12px; margin-bottom: 7px; }
+  #mold-tools-review .heading-line, #mold-tools-review .toolbar, #mold-tools-review .dialog-head, #mold-tools-review .dialog-actions, #mold-tools-review .terminal-head {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+  }
+  #mold-tools-review .heading-line { margin-bottom: 16px; }
+  #mold-tools-review .surface { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+  #mold-tools-review .toolbar { padding: 12px 14px; }
+  #mold-tools-review .toolbar label { display: flex; gap: 8px; align-items: center; color: var(--subtle); }
+  #mold-tools-review .callout { padding: 10px 12px; border-radius: 5px; background: var(--selected); color: var(--text); }
+  #mold-tools-review .callout.error { background: var(--negative-bg); color: var(--negative); }
+  #mold-tools-review .callout.warn { background: var(--warning-bg); color: var(--warning); }
+  #mold-tools-review .callout.ok { background: var(--positive-bg); color: var(--positive); }
+  #mold-tools-review .section-gap { margin-bottom: 12px; }
+  #mold-tools-review .table-parent { min-width: 0; }
+  #mold-tools-review .mold-table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+  #mold-tools-review .mold-table th, #mold-tools-review .mold-table td { padding: 10px 11px; border-top: 1px solid var(--line); vertical-align: middle; overflow-wrap: anywhere; }
+  #mold-tools-review .mold-table th { background: var(--surface-secondary); color: var(--subtle); font-size: 12px; }
+  #mold-tools-review .mold-table .minor { display: block; color: var(--subtle); font-size: 12px; }
+  #mold-tools-review .mold-table .actions { text-align: right; }
+  #mold-tools-review .mold-table .family { width: 22%; }
+  #mold-tools-review .mold-table .health { width: 21%; }
+  #mold-tools-review .mold-table .row-action { width: 14%; }
+  #mold-tools-review .tag { display: inline-block; border-radius: 4px; padding: 2px 7px; color: var(--subtle); background: var(--surface-secondary); font-size: 12px; }
+  #mold-tools-review .tag.ok { color: var(--positive); background: var(--positive-bg); }
+  #mold-tools-review .tag.error { color: var(--negative); background: var(--negative-bg); }
+  #mold-tools-review .tag.warn { color: var(--warning); background: var(--warning-bg); }
+  #mold-tools-review .status-line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 9px; }
+  #mold-tools-review .mold-tabs { border-bottom: 1px solid var(--line); display: flex; gap: 6px; flex-wrap: wrap; padding: 0 6px; }
+  #mold-tools-review .mold-tabs button { border: 0; border-radius: 0; background: transparent; padding: 10px 9px; }
+  #mold-tools-review .mold-tabs button[aria-current] { color: var(--accent); border-bottom: 2px solid var(--accent); }
+  #mold-tools-review .vm-body { padding: 16px; }
+  #mold-tools-review .overlay { position: absolute; inset: 48px 0 0; background: var(--shade); display: flex; align-items: start; justify-content: center; padding: 18px; }
+  #mold-tools-review .mold-window:has(.overlay) .mold-layout { min-height: var(--dialog-space, 590px); }
+  #mold-tools-review .mold-dialog { width: min(100%, 705px); min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 12px 35px #0b15224d; }
+  #mold-tools-review .dialog-head { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  #mold-tools-review .dialog-head button { min-height: 29px; padding: 2px 8px; font-size: 18px; }
+  #mold-tools-review .dialog-body { display: grid; gap: 12px; padding: 15px 16px; }
+  #mold-tools-review .dialog-actions { padding: 10px 16px; border-top: 1px solid var(--line); justify-content: flex-end; }
+  #mold-tools-review .dialog-actions .dialog-left { margin-right: auto; }
+  #mold-tools-review .properties { display: grid; grid-template-columns: 115px minmax(0,1fr); margin: 0; border: 1px solid var(--line); border-bottom: 0; border-radius: 5px; overflow: hidden; }
+  #mold-tools-review .properties dt, #mold-tools-review .properties dd { margin: 0; padding: 7px 9px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  #mold-tools-review .properties dt { background: var(--surface-secondary); color: var(--subtle); }
+  #mold-tools-review .steps { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--subtle); font-size: 13px; }
+  #mold-tools-review .steps li { display: flex; align-items: center; gap: 6px; }
+  #mold-tools-review .steps li[aria-current] { color: var(--accent); font-weight: 700; }
+  #mold-tools-review .step-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); font-size: 10px; }
+  #mold-tools-review .steps li[aria-current] .step-dot { border-color: var(--accent); background: var(--selected); }
+  #mold-tools-review .checks { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+  #mold-tools-review .terminal { overflow: hidden; background: #131b25; color: #edf3fb; border-radius: 5px; }
+  #mold-tools-review .terminal-head { padding: 6px 10px; border-bottom: 1px solid #415268; background: #243347; color: #edf3fb; font-size: 12px; }
+  #mold-tools-review .terminal-command, #mold-tools-review .terminal-output { margin: 0; padding: 8px 10px; font: 12.5px/1.55 Consolas,"Cascadia Mono",monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #mold-tools-review .terminal code { font: inherit; }
+  #mold-tools-review .terminal-command span { color: #8ecbff; font-weight: 700; }
+  #mold-tools-review .terminal-output { border-top: 1px solid #415268; color: #b3edcc; }
+  #mold-tools-review .terminal-tools { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; }
+  #mold-tools-review .minor-text { font-size: 12px; color: var(--subtle); }
+  #mold-tools-review .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  @media (max-width: 700px) {
+    #mold-tools-review .mold-layout { grid-template-columns: minmax(0,1fr); }
+    #mold-tools-review .mold-sidebar { display: none; }
+    #mold-tools-review .mold-stage { padding: 14px 12px 23px; }
+    #mold-tools-review .overlay { padding: 9px; }
+    #mold-tools-review .dialog-head, #mold-tools-review .dialog-body, #mold-tools-review .dialog-actions { padding-inline: 11px; }
+    #mold-tools-review .mold-window:has(.overlay) .mold-layout { min-height: var(--dialog-space, 590px); }
+  }
+  @media (max-width: 440px) {
+    #mold-tools-review .appearance { margin-left: 0; }
+    #mold-tools-review .review-views { gap: 4px; }
+    #mold-tools-review button { padding-inline: 8px; }
+    #mold-tools-review .mold-table th, #mold-tools-review .mold-table td { padding: 8px 5px; }
+    #mold-tools-review .mold-table .row-action { width: 20%; }
+    #mold-tools-review .mold-table .health { width: 22%; }
+    #mold-tools-review .properties { grid-template-columns: 84px minmax(0,1fr); }
+    #mold-tools-review .steps { gap: 6px 8px; }
+  }
+  @media (pointer: coarse) { #mold-tools-review button, #mold-tools-review select { min-height: 44px; } }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('mold-tools-review');
+  const stage = root.querySelector('#mold-tools-stage');
+  const overlay = root.querySelector('#mold-tools-overlay');
+  const announcement = root.querySelector('#mold-tools-announcement');
+  const family = {
+    rocky: { label: 'Rocky Linux', scope: '8.x · 9.x · 10.x', prefix: 'rocky' },
+    ubuntu: { label: 'Ubuntu', scope: '22.04 · 24.04 · 26.04', prefix: 'ubuntu' },
+    debian: { label: 'Debian', scope: '12 · 13', prefix: 'debian' },
+    windows: { label: 'Windows', scope: '11 · Server 2019/2022/2025', prefix: 'windows' }
+  };
+  const vms = {
+    linux: { name: 'R10-Sparse-Clone4', os: 'Rocky Linux 10.2 · x86_64', family: 'rocky', iso: null, attachPending: false, installed: false, verified: false },
+    windows: { name: 'Windows-Tools-QA', os: 'Windows Server 2022 · x86_64', family: 'windows', iso: null, attachPending: false, installed: false, verified: false }
+  };
+  const terminal = {
+    linux: [
+      { command: 'lsblk -o NAME,LABEL,FSTYPE,MOUNTPOINT', prompt: '$', output: 'NAME  LABEL             FSTYPE   MOUNTPOINT\nsr0   ABLESTACK-ROCKY   iso9660' },
+      { command: 'sudo mkdir -p /mnt/ablestack-tools\nsudo mount -o ro /dev/sr0 /mnt/ablestack-tools', prompt: '$', output: 'ABLESTACK Tools ISO 읽기 전용 마운트 완료' },
+      { command: 'sudo bash /mnt/ablestack-tools/install-linux.sh', prompt: '$', output: 'status: POLICY_CONFIGURED_PENDING_HOST_VERIFY\nhostVerificationRequired: true' }
+    ],
+    windows: [
+      { command: 'Get-Volume', prompt: 'PS>', output: 'DriveLetter  FileSystemLabel    DriveType\nD            ABLESTACK Tools    CD-ROM' },
+      { command: '& "D:\\install.bat"', prompt: 'PS>', output: '설치 프로그램 종료\nMold에서 설치 확인을 실행하세요.' }
+    ]
+  };
+  const active = { rocky: null, ubuntu: null, debian: null, windows: 'ABLESTACK-Tools-Process-windows-fb4078b' };
+  const revisions = { rocky: 412, ubuntu: 412, debian: 412, windows: 412 };
+  const stageLabels = ['ISO 연결', '게스트 설치', 'Mold 확인'];
+  let view = 'admin';
+  let vmTab = 'process';
+  let modal = null;
+  let notice = '';
+  let stageTrigger = '';
+
+  const escape = value => String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+  const button = (label, action, options = {}) => '<button type="button" data-action="' + action + '"'
+    + (options.key ? ' data-key="' + options.key + '"' : '')
+    + (options.className ? ' class="' + options.className + '"' : '')
+    + (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
+  const tag = (label, tone = '') => '<span class="tag ' + tone + '">' + label + '</span>';
+  const candidate = key => 'ABLESTACK-Tools-' + family[key].prefix + '-process-' + revisions[key] + '.iso';
+  const info = (tone, html) => '<div class="callout ' + tone + '">' + html + '</div>';
+  const properties = rows => '<dl class="properties">' + rows.map(([label, value]) => '<dt>' + label + '</dt><dd>' + value + '</dd>').join('') + '</dl>';
+
+  function renderAdmin() {
+    const missing = Object.keys(active).filter(key => !active[key]).length;
+    const rows = Object.entries(family).map(([key, item]) => {
+      const media = active[key] || 'ABLESTACK-Tools-Process-' + item.prefix + '-fb4078b';
+      return '<tr><td data-label="운영체제"><strong>' + item.label + '</strong><span class="minor">' + item.scope + '</span></td>'
+        + '<td data-label="활성 ISO">' + media + '</td>'
+        + '<td data-label="검증 상태">' + (active[key] ? tag('사용 가능', 'ok') : tag('ISO 삭제됨', 'error')) + '</td>'
+        + '<td class="actions">' + button(active[key] ? '관리' : '교체', 'manage', { key }) + '</td></tr>';
+    }).join('');
+    return '<div class="crumb">이미지 / ISO</div><div class="heading-line"><h1>Tools ISO 관리</h1></div>'
+      + (notice ? '<div class="section-gap">' + info('ok', notice) + '</div>' : '')
+      + '<div class="surface"><div class="toolbar"><strong>Zone · 31번 클러스터</strong>'
+      + (missing ? tag('삭제된 ISO 참조 ' + missing + '개', 'error') : tag('모든 계열 사용 가능', 'ok'))
+      + '</div><div class="table-parent"><table class="mold-table"><thead><tr>'
+      + '<th class="family">운영체제</th><th>활성 ISO</th><th class="health">검증 상태</th><th class="row-action actions">작업</th>'
+      + '</tr></thead><tbody>' + rows + '</tbody></table></div></div>';
+  }
+
+  function renderVm() {
+    const vm = vms[view];
+    const isProcess = vmTab === 'process';
+    const health = vm.verified ? tag('설치 확인됨', 'ok') : tag(vm.iso ? '게스트 설치 대기' : '설치 필요', 'warn');
+    const processContent = vm.verified
+      ? '<table class="mold-table"><thead><tr><th>PID</th><th>프로세스 이름</th><th>상태</th></tr></thead><tbody>'
+        + (view === 'linux' ? '<tr><td>1</td><td>systemd</td><td>실행 중</td></tr>' : '<tr><td>4</td><td>System</td><td>실행 중</td></tr>')
+        + '<tr><td>824</td><td>qemu-ga</td><td>실행 중</td></tr></tbody></table>'
+      : '<div class="vm-body"><p class="minor-text">프로세스 목록을 가져오려면 게스트에 ABLESTACK Tools를 설치하세요.</p></div>';
+    return '<div class="crumb">컴퓨트 / 가상머신 / ' + vm.name + '</div><div class="heading-line">'
+      + '<div><h1>' + vm.name + '</h1><span class="minor-text">' + vm.os + '</span></div>' + tag('실행 중', 'ok') + '</div>'
+      + '<div class="surface"><nav class="mold-tabs" aria-label="가상머신 탭">'
+      + '<button type="button" data-action="cdrom"' + (isProcess ? '' : ' aria-current="page"') + '>CD-ROM</button>'
+      + '<button type="button" data-action="process"' + (isProcess ? ' aria-current="page"' : '') + '>프로세스</button></nav>'
+      + (isProcess ? '<div class="toolbar"><div class="status-line"><strong>게스트 프로세스</strong>' + health + '</div>'
+          + button('ABLESTACK Tools 설치', 'install', { className: 'primary' }) + '</div>' + processContent
+        : '<div class="vm-body">' + properties([['연결된 ISO', vm.iso || '없음']]) + '</div>')
+      + '</div>';
+  }
+
+  function renderAdminDialog() {
+    const { key, phase } = modal;
+    const item = family[key];
+    if (phase === 'manage') {
+      return {
+        title: '활성 Tools ISO 관리',
+        body: properties([['영역', 'Zone · 31번 클러스터'], ['운영체제', item.label], ['활성 ISO', active[key]]])
+          + info('warn', '활성 ISO를 삭제하려면 검증된 새 후보를 먼저 활성화하세요.'),
+        actions: button('닫기', 'close') + button('삭제', 'close', { disabled: true }) + button('교체 후보 등록', 'pick', { className: 'primary' })
+      };
+    }
+    const check = phase === 'candidate' ? '<div class="checks">' + tag('스토리지 Ready', 'ok') + tag('SHA-256 일치', 'ok') + tag('비부팅 ISO', 'ok') + '</div>' : '';
+    return {
+      title: phase === 'candidate' ? '검증된 후보 활성화' : 'Tools ISO 교체',
+      body: properties([['영역', 'Zone · 31번 클러스터'], ['운영체제', item.label + ' · x86_64'],
+        ['현재 활성 ISO', active[key] || tag('삭제된 참조', 'error')], ['새 후보 ISO', candidate(key)]])
+        + info(phase === 'candidate' ? 'ok' : '', phase === 'candidate'
+          ? '이 후보를 활성화하면 VM의 프로세스 탭에서 새로 연결할 수 있습니다. 다른 ISO가 연결된 VM의 CD-ROM은 그대로 유지됩니다.'
+          : '이미지 / ISO에서 승인된 ISO를 등록한 뒤, Tools ISO 후보로 지정합니다. 영역의 Ready 상태와 manifest를 대조해 검증합니다.')
+        + check,
+      actions: button('닫기', 'close') + (phase === 'candidate' ? button('활성화', 'activate', { className: 'primary' }) : button('후보 등록 및 검증', 'validate-candidate', { className: 'primary' }))
+    };
+  }
+
+  function renderTerminal() {
+    const entries = terminal[view];
+    if (!modal.console) {
+      const note = view === 'linux'
+        ? '장치가 이 예시의 /dev/sr0와 같을 때 실행하세요.'
+        : '드라이브 문자가 이 예시의 D:와 같을 때 실행하세요.';
+      return '<div class="terminal"><div class="terminal-head">' + (view === 'linux' ? 'Linux · 게스트 터미널' : 'Windows · 관리자 PowerShell') + '</div>'
+        + '<pre class="terminal-command"><code lang="en">' + escape(entries.map(entry => entry.command).join('\n')) + '</code></pre></div>'
+        + '<p class="minor-text">' + note + '</p>';
+    }
+    const displayed = Math.min(modal.command, entries.length - 1);
+    const entry = entries[displayed];
+    return '<div class="terminal"><div class="terminal-head"><span>' + (view === 'linux' ? 'Linux · 게스트 터미널' : 'Windows · 관리자 PowerShell') + '</span><span>실행 예시</span></div>'
+      + '<pre class="terminal-command"><code lang="en"><span>' + entry.prompt + '</span> ' + escape(entry.command) + '</code></pre>'
+      + (modal.output ? '<pre class="terminal-output"><code>' + escape(entry.output) + '</code></pre>' : '') + '</div>'
+      + '<div class="terminal-tools"><span class="minor-text">' + (displayed === 0
+        ? '실제 ISO의 장치 또는 드라이브 문자를 먼저 확인하세요.'
+        : view === 'linux' ? '이 예시에서는 /dev/sr0를 사용합니다.' : '이 예시에서는 D: 드라이브를 사용합니다.') + '</span>'
+      + (modal.command < entries.length ? button(modal.output ? '다음 명령' : '실행 예시 보기', modal.output ? 'next-command' : 'run-command') : '') + '</div>';
+  }
+
+  function renderVmDialog() {
+    const vm = vms[view];
+    const media = vm.iso || active[vm.family];
+    const phase = vm.verified ? 2 : vm.iso ? 1 : 0;
+    const steps = '<ol class="steps" aria-label="설치 진행 상태">' + stageLabels.map((label, index) =>
+      '<li' + (index === phase ? ' aria-current="step"' : '') + '><span class="step-dot" aria-hidden="true">'
+      + (index < phase || vm.verified ? '✓' : index + 1) + '</span>' + label + '</li>').join('') + '</ol>';
+    const common = steps + properties([['가상머신', vm.name], ['운영체제', vm.os], ['Tools ISO', media || tag('31번 영역에서 선택 불가', 'error')]]);
+    if (!media) {
+      return {
+        title: 'ABLESTACK Tools 설치',
+        body: common + info('error', '<strong>Rocky Linux Tools ISO가 삭제됐습니다.</strong><br>관리자에게 31번 영역의 ISO 교체를 요청한 뒤 다시 확인하세요.'),
+        actions: button('닫기', 'close') + button('다시 확인', 'recheck-media', { className: 'primary' })
+      };
+    }
+    if (vm.verified) {
+      return {
+        title: 'ABLESTACK Tools 설치',
+        body: common + info('ok', '<strong>설치가 확인됐습니다.</strong> 프로세스 탭에서 목록을 볼 수 있습니다.')
+          + '<div class="checks">' + tag('QGA 연결', 'ok') + tag('필수 RPC 8/8', 'ok') + tag('새 프로세스 스냅샷', 'ok') + '</div>',
+        actions: button('프로세스 목록 보기', 'close', { className: 'primary' })
+      };
+    }
+    if (vm.iso) {
+      return {
+        title: 'ABLESTACK Tools 설치',
+        body: common + info('warn', '<strong>게스트 설치 대기</strong><br>VM 콘솔에서 아래 명령을 실행하고 Mold로 돌아와 확인하세요.')
+          + renderTerminal() + (modal.error ? info('error', modal.error) : ''),
+        actions: button(modal.console ? '명령 전체 보기' : '게스트 콘솔 예시', 'toggle-console', { className: 'dialog-left' })
+          + button('닫기', 'close') + button('설치 확인', 'verify', { className: 'primary' })
+      };
+    }
+    return {
+      title: 'ABLESTACK Tools 설치',
+      body: common + (vm.attachPending ? info('', 'ISO 연결 작업을 확인하고 있습니다…') : info('', '이 ISO를 VM의 CD-ROM에 연결합니다. 연결한 뒤 게스트 콘솔에서 설치하세요.')),
+      actions: button('닫기', 'close') + button('ISO 연결', 'attach', { className: 'primary', disabled: vm.attachPending })
+    };
+  }
+
+  function render(keepFocus = false) {
+    const previous = overlay.querySelector(':focus');
+    const previousAction = previous?.dataset.action;
+    root.querySelectorAll('[data-view]').forEach(item => item.setAttribute('aria-pressed', String(item.dataset.view === view)));
+    root.querySelectorAll('[data-side]').forEach(item => item.classList.toggle('is-current', item.dataset.side === (view === 'admin' ? 'iso' : 'vm')));
+    root.querySelector('#mold-tools-role').textContent = view === 'admin' ? '관리자' : 'VM 사용자';
+    stage.innerHTML = view === 'admin' ? renderAdmin() : renderVm();
+    stage.closest('.mold-layout').inert = Boolean(modal);
+    if (!modal) {
+      overlay.replaceChildren();
+      return;
+    }
+    const dialog = modal.kind === 'admin' ? renderAdminDialog() : renderVmDialog();
+    overlay.innerHTML = '<div class="overlay"><section class="mold-dialog" role="dialog" aria-modal="true" aria-labelledby="mold-tools-dialog-title"><div class="dialog-head">'
+      + '<h2 id="mold-tools-dialog-title">' + dialog.title + '</h2><button type="button" data-action="close" aria-label="대화상자 닫기">×</button></div>'
+      + '<div class="dialog-body">' + dialog.body + '</div><footer class="dialog-actions">' + dialog.actions + '</footer></section></div>';
+    const surface = overlay.querySelector('.mold-dialog');
+    const frame = root.querySelector('.mold-window');
+    const fit = () => frame.style.setProperty('--dialog-space', Math.max(525, Math.ceil(surface.getBoundingClientRect().height) + 36) + 'px');
+    fit();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(() => {
+        if (surface.isConnected) fit();
+        else observer.disconnect();
+      });
+      observer.observe(surface);
+    }
+    if (keepFocus) (previousAction && overlay.querySelector('[data-action="' + previousAction + '"]:not(:disabled)') || overlay.querySelector('[data-action="close"]')).focus();
+  }
+
+  function closeDialog() {
+    modal = null;
+    render();
+    if (stageTrigger) stage.querySelector(stageTrigger)?.focus();
+    stageTrigger = '';
+  }
+
+  root.querySelector('#mold-tools-appearance').addEventListener('change', event => {
+    root.dataset.theme = event.target.value;
+  });
+  root.addEventListener('click', event => {
+    const cue = event.target.closest('button');
+    if (!cue || cue.disabled) return;
+    if (cue.dataset.view) {
+      view = cue.dataset.view;
+      vmTab = 'process';
+      modal = null;
+      render();
+      return;
+    }
+    const vm = vms[view];
+    switch (cue.dataset.action) {
+      case 'manage':
+        modal = { kind: 'admin', key: cue.dataset.key, phase: active[cue.dataset.key] ? 'manage' : 'pick' };
+        stageTrigger = '[data-action="manage"][data-key="' + cue.dataset.key + '"]';
+        break;
+      case 'pick': modal.phase = 'pick'; break;
+      case 'validate-candidate': modal.phase = 'candidate'; break;
+      case 'activate':
+        active[modal.key] = candidate(modal.key);
+        revisions[modal.key]++;
+        notice = family[modal.key].label + ' Tools ISO가 31번 영역에서 활성화됐습니다.';
+        announcement.textContent = notice;
+        closeDialog();
+        return;
+      case 'cdrom': vmTab = 'cdrom'; break;
+      case 'process': vmTab = 'process'; break;
+      case 'install':
+        modal = { kind: 'vm', command: 0, output: false, console: false, error: '' };
+        stageTrigger = '[data-action="install"]';
+        break;
+      case 'recheck-media':
+        announcement.textContent = active[vm.family] ? '새 Tools ISO를 확인했습니다.' : '선택할 수 있는 Tools ISO가 없습니다.';
+        break;
+      case 'attach': {
+        const media = active[vm.family];
+        vm.attachPending = true;
+        render(true);
+        setTimeout(() => {
+          vm.iso = media;
+          vm.attachPending = false;
+          announcement.textContent = 'ISO 연결 완료. 게스트에서 설치하세요.';
+          if (vms[view] === vm) render(Boolean(modal));
+        }, 400);
+        return;
+      }
+      case 'toggle-console': modal.console = !modal.console; break;
+      case 'run-command':
+        modal.output = true;
+        if (modal.command === terminal[view].length - 1) {
+          modal.command = terminal[view].length;
+          vm.installed = true;
+          modal.error = '';
+          announcement.textContent = '게스트 설치 실행 예시가 끝났습니다. Mold에서 설치를 확인하세요.';
+        }
+        break;
+      case 'next-command': modal.command++; modal.output = false; break;
+      case 'verify':
+        if (vm.installed) {
+          vm.verified = true;
+          announcement.textContent = 'QGA와 새 프로세스 스냅샷을 확인했습니다.';
+        } else {
+          modal.error = '게스트 설치가 아직 확인되지 않았습니다. 콘솔에서 설치한 뒤 다시 확인하세요.';
+        }
+        break;
+      case 'close': closeDialog(); return;
+      default: return;
+    }
+    render(Boolean(modal));
+  });
+  root.addEventListener('keydown', event => {
+    if (!modal) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeDialog(); }
+    if (event.key === 'Tab' && overlay.contains(document.activeElement)) {
+      const buttons = [...overlay.querySelectorAll('button:not(:disabled)')];
+      if (event.shiftKey && document.activeElement === buttons[0]) { event.preventDefault(); buttons.at(-1).focus(); }
+      else if (!event.shiftKey && document.activeElement === buttons.at(-1)) { event.preventDefault(); buttons[0].focus(); }
+    }
+  });
+  render();
+})();
+</script>
+</body>
+</html>
