@@ -1,4 +1,3 @@
-<!--
 // Licensed to the Apache Software Foundation (ASF) under one
 // or more contributor license agreements.  See the NOTICE file
 // distributed with this work for additional information
@@ -15,7 +14,7 @@
 // KIND, either express or implied.  See the License for the
 // specific language governing permissions and limitations
 // under the License.
--->
+
 <template>
   <a-spin :spinning="blockingLoadingState">
     <div class="ftctl-tab">
@@ -61,15 +60,15 @@
           </a-button>
           <template #overlay>
             <a-menu @click="({ key }) => selectProtectionAction(key)">
-              <a-menu-item
+              <MoldMenuItem
                 v-for="action in otherProtectionActions"
                 :key="action.api"
                 :danger="action.danger"
                 :disabled="action.disabled"
-                :title="action.disabled ? action.reason : null">
+                :disabled-reason="action.reason">
                 <component :is="action.icon" />
                 {{ action.label }}
-              </a-menu-item>
+              </MoldMenuItem>
             </a-menu>
           </template>
         </a-dropdown>
@@ -600,6 +599,7 @@
   </a-spin>
 </template>
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import eventBus from '@/config/eventBus'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -615,6 +615,7 @@ const RECENT_EVENT_COUNT = 5
 export default {
   name: 'FtctlTab',
   components: {
+    MoldMenuItem,
     FtctlChangePlanDialog,
     FtctlRetentionDialog,
     FtctlShapePlanDialog,

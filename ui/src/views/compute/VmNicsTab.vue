@@ -1,19 +1,20 @@
-<!--
-Licensed to the Apache Software Foundation (ASF) under one
-or more contributor license agreements. See the NOTICE file
-distributed with this work for additional information
-regarding copyright ownership. The ASF licenses this file
-to you under the Apache License, Version 2.0 (the
-"License"); you may not use this file except in compliance
-with the License. You may obtain a copy of the License at
-http://www.apache.org/licenses/LICENSE-2.0
-Unless required by applicable law or agreed to in writing,
-software distributed under the License is distributed on an
-"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-KIND, either express or implied. See the License for the
-specific language governing permissions and limitations
-under the License.
--->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <div class="vm-nics-tab">
     <div class="nic-toolbar">
@@ -40,8 +41,8 @@ under the License.
         <template v-else-if="column.key === 'actions'"><div class="nic-row-actions">
           <a-tooltip :title="reason('removeNicFromVirtualMachine', record)"><span v-if="allowed('removeNicFromVirtualMachine')"><a-button size="small" :disabled="busy || !!reason('removeNicFromVirtualMachine', record)" @click="openAction('removeNicFromVirtualMachine', record)">{{ $t('label.vmnic.detach') }}</a-button></span></a-tooltip>
           <a-dropdown :trigger="['click']"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu>
-            <a-menu-item v-for="api in actions.filter(allowed)" :key="api" :disabled="busy || !!reason(api, record)" @click="openAction(api, record)"><a-tooltip :title="reason(api, record)">{{ actionTitle(api, record) }}</a-tooltip></a-menu-item>
-            <a-menu-item v-if="allowed('addIpToNic') || allowed('removeIpFromNic')" key="secondary" :disabled="record.type === 'L2'" @click="openAction('secondary', record)">{{ $t('label.edit.secondary.ips') }}</a-menu-item>
+            <MoldMenuItem v-for="api in actions.filter(allowed)" :key="api" :disabled="busy || !!reason(api, record)" @click="openAction(api, record)" :disabled-reason="busy ? $t('message.action.menu.wait') : reason(api, record)">{{ actionTitle(api, record) }}</MoldMenuItem>
+            <MoldMenuItem v-if="allowed('addIpToNic') || allowed('removeIpFromNic')" key="secondary" :disabled="record.type === 'L2'" @click="openAction('secondary', record)" :disabled-reason="$t('message.action.menu.nic.l2')">{{ $t('label.edit.secondary.ips') }}</MoldMenuItem>
             <a-menu-divider />
             <a-menu-item key="details" @click="openAction('details', record)">{{ $t('label.details') }}</a-menu-item>
           </a-menu></template></a-dropdown>
@@ -110,6 +111,7 @@ wrap-class-name="vm-nic-modal"
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import CreateNetwork from '@/views/network/CreateNetwork.vue'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -121,7 +123,7 @@ import { nicOperations, startNicOperation, nicActionReason, nicOwner, nicAddress
 
 export default {
   name: 'VmNicsTab',
-  components: { PvlanSupportNotice, CreateNetwork, MoldDialog },
+  components: { MoldMenuItem, PvlanSupportNotice, CreateNetwork, MoldDialog },
   props: { resource: { type: Object, required: true } },
   mixins: [listRefreshMixin(['fetchData'], { active: vm => !!vm.resource.id, scopeKey: vm => [vm.scopeKey, vm.$route?.path] }), vmNetworkAccessMixin({ autoLoad: false })],
   data () {

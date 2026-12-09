@@ -46,10 +46,10 @@
             <a-dropdown :trigger="['click']" placement="bottomRight">
               <a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button>
               <template #overlay><a-menu>
-                <a-menu-item v-if="allowed('revertToVMSnapshot')" key="restore" class="mobile-restore" :disabled="!!reason('revertToVMSnapshot', record)" @click="openAction('revertToVMSnapshot', record)">{{ $t('label.action.vmsnapshot.revert') }}</a-menu-item>
-                <a-menu-item v-if="allowed('createSnapshotFromVMSnapshot') && record.hypervisor === 'KVM'" key="volume" :disabled="!!reason('createSnapshotFromVMSnapshot', record)" @click="volumeSnapshot = record">{{ $t('label.action.create.snapshot.from.vmsnapshot') }}</a-menu-item>
+                <MoldMenuItem v-if="allowed('revertToVMSnapshot')" key="restore" class="mobile-restore" :disabled="!!reason('revertToVMSnapshot', record)" @click="openAction('revertToVMSnapshot', record)" :disabled-reason="reason('revertToVMSnapshot', record)">{{ $t('label.action.vmsnapshot.revert') }}</MoldMenuItem>
+                <MoldMenuItem v-if="allowed('createSnapshotFromVMSnapshot') && record.hypervisor === 'KVM'" key="volume" :disabled="!!reason('createSnapshotFromVMSnapshot', record)" @click="volumeSnapshot = record" :disabled-reason="reason('createSnapshotFromVMSnapshot', record)">{{ $t('label.action.create.snapshot.from.vmsnapshot') }}</MoldMenuItem>
                 <a-menu-divider v-if="allowed('deleteVMSnapshot')" />
-                <a-menu-item v-if="allowed('deleteVMSnapshot')" key="delete" danger :disabled="!!reason('deleteVMSnapshot', record)" @click="openAction('deleteVMSnapshot', record)">{{ $t('label.action.vmsnapshot.delete') }}</a-menu-item>
+                <MoldMenuItem v-if="allowed('deleteVMSnapshot')" key="delete" danger :disabled="!!reason('deleteVMSnapshot', record)" @click="openAction('deleteVMSnapshot', record)" :disabled-reason="reason('deleteVMSnapshot', record)">{{ $t('label.action.vmsnapshot.delete') }}</MoldMenuItem>
               </a-menu></template>
             </a-dropdown>
           </div>
@@ -76,6 +76,7 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
 import { snapshotBusy, snapshotActionReason, snapshotJobs, snapshotSubmissions, trackUnknownSnapshotSubmission } from '@/utils/vmSnapshotActions'
@@ -89,7 +90,7 @@ import CreateSnapshotFromVMSnapshot from '@/views/storage/CreateSnapshotFromVMSn
 
 export default {
   name: 'VmSnapshotsTab',
-  components: { Status, CreateSnapshotFromVMSnapshot, MoldDialog, VmSnapshotSummary },
+  components: { MoldMenuItem, Status, CreateSnapshotFromVMSnapshot, MoldDialog, VmSnapshotSummary },
   mixins: [listRefreshMixin(['fetchData'], { interval: 10000, active: vm => !!vm.resource.id })],
   inject: { parentFetchData: { default: null } },
   props: { resource: { type: Object, required: true } },

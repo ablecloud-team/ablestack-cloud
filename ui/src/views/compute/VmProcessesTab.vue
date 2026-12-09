@@ -73,10 +73,10 @@ size="small"
           <a-dropdown v-if="canAdminAction" :trigger="['click']" placement="bottomRight">
             <a-button size="small" :disabled="actionBusy" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button>
             <template #overlay><a-menu>
-              <a-menu-item v-for="service in record.services || []" :key="'service:' + service.name" :disabled="!actionAvailable('service.restart', record, service)" @click="openAction('service.restart', record, service)">{{ $t('label.vmprocess.restart') }} · {{ service.name }}</a-menu-item>
-              <a-menu-item v-for="profile in rowProfiles(record)" :key="'profile:' + profile.id" :disabled="!actionAvailable('process.restart', record, profile)" @click="openAction('process.restart', record, profile)">{{ $t('label.vmprocess.profile.restart') }} · {{ profile.displayName }}</a-menu-item>
-              <a-menu-item v-if="isLinux" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)">{{ $t('label.vmprocess.terminate') }}</a-menu-item>
-              <a-menu-item key="kill" danger :disabled="!actionAvailable('process.kill', record)" @click="openAction('process.kill', record)">{{ $t('label.vmprocess.kill') }}</a-menu-item>
+              <MoldMenuItem v-for="service in record.services || []" :key="'service:' + service.name" :disabled="!actionAvailable('service.restart', record, service)" @click="openAction('service.restart', record, service)" :disabled-reason="processMenuReason('service.restart')">{{ $t('label.vmprocess.restart') }} · {{ service.name }}</MoldMenuItem>
+              <MoldMenuItem v-for="profile in rowProfiles(record)" :key="'profile:' + profile.id" :disabled="!actionAvailable('process.restart', record, profile)" @click="openAction('process.restart', record, profile)" :disabled-reason="processMenuReason('process.restart')">{{ $t('label.vmprocess.profile.restart') }} · {{ profile.displayName }}</MoldMenuItem>
+              <MoldMenuItem v-if="isLinux" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)" :disabled-reason="processMenuReason('process.terminate')">{{ $t('label.vmprocess.terminate') }}</MoldMenuItem>
+              <MoldMenuItem key="kill" danger :disabled="!actionAvailable('process.kill', record)" @click="openAction('process.kill', record)" :disabled-reason="processMenuReason('process.kill')">{{ $t('label.vmprocess.kill') }}</MoldMenuItem>
             </a-menu></template>
           </a-dropdown>
         </template>
@@ -117,6 +117,7 @@ v-if="confirm"
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { requiredRpcs, processOsLabel, processDiagnostic } from './vmProcessDisplay'
 import VmProcessProfilesDialog from './VmProcessProfilesDialog.vue'
@@ -141,7 +142,7 @@ function errorMessage (error) {
 
 export default {
   name: 'VmProcessesTab',
-  components: { VmProcessToolsDialog, VmProcessProfilesDialog },
+  components: { MoldMenuItem, VmProcessToolsDialog, VmProcessProfilesDialog },
   props: { resource: { type: Object, required: true }, active: { type: Boolean, default: false } },
   emits: ['open-iso'],
   data () {
@@ -179,6 +180,13 @@ export default {
   mounted () { if (this.active) this.activate() },
   beforeUnmount () { this.disposed = true; this.deactivate() },
   methods: {
+    processMenuReason (action) {
+      if (!this.canAdminAction || !(actionApis[action] in this.apiSet)) return this.$t('message.action.menu.permission')
+      if (this.actionBusy) return this.$t('message.action.menu.wait')
+      if (this.resource.state !== 'Running') return this.$t('message.action.menu.process.running')
+      if (this.disabled || !this.rpcsReady) return this.$t('message.action.menu.process.agent')
+      return this.$t('message.action.menu.process.target')
+    },
     profilesUpdated (profiles) { this.profiles = profiles; this.profilesAvailable = true },
     rowProfiles (row) { return this.profiles.filter(p => p.registrationState === 'APPROVED' && p.identity?.vmUuid === this.resource.id && p.identity?.pid === row?.identity?.pid && p.identity?.bootId === row?.identity?.bootId && p.identity?.startTicks === row?.identity?.startTicks) },
     async fetchProfiles (token = this.generation) {

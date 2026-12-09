@@ -100,9 +100,9 @@
             <a-button size="small" :aria-label="record.busaddress + ' · ' + $t('label.actions')"><down-outlined /></a-button>
             <template #overlay>
               <a-menu @click="({ key }) => openHostRowAction(key, record)">
-                <a-menu-item v-for="action in hostRowActions(record)" :key="action.key" :disabled="action.disabled" :danger="action.danger">
-                  {{ $t(action.label) }}<span v-if="action.reason"> · {{ $t(action.reason) }}</span>
-                </a-menu-item>
+                <MoldMenuItem v-for="action in hostRowActions(record)" :key="action.key" :disabled="action.disabled" :danger="action.danger" :disabled-reason="action.reason ? $t(action.reason) : ''">
+                  {{ $t(action.label) }}
+                </MoldMenuItem>
               </a-menu>
             </template>
           </a-dropdown>
@@ -390,6 +390,7 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
 import ResourceTableToolbar from '@/components/view/ResourceTableToolbar'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -429,6 +430,7 @@ export default {
   mixins: [listRefreshMixin(['fetchDevicesData'])],
   name: 'GPUDevicesTab',
   components: {
+    MoldMenuItem,
     ResourceTableToolbar,
     MoldDialog,
     MoldDialogActions,

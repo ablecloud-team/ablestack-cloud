@@ -31,7 +31,7 @@
         <template v-if="column.key === 'actions'"><div class="settings-actions">
           <a-tooltip v-if="canEdit" :title="reason(record.name)"><span><a-button type="link" size="small" :disabled="!!reason(record.name)" @click="open('edit', record)">{{ $t('label.edit') }}</a-button></span></a-tooltip>
           <a-dropdown :trigger="['click']" placement="bottomRight"><a-button size="small" :aria-label="$t('label.actions')"><down-outlined /></a-button><template #overlay><a-menu>
-            <a-menu-item v-if="canEdit" key="delete" danger :disabled="!!reason(record.name)" @click="open('delete', record)">{{ s('delete') }}</a-menu-item>
+            <MoldMenuItem v-if="canEdit" key="delete" danger :disabled="!!reason(record.name)" @click="open('delete', record)" :disabled-reason="reason(record.name)">{{ s('delete') }}</MoldMenuItem>
             <a-menu-divider v-if="canEdit" />
             <a-menu-item key="details" @click="open('details', record)">{{ $t('label.details') }}</a-menu-item>
           </a-menu></template></a-dropdown>
@@ -75,9 +75,11 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { settingRestriction, settingRows, settingsFingerprint, settingsParams } from '@/utils/vmSettings'
 export default {
+  components: { MoldMenuItem },
   name: 'VmSettingsTab',
   props: { resource: { type: Object, required: true }, active: Boolean },
   data () { return { vm: {}, template: null, options: {}, loaded: false, loading: false, error: '', policyError: '', search: '', page: 1, pageSize: 10, dialog: '', selected: null, draftName: '', draftValue: '', videoCount: 1, baseline: '', submitting: false, dialogError: '', revision: 0 } },

@@ -24,43 +24,38 @@
     <a-menu class="resource-action-menu__list" :selectable="false">
       <a-menu-item-group v-for="group in groupedEntries" :key="group.key">
         <template #title>{{ $t(group.label) }}</template>
-        <a-menu-item
+        <MoldMenuItem
           v-for="entry in group.entries"
           :key="entry.key"
           :disabled="entry.disabled"
-          :class="{
-            'resource-action-menu__item--danger': entry.danger && !entry.disabled,
-            'resource-action-menu__item--tooltip': entry.disabled && entry.tooltip
-          }"
-          :aria-label="entry.disabled && entry.tooltip ? $t(entry.label) + '. ' + entry.tooltip : undefined"
+          :disabled-reason="entry.tooltip"
+          :label="$t(entry.label)"
+          :class="{ 'resource-action-menu__item--danger': entry.danger && !entry.disabled }"
           @click="execute(entry)">
-          <a-tooltip placement="right" :trigger="['hover', 'focus']" :title="entry.disabled ? entry.tooltip : ''">
-            <span
-              class="resource-action-menu__item-content"
-              :class="{ 'resource-action-menu__tooltip-trigger': entry.disabled && entry.tooltip }"
-              :tabindex="entry.disabled && entry.tooltip ? 0 : undefined">
-              <span class="resource-action-menu__item-icon" aria-hidden="true">
-                <render-icon v-if="typeof entry.icon === 'string'" :icon="entry.icon" />
-                <font-awesome-icon v-else-if="entry.icon" :icon="entry.icon" />
-              </span>
-              <span class="resource-action-menu__item-label">{{ $t(entry.label) }}</span>
-              <a-badge
-                v-if="entry.badge"
-                class="resource-action-menu__badge"
-                :count="entry.badge"
-                :overflowCount="9" />
+          <span class="resource-action-menu__item-content">
+            <span class="resource-action-menu__item-icon" aria-hidden="true">
+              <render-icon v-if="typeof entry.icon === 'string'" :icon="entry.icon" />
+              <font-awesome-icon v-else-if="entry.icon" :icon="entry.icon" />
             </span>
-          </a-tooltip>
-        </a-menu-item>
+            <span class="resource-action-menu__item-label">{{ $t(entry.label) }}</span>
+            <a-badge
+              v-if="entry.badge"
+              class="resource-action-menu__badge"
+              :count="entry.badge"
+              :overflowCount="9" />
+          </span>
+        </MoldMenuItem>
       </a-menu-item-group>
     </a-menu>
   </div>
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { groupActionMenuEntries } from '@/utils/actionMenu'
 
 export default {
+  components: { MoldMenuItem },
   name: 'ResourceActionMenu',
   props: {
     entries: { type: Array, default: () => [] },

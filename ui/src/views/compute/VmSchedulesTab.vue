@@ -37,8 +37,8 @@
             <a-dropdown :trigger="['click']">
               <a-button :data-schedule-trigger="record.id" size="small" :aria-label="$t('label.actions')"><down-outlined /></a-button>
               <template #overlay><a-menu>
-                <a-menu-item key="toggle" :disabled="!allowed('toggle')" @click="open('toggle', record)">{{ $t(record.enabled ? 'label.disable' : 'label.enable') }}</a-menu-item>
-                <a-menu-item key="delete" danger :disabled="!allowed('delete')" @click="open('delete', record)">{{ $t('label.delete') }}</a-menu-item>
+                <MoldMenuItem key="toggle" :disabled="!allowed('toggle')" @click="open('toggle', record)" :disabled-reason="$t('message.action.menu.permission')">{{ $t(record.enabled ? 'label.disable' : 'label.enable') }}</MoldMenuItem>
+                <MoldMenuItem key="delete" danger :disabled="!allowed('delete')" @click="open('delete', record)" :disabled-reason="$t('message.action.menu.permission')">{{ $t('label.delete') }}</MoldMenuItem>
                 <a-menu-divider />
                 <a-menu-item key="details" @click="open('details', record)">{{ $t('label.details') }}</a-menu-item>
               </a-menu></template>
@@ -102,6 +102,7 @@ wrap-class-name="vm-schedule-modal"
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
 import { timeZone } from '@/utils/timezone'
@@ -116,6 +117,7 @@ dayjs.extend(utc)
 dayjs.extend(timezone)
 const commands = { create: 'createResourceSchedule', edit: 'updateResourceSchedule', toggle: 'updateResourceSchedule', delete: 'deleteResourceSchedule' }
 export default {
+  components: { MoldMenuItem },
   name: 'VmSchedulesTab',
   mixins: [listRefreshMixin(['fetchSchedules'])],
   props: { resource: { type: Object, required: true }, loading: Boolean },

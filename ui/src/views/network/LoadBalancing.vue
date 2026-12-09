@@ -270,10 +270,10 @@
             <a-dropdown :trigger="['click']" :disabled="isProtectedRule(record)" :visible="settingsRuleId === record.id" @visibleChange="visible => settingsRuleId = visible ? record.id : null">
               <a-button :disabled="isProtectedRule(record)">{{ $t('label.settings') }}<down-outlined /></a-button>
               <template #overlay><a-menu @click="closeSettingsMenu">
-                <a-menu-item :disabled="!('updateLoadBalancerRule' in $store.getters.apis)" @click="openEditRuleModal(record)">{{ $t('label.edit') }}</a-menu-item>
-                <a-menu-item :disabled="!!record.autoscalevmgroup || !('assignToLoadBalancerRule' in $store.getters.apis)" @click="selectedRule = record; handleOpenAddVMModal()">{{ $t('label.add.vms') }}</a-menu-item>
-                <a-menu-item v-if="!isNetrisZone" :disabled="!canConfigureStickiness(record)" @click="openStickinessModal(record.id)">{{ $t('label.action.configure.stickiness') }}</a-menu-item>
-                <a-menu-item :disabled="record.protocol !== 'ssl' || !('listSslCerts' in $store.getters.apis) || publicContextSuspended" @click="handleOpenAddSslCertModal(record)">{{ $t('label.sslcertificate') }}</a-menu-item>
+                <MoldMenuItem :disabled="!('updateLoadBalancerRule' in $store.getters.apis)" @click="openEditRuleModal(record)" :disabled-reason="$t('message.action.menu.permission')">{{ $t('label.edit') }}</MoldMenuItem>
+                <MoldMenuItem :disabled="!!record.autoscalevmgroup || !('assignToLoadBalancerRule' in $store.getters.apis)" @click="selectedRule = record; handleOpenAddVMModal()" :disabled-reason="record.autoscalevmgroup ? $t('message.action.menu.loadbalancer.autoscale') : $t('message.action.menu.permission')">{{ $t('label.add.vms') }}</MoldMenuItem>
+                <MoldMenuItem v-if="!isNetrisZone" :disabled="!canConfigureStickiness(record)" @click="openStickinessModal(record.id)" :disabled-reason="publicContextSuspended || contextLoading ? $t('message.action.menu.wait') : isProtectedRule(record) ? $t('message.action.menu.loadbalancer.protected') : $t('message.action.menu.permission')">{{ $t('label.action.configure.stickiness') }}</MoldMenuItem>
+                <MoldMenuItem :disabled="record.protocol !== 'ssl' || !('listSslCerts' in $store.getters.apis) || publicContextSuspended" @click="handleOpenAddSslCertModal(record)" :disabled-reason="publicContextSuspended ? $t('message.action.menu.wait') : record.protocol !== 'ssl' ? $t('message.action.menu.loadbalancer.ssl') : $t('message.action.menu.permission')">{{ $t('label.sslcertificate') }}</MoldMenuItem>
                 <a-menu-item v-if="record.autoscalevmgroup"><router-link :to="'/autoscalevmgroup/' + record.autoscalevmgroup.id">{{ $t('label.autoscale') }}</router-link></a-menu-item>
                 <a-menu-item v-else-if="!record.ruleInstances?.length && 'createAutoScaleVmGroup' in $store.getters.apis"><router-link :to="{ path: '/action/createAutoScaleVmGroup', query: { networkid: record.networkid, lbruleid: record.id } }">{{ $t('label.autoscale') }}</router-link></a-menu-item>
                 <a-menu-item v-if="columns.some(column => column.key === 'healthmonitor')" @click="openHealthMonitorModal(record.id)">{{ $t('label.action.health.monitor') }}</a-menu-item>
@@ -718,6 +718,7 @@ class="mold-dialog network-rule-dialog"
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { validPortRange, loadBalancerIsProtected, selectedBackendMap, loadBalancerSubmissionBlocked } from '@/utils/networkRuleForm'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -747,6 +748,7 @@ export default {
   name: 'LoadBalancing',
   mixins: [listRefreshMixin(['fetchLBRules'], { scopeKey: vm => [vm.lbBackendScope, vm.lbBackendVersion, vm.lbBackendSuspended, vm.page, vm.pageSize] }), mixinForm, networkMutationMixin, lbBackendRemovalMixin],
   components: {
+    MoldMenuItem,
     MoldDialog,
     MoldDialogActions,
     LoadBalancerSslDialog,

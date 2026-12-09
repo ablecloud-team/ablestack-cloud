@@ -43,6 +43,8 @@
 -->
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
+
 export default {
   name: 'MultiTab',
   data () {
@@ -75,76 +77,33 @@ export default {
     },
 
     // content menu
-    closeThat (e) {
-      this.remove(e)
-    },
-    closeLeft (e) {
-      const currentIndex = this.fullPathList.indexOf(e)
-      if (currentIndex > 0) {
-        this.fullPathList.forEach((item, index) => {
-          if (index < currentIndex) {
-            this.remove(item)
-          }
-        })
-      } else {
-        this.$message.info('左侧没有标签')
-      }
-    },
-    closeRight (e) {
-      const currentIndex = this.fullPathList.indexOf(e)
-      if (currentIndex < (this.fullPathList.length - 1)) {
-        this.fullPathList.forEach((item, index) => {
-          if (index > currentIndex) {
-            this.remove(item)
-          }
-        })
-      } else {
-        this.$message.info('右侧没有标签')
-      }
-    },
-    closeAll (e) {
-      const currentIndex = this.fullPathList.indexOf(e)
-      this.fullPathList.forEach((item, index) => {
-        if (index !== currentIndex) {
-          this.remove(item)
-        }
-      })
-    },
-    closeMenuClick ({ key, item, domEvent }) {
-      const vkey = domEvent.target.getAttribute('data-vkey')
-      switch (key) {
-        case 'close-right':
-          this.closeRight(vkey)
-          break
-        case 'close-left':
-          this.closeLeft(vkey)
-          break
-        case 'close-all':
-          this.closeAll(vkey)
-          break
-        default:
-        case 'close-that':
-          this.closeThat(vkey)
-          break
-      }
-    },
-    renderTabPaneMenu (e) {
+    renderTabPaneMenu (path) {
+      const index = this.fullPathList.indexOf(path)
+      const lastIndex = this.fullPathList.length - 1
+      const actions = [
+        { key: 'current', disabled: lastIndex === 0, reason: 'keep.one', close: () => [path] },
+        { key: 'right', disabled: index === lastIndex, reason: 'none.right', close: () => this.fullPathList.slice(index + 1) },
+        { key: 'left', disabled: index === 0, reason: 'none.left', close: () => this.fullPathList.slice(0, index) },
+        { key: 'others', disabled: lastIndex === 0, reason: 'none.others', close: () => this.fullPathList.filter(item => item !== path) }
+      ]
       return (
-        <a-menu {...{ on: { click: this.closeMenuClick } }}>
-          <a-menu-item key="close-that" data-vkey={e}>关闭当前标签</a-menu-item>
-          <a-menu-item key="close-right" data-vkey={e}>关闭右侧</a-menu-item>
-          <a-menu-item key="close-left" data-vkey={e}>关闭左侧</a-menu-item>
-          <a-menu-item key="close-all" data-vkey={e}>关闭全部</a-menu-item>
+        <a-menu selectable={false}>
+          {actions.map(action => (
+            <MoldMenuItem
+              key={action.key}
+              disabled={action.disabled}
+              disabledReason={this.$t('message.navigation.tab.' + action.reason)}
+              onClick={() => action.close().forEach(item => this.remove(item))}>
+              {this.$t('label.navigation.tab.close.' + action.key)}
+            </MoldMenuItem>
+          ))}
         </a-menu>
       )
     },
-    // render
-    renderTabPane (title, keyPath) {
-      const menu = this.renderTabPaneMenu(keyPath)
-
+    renderTabPane (title, path) {
       return (
-        <a-dropdown overlay={menu} trigger={['contextmenu']}>
-          <span style={{ userSelect: 'none' }}>{ title }</span>
+        <a-dropdown trigger={['contextmenu']} v-slots={{ overlay: () => this.renderTabPaneMenu(path) }}>
+          <span style={{ userSelect: 'none' }}>{title}</span>
         </a-dropdown>
       )
     }

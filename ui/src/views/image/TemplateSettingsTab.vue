@@ -39,7 +39,7 @@ row-key="name"
         <div v-else-if="column.key==='actions'" class="template-row-actions">
           <a-button v-if="canWrite" size="small" type="link" :disabled="!editable(record.name)" @click="open('edit',record,$event)">{{ $t('label.edit') }}</a-button>
           <a-dropdown :trigger="['click']" placement="bottomRight"><a-button size="small" :disabled="busy" :aria-label="$t('label.actions')" @click="trigger=$event.currentTarget"><down-outlined /></a-button><template #overlay><a-menu>
-            <a-menu-item v-if="canWrite" key="delete" danger :disabled="!editable(record.name)" @click="open('delete',record)">{{ $t('label.delete') }}</a-menu-item>
+            <MoldMenuItem v-if="canWrite" key="delete" danger :disabled="!editable(record.name)" @click="open('delete',record)" :disabled-reason="restriction(record.name) ? $t(restriction(record.name)) : busy || dialog ? $t('message.action.menu.wait') : $t('message.list.refresh.stale')">{{ $t('label.delete') }}</MoldMenuItem>
             <a-menu-item key="details" @click="open('details',record)">{{ $t('label.details') }}</a-menu-item>
           </a-menu></template></a-dropdown>
         </div>
@@ -80,6 +80,7 @@ form-actions
   </div>
 </template>
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { readTemplateResource } from '@/utils/templateSearch'
 import { templateSettingsCanWrite, templateSettingRestriction, templateSettingsFingerprint, templateSettingsParams } from '@/utils/templateSettings'
@@ -87,7 +88,7 @@ import MoldDialog from '@/components/view/MoldDialog'
 import MoldDialogActions from '@/components/view/MoldDialogActions'
 export default {
   name: 'TemplateSettingsTab',
-  components: { MoldDialog, MoldDialogActions },
+  components: { MoldMenuItem, MoldDialog, MoldDialogActions },
   props: { resource: { type: Object, required: true }, loading: Boolean },
   emits: ['refresh'],
   data () { return { source: {}, options: {}, loaded: false, fetching: false, readError: '', optionsFailed: false, busy: false, dialog: '', draftName: '', draftValue: '', videoCount: 1, dialogError: '', unknownOutcome: false, submittedParams: null, baseline: '', search: '', page: 1, pageSize: 10, epoch: 0, trigger: null } },

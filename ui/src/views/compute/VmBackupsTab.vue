@@ -21,7 +21,7 @@
       <a-button v-if="allowed('createBackup')" type="primary" :disabled="!visible('createBackup') || disabled('createBackup')" @click="openAction('createBackup')"><template #icon><plus-outlined /></template>{{ $t('label.create.backup') }}</a-button>
       <a-button @click="fetchData"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
       <a-dropdown v-if="settings.length" :trigger="['click']"><a-button>{{ $t('label.vmbackup.settings') }} <down-outlined /></a-button><template #overlay><a-menu>
-        <a-menu-item v-for="action in settings" :key="action.api" :danger="action.api === 'removeVirtualMachineFromBackupOffering'" :disabled="disabled(action.api)" @click="openAction(action.api)">{{ $t(action.label) }}</a-menu-item>
+        <MoldMenuItem v-for="action in settings" :key="action.api" :danger="action.api === 'removeVirtualMachineFromBackupOffering'" :disabled="disabled(action.api)" @click="openAction(action.api)" :disabled-reason="backupMenuReason(action.api)">{{ $t(action.label) }}</MoldMenuItem>
       </a-menu></template></a-dropdown>
       <a-input-search v-model:value="search" :placeholder="$t('label.search')" @search="searchBackups" />
     </div>
@@ -43,7 +43,7 @@
             <a-tooltip :title="disabled('restoreBackup', record) ? $t('message.vmbackup.unavailable') : ''"><span v-if="allowed('restoreBackup')"><a-button size="small" :disabled="!visible('restoreBackup', record) || disabled('restoreBackup', record)" @click="openAction('restoreBackup', record)">{{ $t('label.backup.restore') }}</a-button></span></a-tooltip>
             <a-dropdown :trigger="['click']" placement="bottomRight"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu>
               <a-menu-item key="details"><router-link :to="'/backup/' + record.id">{{ $t('label.details') }}</router-link></a-menu-item>
-              <a-menu-item v-for="action in rowActions(record)" :key="action.api" :danger="action.api === 'deleteBackup'" :disabled="disabled(action.api, record)" @click="openAction(action.api, record)">{{ $t(action.label) }}</a-menu-item>
+              <MoldMenuItem v-for="action in rowActions(record)" :key="action.api" :danger="action.api === 'deleteBackup'" :disabled="disabled(action.api, record)" @click="openAction(action.api, record)" :disabled-reason="backupMenuReason(action.api, record)">{{ $t(action.label) }}</MoldMenuItem>
             </a-menu></template></a-dropdown>
           </div>
         </template>
@@ -76,6 +76,7 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { unref } from 'vue'
 import { getAPI, postAPI } from '@/api'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
@@ -90,7 +91,7 @@ const rowApis = ['restoreVolumeFromBackupAndAttachToVM', 'createVMFromBackup', '
 const activeStates = ['Allocated', 'Queued', 'BackingUp', 'ReadyForImageTransfer', 'FinalizingImageTransfer', 'Restoring']
 export default {
   name: 'VmBackupsTab',
-  components: { BackupProgress },
+  components: { MoldMenuItem, BackupProgress },
   mixins: [listRefreshMixin(['fetchData'], { active: vm => !!vm.resource.id })],
   inject: { parentFetchData: { default: null } },
   props: { resource: { type: Object, required: true } },
@@ -119,6 +120,17 @@ export default {
     eventBus.off('backup-restore-updated', this.onBackupJobComplete)
   },
   methods: {
+    backupMenuReason (api, row = this.resource) {
+      if (['restoreBackup', 'restoreVolumeFromBackupAndAttachToVM', 'createVMFromBackup'].includes(api) && row.restoreavailable === false) {
+        return this.$t('message.action.menu.backup.restore')
+      }
+      if (this.resource.hostcontrolstate === 'Offline') return this.$t('message.action.menu.host.offline')
+      if (this.opening || this.submitting || this.pending || this.unknown || this.rows.some(item => activeStates.includes(item.status))) {
+        return this.$t('message.action.menu.wait')
+      }
+      const tooltip = this.definition(api)?.tooltip?.(this.context(row), this.$store.getters, [])
+      return tooltip ? this.$t(tooltip) : ''
+    },
     allowed (api) { return api in this.$store.getters.apis },
     definition (api) { return (vmApis.includes(api) ? compute.children.find(item => item.name === 'vm') : storage.children.find(item => item.name === 'backup'))?.actions.find(action => action.api === api) },
     provider (row) { return (row?.provider || this.resource.backupprovider || '').toLowerCase() },
