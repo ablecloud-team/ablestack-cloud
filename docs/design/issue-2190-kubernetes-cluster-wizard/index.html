@@ -7,193 +7,201 @@
 <style>
 :root {
   color-scheme: light;
-  --page: #f5f7fa; --panel: #ffffff; --rail: #f7f9fc; --subtle: #f5f7fa; --input: #fff;
-  --line: #d9dfe7; --strong-line: #8a98a9; --text: #1f2937; --secondary: #4b5563; --muted: #596579;
-  --accent: #0969da; --primary: #0969da; --primary-hover: #0856b6; --on-primary: #fff; --active: #e6f4ff;
-  --focus: #0969da; --info-bg: #eaf4ff; --info-text: #0b3b66; --info-border: #91caff;
-  --good-bg: #f0f9eb; --good-text: #1f4d1d; --good-border: #9ac28f;
-  --warn-bg: #fff8e6; --warn-text: #5c3b00; --warn-border: #cda34d;
-  --error-bg: #fff1f0; --error-text: #8c2725; --error-border: #d67470;
-  --shadow: 0 18px 60px #1824351c, 0 2px 8px #1824350b;
+  --page:#eceff3; --panel:#fff; --input:#fff; --subtle:#f7f9fc; --selected:#e6f4ff;
+  --line:#d9dfe7; --input-line:#c6d0dc; --text:#1f2937; --label:#4b5563; --muted:#596579;
+  --primary:#0969da; --primary-hover:#0856b6; --accent:#0969da; --focus:#1677ff; --on-primary:#fff;
+  --info-bg:#eaf4ff; --info-border:#91caff; --info-text:#0b3b66;
+  --good-bg:#f0f9eb; --good-border:#9ac28f; --good-text:#1f4d1d;
+  --error-bg:#fff1f0; --error-border:#d67470; --error-text:#8c2725;
+  --warn-bg:#fff8e6; --warn-border:#cda34d; --warn-text:#5c3b00;
+  --kubernetes-emblem:url(data:image/svg+xml;base64,PHN2ZyBjbGFzcz0ia3ViZXJuZXRlcy1pY29uIiBmaWxsPSJjdXJyZW50Q29sb3IiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeD0iMHB4IiB5PSIwcHgiIHdpZHRoPSIxMDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgNTAgNTAiPjxwYXRoIGQ9Ik0gMjUgMi4yNzczNDM4IEMgMjQuNDc3MjE4IDIuMjc3NTI4OCAyMy45NTQ5NzUgMi4zOTM4MjA4IDIzLjQ3MjY1NiAyLjYyNjk1MzEgTCA4LjAxMTcxODggMTAuMDkxNzk3IEMgNy4wNDk5NzM4IDEwLjU1NTg5NSA2LjM1MDY0NjIgMTEuNDM0OTUgNi4xMTMyODEyIDEyLjQ3NjU2MiBMIDIuMjkyOTY4OCAyOS4yNTk3NjYgQyAyLjA1Njg4NzggMzAuMjk5MDggMi4zMDU2Nzk4IDMxLjM5MTc5MiAyLjk2ODc1IDMyLjIyNjU2MiBMIDEzLjY3MTg3NSA0NS42ODM1OTQgQyAxNC4zMzgwNjYgNDYuNTIxNTY5IDE1LjM1MjEzMyA0Ny4wMDk3NjYgMTYuNDIxODc1IDQ3LjAwOTc2NiBMIDMzLjU3ODEyNSA0Ny4wMDk3NjYgQyAzNC42NDc4NjcgNDcuMDA5NzY2IDM1LjY2MTkzNCA0Ni41MjE1NjkgMzYuMzI4MTI1IDQ1LjY4MzU5NCBMIDQ3LjAzMTI1IDMyLjIyODUxNiBMIDQ3LjAzMTI1IDMyLjIyNjU2MiBDIDQ3LjY5NDE4NSAzMS4zOTI0OCA0Ny45NDQ3MjEgMzAuMzAwOTExIDQ3LjcwODk4NCAyOS4yNjE3MTkgQSAxLjAwMDEgMS4wMDAxIDAgMCAwIDQ3LjcwODk4NCAyOS4yNTk3NjYgTCA0My44ODY3MTkgMTIuNDc2NTYyIEEgMS4wMDAxIDEuMDAwMSAwIDAgMCA0My44ODY3MTkgMTIuNDc0NjA5IEMgNDMuNjQ5NDEyIDExLjQzNDY0NyA0Mi45NTA0NjQgMTAuNTU2ODI5IDQxLjk4ODI4MSAxMC4wOTE3OTcgTCAyNi41MjkyOTcgMi42MjY5NTMxIEEgMS4wMDAxIDEuMDAwMSAwIDAgMCAyNi41MjczNDQgMi42MjUgQyAyNi4wNDQ5ODYgMi4zOTI4ODI4IDI1LjUyMjc4MiAyLjI3NzE1ODcgMjUgMi4yNzczNDM4IHogTSAyNSA0LjI3NzM0MzggQyAyNS4yMjQ2NTMgNC4yNzc0MTQ3IDI1LjQ0ODc4IDQuMzI3Mjk5OSAyNS42NTgyMDMgNC40Mjc3MzQ0IEwgNDEuMTE5MTQxIDExLjg5MjU3OCBDIDQxLjUzNDk1OCAxMi4wOTM1NDYgNDEuODM0ODA3IDEyLjQ2OTg4NSA0MS45Mzc1IDEyLjkxOTkyMiBMIDQ1Ljc1NzgxMiAyOS43MDMxMjUgQyA0NS44NTk5NDMgMzAuMTUzMzQ2IDQ1Ljc1MzAxMiAzMC42MjI2ODQgNDUuNDY2Nzk3IDMwLjk4MjQyMiBMIDM0Ljc2MzY3MiA0NC40Mzk0NTMgQyAzNC40NzU4NjMgNDQuODAxNDc3IDM0LjA0MDM4MyA0NS4wMDk3NjYgMzMuNTc4MTI1IDQ1LjAwOTc2NiBMIDE2LjQyMTg3NSA0NS4wMDk3NjYgQyAxNS45NTk2MTcgNDUuMDA5NzY2IDE1LjUyNjA5MSA0NC44MDE0NzcgMTUuMjM4MjgxIDQ0LjQzOTQ1MyBMIDQuNTM1MTU2MiAzMC45ODI0MjIgQyA0LjI0ODIyNjYgMzAuNjIxMTkzIDQuMTQwMjY4MyAzMC4xNTE4MTEgNC4yNDIxODc1IDI5LjcwMzEyNSBMIDguMDY0NDUzMSAxMi45MjE4NzUgQyA4LjE2NzA4ODIgMTIuNDcxNDg4IDguNDY2NjA0MyAxMi4wOTQ0MzMgOC44ODA4NTk0IDExLjg5NDUzMSBBIDEuMDAwMSAxLjAwMDEgMCAwIDAgOC44ODA4NTk0IDExLjg5MjU3OCBMIDI0LjM0MTc5NyA0LjQyNzczNDQgQyAyNC41NTAxNjkgNC4zMjcwMTYxIDI0Ljc3NTM0NyA0LjI3NzI3MjggMjUgNC4yNzczNDM4IHogTSAyNC45OTIxODggOC40ODQzNzUgQyAyNC44NTEwOTQgOC40ODQ2ODc1IDI0LjcwNzgxMiA4LjUxMjgxMjUgMjQuNTcwMzEyIDguNTcwMzEyNSBDIDI0LjAyMDMxMiA4LjgxMDMxMjUgMjMuNzYgOS40NSAyNCAxMCBDIDI0LjIzIDEwLjU0IDI0LjMwOTE0MSAxMS4wNzkxNDEgMjQuMzY5MTQxIDExLjYxOTE0MSBDIDI0LjM4OTE0MSAxMS44OTkxNDEgMjQuNDAwNjI1IDEyLjE2OTQ1MyAyNC4zOTA2MjUgMTIuNDM5NDUzIEMgMjQuNDIwNjI1IDEyLjcwOTQ1MyAyNC4yODAwNzggMTIuOTggMjQuMDgwMDc4IDEzLjI1IEMgMjMuODcwMDc4IDEzLjUyIDIzLjg1MDMxMiAxMy43OTA1NDcgMjMuODIwMzEyIDE0LjA2MDU0NyBDIDIxLjA3NjA5MSAxNC4zMjk5MDQgMTguNjA1NjE4IDE1LjUzMjUxIDE2LjcxNjc5NyAxNy4zMzk4NDQgTCAxNi42OTkyMTkgMTcuMzMwMDc4IEMgMTYuNDY5MjE5IDE3LjE4MDA3OCAxNi4yNTAzOTEgMTcuMDI5NTMxIDE1LjkwMDM5MSAxNy4wMTk1MzEgQyAxNS41NzAzOTEgMTYuOTk5NTMxIDE1LjI3MDA3OCAxNi45NDAyMzQgMTUuMDgwMDc4IDE2Ljc0MDIzNCBDIDE0Ljg3MDA3OCAxNi41ODAyMzQgMTQuNjYwNzAzIDE2LjQwMDkzOCAxNC40NzA3MDMgMTYuMjEwOTM4IEMgMTQuMDgwNzAzIDE1LjgzMDkzNyAxMy43MDk0NTMgMTUuNDIwMzkxIDEzLjQzOTQ1MyAxNC45MDAzOTEgQyAxMy4zMDk0NTMgMTQuNjUwMzkxIDEzLjA2OTI5NyAxNC40NDkzNzUgMTIuNzc5Mjk3IDE0LjM1OTM3NSBDIDEyLjE5OTI5NyAxNC4xOTkzNzUgMTEuNTk5Njg4IDE0LjUyOTM3NSAxMS40Mjk2ODggMTUuMTA5Mzc1IEMgMTEuMjU5Njg4IDE1LjY3OTM3NSAxMS41OTk2ODcgMTYuMjg5MjE5IDEyLjE3OTY4OCAxNi40NDkyMTkgQyAxMi43Mzk2ODggMTYuNjE5MjE5IDEzLjIwOTkyMiAxNi44OTkyMTkgMTMuNjY5OTIyIDE3LjE5OTIxOSBDIDEzLjg4OTkyMiAxNy4zNDkyMTkgMTQuMTAwNTQ3IDE3LjUwOTQ1MyAxNC4zMTA1NDcgMTcuNjg5NDUzIEMgMTQuNTQwNTQ3IDE3LjgzOTQ1MyAxNC42NiAxOC4xMTk0NTMgMTQuNzUgMTguNDM5NDUzIEMgMTQuODE1OTkyIDE4Ljc1OTk4NCAxNC45OTk5MjEgMTguOTQ1NDE2IDE1LjE3OTY4OCAxOS4xMjUgQyAxMy44MTA4OCAyMS4wNzQyNjkgMTMgMjMuNDQzMTU3IDEzIDI2IEMgMTMgMjYuNDIyOTY0IDEzLjAyMzQ3MiAyNi44NDAxMzkgMTMuMDY2NDA2IDI3LjI1MTk1MyBDIDEyLjg0MjA3MyAyNy4zMzA0NzggMTIuNjIwMDQgMjcuNDE1NjYzIDEyLjQyOTY4OCAyNy42NDA2MjUgQyAxMi4yMDk2ODcgMjcuODkwNjI1IDExLjk2OTIxOSAyOC4wODkzNzUgMTEuNjk5MjE5IDI4LjEwOTM3NSBDIDExLjQzOTIxOSAyOC4xNzkzNzUgMTEuMTcwMzkxIDI4LjIyOTc2NiAxMC45MDAzOTEgMjguMjU5NzY2IEMgMTAuMzYwMzkxIDI4LjMyOTc2NiA5LjgxMDIzNDQgMjguMzcgOS4yNDAyMzQ0IDI4LjI1IEMgOC45NjAyMzQ0IDI4LjIgOC42NTAzOTA2IDI4LjI1OTQ1MyA4LjQwMDM5MDYgMjguNDM5NDUzIEMgNy45MTAzOTA2IDI4Ljc3OTQ1MyA3LjgwMDYyNSAyOS40NTkyMTkgOC4xNDA2MjUgMjkuOTQ5MjE5IEMgOC40OTA2MjUgMzAuNDM5MjE5IDkuMTcwMTU2MiAzMC41NjA5MzcgOS42NjAxNTYyIDMwLjIxMDkzOCBDIDEwLjE0MDE1NiAyOS44NzA5MzggMTAuNjQ5OTIyIDI5LjY3OTc2NiAxMS4xNjk5MjIgMjkuNTA5NzY2IEMgMTEuNDI5OTIyIDI5LjQyOTc2NiAxMS42OTA5MzggMjkuMzYwNTQ3IDExLjk2MDkzOCAyOS4zMTA1NDcgQyAxMi4yMjA5MzcgMjkuMjIwNTQ3IDEyLjUxMDMxMyAyOS4yOTk2ODggMTIuODIwMzEyIDI5LjQyOTY4OCBDIDEzLjA3Nzg5NSAyOS41NjI2MzMgMTMuMzA1OTU0IDI5LjU1MjA0NSAxMy41MzEyNSAyOS41MjkyOTcgQyAxNC40MTE0NzcgMzIuMzgzMDg3IDE2LjMzNjE1NSAzNC43NzM5MjYgMTguODQ5NjA5IDM2LjI4MzIwMyBDIDE4Ljc2MzczMyAzNi41MjM0ODUgMTguNjgzMTY5IDM2Ljc3Mzg4NCAxOC43NTk3NjYgMzcuMDg5ODQ0IEMgMTguODE5NzY2IDM3LjQxOTg0NCAxOC44Mjk0NTMgMzcuNzMwOTM4IDE4LjY4OTQ1MyAzNy45NjA5MzggQyAxOC41Nzk0NTMgMzguMjEwOTM4IDE4LjQ2MDA3OCAzOC40NDk0NTMgMTguMzMwMDc4IDM4LjY4OTQ1MyBDIDE4LjA1MDA3OCAzOS4xNDk0NTMgMTcuNzUwNTQ3IDM5LjYwOTc2NiAxNy4zMTA1NDcgNDAuMDA5NzY2IEMgMTcuMTAwNTQ3IDQwLjE5OTc2NiAxNi45NTkyMTkgNDAuNDY5Mjk3IDE2Ljk0OTIxOSA0MC43NzkyOTcgQyAxNi45MjkyMTkgNDEuMzc5Mjk3IDE3LjQgNDEuODgwMzkxIDE4IDQxLjkwMDM5MSBDIDE4LjYgNDEuOTIwMzkxIDE5LjExMDg1OSA0MS40NDk2MDkgMTkuMTMwODU5IDQwLjg0OTYwOSBDIDE5LjE0MDg1OSA0MC4yNTk2MDkgMTkuMzAwNDY5IDM5Ljc0MDcwMyAxOS40ODA0NjkgMzkuMjIwNzAzIEMgMTkuNTcwNDY5IDM4Ljk3MDcwMyAxOS42ODA3ODEgMzguNzIwNDY5IDE5LjgwMDc4MSAzOC40ODA0NjkgQyAxOS44OTA3ODEgMzguMjIwNDY5IDIwLjEyOTkyMiAzOC4wMjkxNDEgMjAuNDE5OTIyIDM3Ljg2OTE0MSBDIDIwLjcwODc5NiAzNy43MjAwNDQgMjAuODM4NzM5IDM3LjUwOTIyNCAyMC45Njg3NSAzNy4yODcxMDkgQyAyMi4yMzA5OTEgMzcuNzM5NTU2IDIzLjU4NDMgMzggMjUgMzggQyAyNi40Mzk4NjcgMzggMjcuODE1Mjk4IDM3LjczMDk3OSAyOS4wOTU3MDMgMzcuMjYzNjcyIEMgMjkuMjMxMTM1IDM3LjQ5NDgxNSAyOS4zNzAzMjYgMzcuNzE0NTY0IDI5LjY2MDE1NiAzNy44NjkxNDEgQyAyOS45NTAxNTYgMzguMDM5MTQxIDMwLjE4OTI5NyAzOC4yMjA0NjkgMzAuMjc5Mjk3IDM4LjQ4MDQ2OSBDIDMwLjM5OTI5NyAzOC43MzA0NjkgMzAuNDk5ODQ0IDM4Ljk4MDQ2OSAzMC41ODk4NDQgMzkuMjMwNDY5IEMgMzAuNzY5ODQ0IDM5Ljc1MDQ2OSAzMC45MTk0NTMgNDAuMjY5Mzc1IDMwLjkzOTQ1MyA0MC44NTkzNzUgQyAzMC45Mzk0NTMgNDEuMTQ5Mzc1IDMxLjA1OTA2MiA0MS40MzA2MjUgMzEuMjg5MDYyIDQxLjY0MDYyNSBDIDMxLjczOTA2MiA0Mi4wNDA2MjUgMzIuNDIwMDc4IDQyLjAxMDMxMiAzMi44MzAwNzggNDEuNTcwMzEyIEMgMzMuMjMwMDc4IDQxLjEyMDMxMiAzMy4xOTk3NjYgNDAuNDM5Mjk3IDMyLjc1OTc2NiA0MC4wMjkyOTcgQyAzMi4zMTk3NjYgMzkuNjM5Mjk3IDMyLjAyIDM5LjE2OTIxOSAzMS43NSAzOC42OTkyMTkgQyAzMS42MiAzOC40NjkyMTkgMzEuNTAwNjI1IDM4LjIyMDQ2OSAzMS4zOTA2MjUgMzcuOTgwNDY5IEMgMzEuMjUwNjI1IDM3Ljc0MDQ2OSAzMS4yNjAwNzggMzcuNDM5Mzc1IDMxLjMzMDA3OCAzNy4xMDkzNzUgQyAzMS40MTAwNzggMzYuNzY5Mzc1IDMxLjMyMDIzNCAzNi41MTk3NjYgMzEuMjQwMjM0IDM2LjI1OTc2NiBMIDMxLjIzMjQyMiAzNi4yMzQzNzUgQyAzMy43MjU4NjMgMzQuNzEwMDUxIDM1LjYyNTI1MyAzMi4zMTE5MjYgMzYuNDg2MzI4IDI5LjQ1ODk4NCBMIDM2LjUxOTUzMSAyOS40NjA5MzggQyAzNi43OTk1MzEgMjkuNDgwOTM3IDM3LjA2OTE0MSAyOS41MDk4NDQgMzcuMzY5MTQxIDI5LjMzOTg0NCBDIDM3LjY2OTE0MSAyOS4xOTk4NDQgMzcuOTcwNDY5IDI5LjExOTIxOSAzOC4yMzA0NjkgMjkuMTk5MjE5IEMgMzguNDkwNDY5IDI5LjIzOTIxOSAzOC43NTk1MzEgMjkuMjk5MTQxIDM5LjAxOTUzMSAyOS4zNjkxNDEgQyAzOS41Mzk1MzEgMjkuNTE5MTQxIDQwLjA2MDc4MSAyOS42OTkyOTcgNDAuNTUwNzgxIDMwLjAyOTI5NyBDIDQwLjc5MDc4MSAzMC4xNzkyOTcgNDEuMDkwNjI1IDMwLjI0OTY4NyA0MS4zOTA2MjUgMzAuMTc5Njg4IEMgNDEuOTgwNjI1IDMwLjA0OTY4OCA0Mi4zNTA3MDMgMjkuNDcwNjI1IDQyLjIyMDcwMyAyOC44OTA2MjUgQyA0Mi4wOTA3MDMgMjguMzAwNjI1IDQxLjUwOTkyMiAyNy45MzA1NDcgNDAuOTE5OTIyIDI4LjA2MDU0NyBDIDQwLjMzOTkyMiAyOC4xOTA1NDcgMzkuOCAyOC4xNjkxNDEgMzkuMjUgMjguMTE5MTQxIEMgMzguOTggMjguMDg5MTQxIDM4LjcxOTIxOSAyOC4wNTAyMzQgMzguNDQ5MjE5IDI3Ljk5MDIzNCBDIDM4LjE3OTIxOSAyNy45NzAyMzQgMzcuOTQwOTM4IDI3Ljc5MDc4MSAzNy43MTA5MzggMjcuNTUwNzgxIEMgMzcuNDgwOTM4IDI3LjI4MDc4MSAzNy4yMjA5MzcgMjcuMjEwODU5IDM2Ljk2MDkzOCAyNy4xMzA4NTkgTCAzNi45NDMzNTkgMjcuMTI1IEMgMzYuOTc4MDcyIDI2Ljc1NDA3NSAzNyAyNi4zNzk4MjggMzcgMjYgQyAzNyAyMy41MjA3MTQgMzYuMjQzMDgzIDIxLjIxMzY3OSAzNC45NDkyMTkgMTkuMjk4ODI4IEMgMzUuMTM4ODggMTkuMDk5MjE5IDM1LjMzMDUxNSAxOC45MDk3MDcgMzUuNDAwMzkxIDE4LjU3MDMxMiBDIDM1LjQ5MDM5MSAxOC4yNTAzMTIgMzUuNjA5ODQ0IDE3Ljk3MDMxMiAzNS44Mzk4NDQgMTcuODIwMzEyIEMgMzYuMDM5ODQ0IDE3LjY0MDMxMyAzNi4yNjA0NjkgMTcuNDgwMzEyIDM2LjQ4MDQ2OSAxNy4zMjAzMTIgQyAzNi45MzA0NjkgMTcuMDIwMzEyIDM3LjQwMDkzNyAxNi43MzAzMTIgMzcuOTYwOTM4IDE2LjU3MDMxMiBDIDM4LjI0MDkzOCAxNi40OTAzMTMgMzguNDc5MTQxIDE2LjI5OTUzMSAzOC42MTkxNDEgMTYuMDE5NTMxIEMgMzguODk5MTQxIDE1LjQ4OTUzMSAzOC42OTAzOTEgMTQuODMwNTQ3IDM4LjE1MDM5MSAxNC41NjA1NDcgQyAzNy42MjAzOTEgMTQuMjgwNTQ3IDM2Ljk1OTQ1MyAxNC40ODkyOTcgMzYuNjg5NDUzIDE1LjAyOTI5NyBDIDM2LjQxOTQ1MyAxNS41NDkyOTcgMzYuMDQ5OTIyIDE1Ljk1OTg0NCAzNS42Njk5MjIgMTYuMzM5ODQ0IEMgMzUuNDY5OTIyIDE2LjUyOTg0NCAzNS4yNzA1NDcgMTYuNzEwODU5IDM1LjA2MDU0NyAxNi44ODA4NTkgQyAzNC44NzA1NDcgMTcuMDgwODU5IDM0LjU3MDIzNCAxNy4xNDAxNTYgMzQuMjQwMjM0IDE3LjE2MDE1NiBDIDMzLjg5MDIzNCAxNy4xNzAxNTYgMzMuNjY5NDUzIDE3LjMzMDQ2OSAzMy40Mzk0NTMgMTcuNDgwNDY5IEMgMzEuNTMyNTY2IDE1LjU5MTMzOCAyOC45OTc1MTUgMTQuMzM3MTI5IDI2LjE3OTY4OCAxNC4wNjA1NDcgQyAyNi4xNDk2ODcgMTMuNzkwNTQ3IDI2LjEyOTkyMiAxMy41MiAyNS45MTk5MjIgMTMuMjUgQyAyNS43MTk5MjIgMTIuOTggMjUuNTc5Mzc1IDEyLjcwOTQ1MyAyNS42MDkzNzUgMTIuNDM5NDUzIEMgMjUuNTk5Mzc1IDEyLjE2OTQ1MyAyNS42MTA4NTkgMTEuODk5MTQxIDI1LjYzMDg1OSAxMS42MTkxNDEgQyAyNS42OTA4NTkgMTEuMDc5MTQxIDI1Ljc3IDEwLjU0IDI2IDEwIEMgMjYuMTEgOS43NCAyNi4xMiA5LjQzMDYyNSAyNiA5LjE0MDYyNSBDIDI1LjgyIDguNzI4MTI1IDI1LjQxNTQ2OSA4LjQ4MzQzNzUgMjQuOTkyMTg4IDguNDg0Mzc1IHogTSAyMy41NTg1OTQgMTYuMTE1MjM0IEwgMjMuNTA5NzY2IDE2LjUgQyAyMy4zNjk3NjYgMTcuNTggMjMuMjY5OTIyIDE4LjY3IDIzLjE2OTkyMiAxOS43NSBDIDIzLjEwOTkyMiAyMC4zMiAyMy4wNTk1MzEgMjAuOTAwNzAzIDIzLjAxOTUzMSAyMS40NzA3MDMgQyAyMi41Mjk1MzEgMjEuMTIwNzAzIDIyLjAzOTUzMSAyMC43NDk5MjIgMjEuNTE5NTMxIDIwLjQxOTkyMiBDIDIwLjYxOTUzMSAxOS44MDk5MjIgMTkuNzE5MDYyIDE5LjE5OTE0MSAxOC43ODkwNjIgMTguNjE5MTQxIEwgMTguNDc0NjA5IDE4LjQyMzgyOCBDIDE5Ljg4MTA4NCAxNy4yMTE5MzUgMjEuNjI5MDQ5IDE2LjM5MzAzOSAyMy41NTg1OTQgMTYuMTE1MjM0IHogTSAyNi40NDE0MDYgMTYuMTE1MjM0IEMgMjguNDQ5OTUxIDE2LjQwNDQxMyAzMC4yNTg3ODggMTcuMjg0IDMxLjY5MzM1OSAxOC41NzgxMjUgTCAzMS4zNTkzNzUgMTguNzg5MDYyIEMgMzAuNDM5Mzc1IDE5LjM3OTA2MiAyOS41NTAzOTEgMTkuOTg5NjA5IDI4LjY1MDM5MSAyMC41OTk2MDkgQyAyOC4yOTAzOTEgMjAuODM5NjA5IDI3LjkzOTYwOSAyMS4wODk4NDQgMjcuNTk5NjA5IDIxLjMzOTg0NCBDIDI3LjMyOTYwOSAyMS41Mjk4NDQgMjYuOTU5NDUzIDIxLjM1OTI5NyAyNi45Mzk0NTMgMjEuMDI5Mjk3IEMgMjYuOTA5NDUzIDIwLjU5OTI5NyAyNi44NzAwNzggMjAuMTggMjYuODMwMDc4IDE5Ljc1IEMgMjYuNzMwMDc4IDE4LjY3IDI2LjYzMDIzNCAxNy41OCAyNi40OTAyMzQgMTYuNSBMIDI2LjQ0MTQwNiAxNi4xMTUyMzQgeiBNIDE2LjU4MjAzMSAyMC42MDc0MjIgTCAxNi45MDAzOTEgMjAuOTM5NDUzIEMgMTcuNjYwMzkxIDIxLjcyOTQ1MyAxOC40MzA5MzcgMjIuNDg5NzY2IDE5LjIxMDkzOCAyMy4yNTk3NjYgQyAxOS41NDA5MzcgMjMuNTg5NzY2IDE5Ljg3MDkzNyAyMy45MDA5MzcgMjAuMjEwOTM4IDI0LjIxMDkzOCBDIDIwLjQ1MDkzNyAyNC40MzA5MzcgMjAuMzYwNzgxIDI0LjgyMDE1NiAyMC4wNTA3ODEgMjQuOTEwMTU2IEMgMTkuNTYwNzgxIDI1LjA2MDE1NiAxOS4wNzAwNzggMjUuMTk5Mzc1IDE4LjU4MDA3OCAyNS4zNTkzNzUgQyAxNy41NTAwNzggMjUuNjk5Mzc1IDE2LjUxMDQ2OSAyNi4wMjA2MjUgMTUuNDgwNDY5IDI2LjM5MDYyNSBMIDE1LjAyNzM0NCAyNi41NDg4MjggQyAxNS4wMTc0MzkgMjYuMzY1ODU1IDE1IDI2LjE4NTUwNCAxNSAyNiBDIDE1IDI0LjAwOTcwNyAxNS41ODUwOTIgMjIuMTYzMjI0IDE2LjU4MjAzMSAyMC42MDc0MjIgeiBNIDMzLjUzNzEwOSAyMC44MDQ2ODggQyAzNC40NTg5NTUgMjIuMzE5MTc5IDM1IDI0LjA5MjQgMzUgMjYgQyAzNSAyNi4xNjcwMzIgMzQuOTgyNjUgMjYuMzI5MTUgMzQuOTc0NjA5IDI2LjQ5NDE0MSBMIDM0LjYxOTE0MSAyNi4zODA4NTkgQyAzMy41NzkxNDEgMjYuMDQwODU5IDMyLjU0MDIzNCAyNS43NDkyMTkgMzEuNDkwMjM0IDI1LjQ0OTIxOSBDIDMwLjgxMDIzNCAyNS4yNDkyMTkgMzAuMTI5MjE5IDI1LjA3MDM5MSAyOS40NDkyMTkgMjQuOTAwMzkxIEMgMjkuOTU5MjE5IDI0LjQxMDM5MSAzMC40OTA0NjkgMjMuOTI5Njg3IDMwLjk4MDQ2OSAyMy40Mjk2ODggQyAzMS43NTA0NjkgMjIuNjU5Njg4IDMyLjUxOTUzMSAyMS44ODk4NDQgMzMuMjY5NTMxIDIxLjA4OTg0NCBMIDMzLjUzNzEwOSAyMC44MDQ2ODggeiBNIDI0LjM4MDg1OSAyNCBMIDI1LjU5OTYwOSAyNCBDIDI1Ljc4OTYwOSAyNCAyNS45NzAzMTMgMjQuMDkwNDY5IDI2LjA3MDMxMiAyNC4yMzA0NjkgTCAyNi44NDk2MDkgMjUuMjEwOTM4IEMgMjYuOTU5NjA5IDI1LjM0MDkzNyAyNy4wMDA3MDMgMjUuNTI5MjE5IDI2Ljk3MDcwMyAyNS42OTkyMTkgTCAyNi42ODk0NTMgMjYuOTEwMTU2IEMgMjYuNjU5NDUzIDI3LjEwMDE1NiAyNi41MjkxNDEgMjcuMjQ5ODQ0IDI2LjM2OTE0MSAyNy4zMzk4NDQgTCAyNS4yNSAyNy44NTkzNzUgQyAyNS4wOSAyNy45NDkzNzUgMjQuODkwNDY5IDI3Ljk0OTM3NSAyNC43MzA0NjkgMjcuODU5Mzc1IEwgMjMuNjA5Mzc1IDI3LjMzOTg0NCBDIDIzLjQ0OTM3NSAyNy4yNDk4NDQgMjMuMzA5MDYyIDI3LjEwMDE1NiAyMy4yODkwNjIgMjYuOTEwMTU2IEwgMjMuMDA5NzY2IDI1LjY5OTIxOSBDIDIyLjk3OTc2NiAyNS41MjkyMTkgMjMuMDIwODU5IDI1LjM0MDkzOCAyMy4xMzA4NTkgMjUuMjEwOTM4IEwgMjMuOTEwMTU2IDI0LjIzMDQ2OSBDIDI0LjAxMDE1NiAyNC4wOTA0NjkgMjQuMTkwODU5IDI0IDI0LjM4MDg1OSAyNCB6IE0gMjAuNzY5NTMxIDI4Ljc2OTUzMSBDIDIxLjA3OTUzMSAyOC43MTk1MzEgMjEuMzMwOTM4IDI5LjAzMDMxMiAyMS4yMTA5MzggMjkuMzIwMzEyIEMgMjEuMDIwOTM3IDI5LjgyMDMxMiAyMC44Mzk5MjIgMzAuMzEwNTQ3IDIwLjY2OTkyMiAzMC44MTA1NDcgQyAyMC4yOTk5MjIgMzEuODQwNTQ3IDE5LjkzOTYwOSAzMi44NjAzOTEgMTkuNTk5NjA5IDMzLjkwMDM5MSBMIDE5LjQ2Mjg5MSAzNC4zMzAwNzggQyAxNy42ODMwOTUgMzMuMTQ2NjQ3IDE2LjMxNjEyIDMxLjQwNTI1NCAxNS41ODc4OTEgMjkuMzU1NDY5IEwgMTYuMTE5MTQxIDI5LjMxMDU0NyBDIDE3LjIwOTE0MSAyOS4yMTA1NDcgMTguMjc5MTQxIDI5LjA3OTIxOSAxOS4zNjkxNDEgMjguOTQ5MjE5IEMgMTkuODM5MTQxIDI4Ljg5OTIxOSAyMC4yOTk1MzEgMjguODI5NTMxIDIwLjc2OTUzMSAyOC43Njk1MzEgeiBNIDI5LjQxMDE1NiAyOC45MTAxNTYgQyAyOS44ODAxNTYgMjguOTYwMTU2IDMwLjM0MDU0NyAyOS4wMTA3ODEgMzAuODEwNTQ3IDI5LjA1MDc4MSBDIDMxLjkwMDU0NyAyOS4xNTA3ODEgMzIuOTgwMzEyIDI5LjI1MDMxMiAzNC4wNzAzMTIgMjkuMzIwMzEyIEwgMzQuNDE3OTY5IDI5LjMzOTg0NCBDIDMzLjcwMjg2MiAzMS4zNjM0OTQgMzIuMzY1OTMgMzMuMDg4NDM3IDMwLjYyMzA0NyAzNC4yNzM0MzggTCAzMC41MDk3NjYgMzMuOTEwMTU2IEMgMzAuMTc5NzY2IDMyLjg3MDE1NiAyOS44MjA3MDMgMzEuODQwMzEyIDI5LjQ3MDcwMyAzMC44MjAzMTIgQyAyOS4zMTA3MDMgMzAuMzYwMzEyIDI5LjE1MDQ2OSAyOS45MTA5MzggMjguOTgwNDY5IDI5LjQ2MDkzOCBDIDI4Ljg3MDQ2OSAyOS4xNzA5MzggMjkuMTEwMTU2IDI4Ljg3MDE1NiAyOS40MTAxNTYgMjguOTEwMTU2IHogTSAyNS4wNzQyMTkgMzAuODgyODEyIEMgMjUuMjE2NzE5IDMwLjg4MjgxMiAyNS4zNTk0NTMgMzAuOTU0NjA5IDI1LjQzOTQ1MyAzMS4wOTk2MDkgQyAyNS42NTk0NTMgMzEuNTE5NjA5IDI1Ljg5MDg1OSAzMS45Mjk4NDQgMjYuMTMwODU5IDMyLjMzOTg0NCBDIDI2LjY3MDg1OSAzMy4yNzk4NDQgMjcuMjA5MDYzIDM0LjIzMDM5MSAyNy43ODkwNjIgMzUuMTUwMzkxIEwgMjguMDI1MzkxIDM1LjUzMzIwMyBDIDI3LjA3MTI1MiAzNS44MzQ0MyAyNi4wNTU0NzEgMzYgMjUgMzYgQyAyMy45NzYzMTIgMzYgMjIuOTg5NTgxIDM1Ljg0NDU3MiAyMi4wNjA1NDcgMzUuNTYwNTQ3IEwgMjIuMzEwNTQ3IDM1LjE2MDE1NiBDIDIyLjg5MDU0NyAzNC4yNDAxNTYgMjMuNDQwMjM0IDMzLjI5OTM3NSAyMy45OTAyMzQgMzIuMzU5Mzc1IEMgMjQuMjQwMjM0IDMxLjk0OTM3NSAyNC40ODA5MzcgMzEuNTI5NjA5IDI0LjcxMDkzOCAzMS4wOTk2MDkgQyAyNC43OTA5MzcgMzAuOTU0NjA5IDI0LjkzMTcxOSAzMC44ODI4MTIgMjUuMDc0MjE5IDMwLjg4MjgxMiB6Ij48L3BhdGg+PC9zdmc+);
+  --empty-track:#d3dbe6; --shadow:0 8px 28px #18243529;
 }
 :root[data-theme=dark] {
   color-scheme: dark;
-  --page: #161b22; --panel: #22282f; --rail: #1b2128; --subtle: #272e36; --input: #1b2128;
-  --line: #46505c; --strong-line: #778594; --text: #f0f3f6; --secondary: #c5ccd4; --muted: #a9b5c1;
-  --accent: #8ac2ff; --primary: #1267cc; --primary-hover: #0958b6; --on-primary: #fff; --active: #17375a;
-  --focus: #80bcff; --info-bg: #172b3d; --info-text: #d6ebff; --info-border: #3a7ab3;
-  --good-bg: #1b3024; --good-text: #d3f4dc; --good-border: #528461;
-  --warn-bg: #332a16; --warn-text: #ffe7a3; --warn-border: #927024;
-  --error-bg: #412726; --error-text: #ffcfca; --error-border: #ae6660;
-  --shadow: 0 18px 60px #0006, 0 2px 8px #0003;
+  --page:#15191d; --panel:#22282f; --input:#22282f; --subtle:#272e36; --selected:#17375a;
+  --line:#414850; --input-line:#535b65; --text:#f0f3f6; --label:#c5ccd4; --muted:#a9b5c1;
+  --primary:#1267cc; --primary-hover:#0958b6; --accent:#69b1ff; --focus:#69b1ff;
+  --info-bg:#172b3d; --info-border:#3a7ab3; --info-text:#d6ebff;
+  --good-bg:#1b3024; --good-border:#528461; --good-text:#d3f4dc;
+  --error-bg:#412726; --error-border:#ae6660; --error-text:#ffcfca;
+  --warn-bg:#332a16; --warn-border:#927024; --warn-text:#ffe7a3;
+  --empty-track:#404b57; --shadow:0 8px 28px #0007;
 }
-* { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; }
-body { word-break: keep-all; background: var(--page); color: var(--text); font: 14px/1.55 "Noto Sans KR", "Malgun Gothic", "Noto Sans CJK KR", system-ui, sans-serif; }
-button, input, select, textarea { font: inherit; color: inherit; }
-button, summary, select, input[type=checkbox], input[type=radio] { cursor: pointer; }
-button:disabled, select:disabled { cursor: default; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible {
-  outline: 2px solid var(--focus); outline-offset: 2px;
+* { box-sizing:border-box }
+html,body { margin:0; min-height:100% }
+body { background:var(--page); color:var(--label); font:14px/1.5715 "Noto Sans KR","Malgun Gothic","Noto Sans CJK KR",Arial,sans-serif; word-break:keep-all }
+h1,h2,h3,p { margin:0 }
+[hidden] { display:none !important }
+button,input,select,textarea { font:inherit; color:inherit }
+button,summary,select,input[type=radio],input[type=checkbox] { cursor:pointer }
+button:disabled,select:disabled { cursor:default }
+:where(button,input,select,textarea,summary):focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+button { min-height:32px; border:1px solid var(--input-line); border-radius:4px; padding:4px 15px; background:var(--panel); color:var(--text); white-space:nowrap }
+button:hover:not(:disabled) { border-color:var(--focus); color:var(--accent) }
+button:disabled { background:var(--subtle); color:var(--muted); border-color:var(--line) }
+.btn-primary,.btn-primary:hover:not(:disabled) { background:var(--primary); color:var(--on-primary); border-color:var(--primary) }
+.btn-primary:hover:not(:disabled) { background:var(--primary-hover); border-color:var(--primary-hover) }
+.btn-text { color:var(--accent); border-color:transparent; background:none; padding-inline:6px }
+.viewer { width:min(1120px, calc(100% - 16px)); margin:0 auto }
+.toolbar { height:38px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:12px }
+.toolbar small { color:var(--muted); font:inherit }
+.preview-actions,.theme { display:flex; align-items:center; gap:4px }
+.theme button,.reset { min-height:26px; font-size:12px; padding:1px 8px }
+.theme button[aria-pressed=true] { background:var(--selected); border-color:var(--focus); color:var(--accent) }
+.dialog { display:grid; grid-template-rows:55px auto minmax(0,1fr) auto auto; overflow:hidden; border-radius:4px;
+  background:var(--panel); box-shadow:var(--shadow); height:min(844px,calc(100dvh - 76px)) }
+.dialog[data-flow=external] { margin-top:20px; height:min(804px,calc(100dvh - 116px)) }
+.dialog-head { grid-row:1; padding:16px 24px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:10px; position:relative }
+.dialog-head h1 { color:var(--label); font-size:16px; font-weight:500; line-height:22px; padding-inline-end:30px }
+.dialog-help { display:inline-grid; place-items:center; width:15px; height:15px; margin-inline-start:5px; border:1px solid var(--accent); border-radius:50%; color:var(--accent); font-size:11px; line-height:1; vertical-align:1px }
+.dialog-close { position:absolute; inset-inline-end:11px; top:11px; width:32px; min-height:32px; padding:0; border:0; color:var(--muted); font-size:23px; line-height:28px }
+.steps { grid-row:2; position:relative; min-width:0; margin:24px 24px 24px; overflow:auto; scrollbar-width:thin }
+.step-group { list-style:none; margin:0; padding:0; display:flex; gap:12px }
+.step-group li { display:flex; align-items:center; gap:12px; flex:1 0 auto; min-width:0 }
+.step-group li:not(:last-child)::after { content:''; flex:1; min-width:10px; border-top:1px solid var(--line) }
+.step-group li:last-child { flex:0 0 auto }
+.step-group .step-item { display:flex; align-items:center; min-height:24px; padding:0; gap:8px; border:0; color:var(--label); font-size:14px; background:none }
+.step-group .step-item[aria-current=step] { color:var(--text); font-weight:600 }
+.step-no { width:24px; height:24px; flex:0 0 24px; display:grid; place-items:center; font-size:12px; line-height:1; border-radius:50%; border:1px solid var(--input-line); color:var(--muted) }
+.step-group .step-item[aria-current=step] .step-no { background:var(--primary); border-color:var(--primary); color:white }
+.step-group .step-item[data-complete=true] .step-no { border-color:var(--accent); color:var(--accent); background:var(--selected) }
+.shell { grid-row:3; display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:24px; align-items:start; overflow:auto;
+  min-height:0; min-width:0; margin:0 24px; padding:0 4px; scrollbar-width:thin; scrollbar-color:var(--input-line) transparent }
+.shell.no-summary { grid-template-columns:minmax(0,1fr) }
+.dialog.steps-hidden .shell { padding-top:24px }
+.form-content { min-width:0; padding-bottom:3px }
+.form-section { display:grid; gap:10px; min-width:0; margin:16px 0 0 }
+.form-section:first-of-type { margin-top:0 }
+.field + .form-section,.type-note + .form-section { margin-top:16px }
+.form-section h3,.summary h2 { display:flex; align-items:center; gap:12px; color:var(--text); font-size:14px; line-height:22px; font-weight:600 }
+.form-section h3::after,.summary h2::after { content:''; flex:1; border-top:1px solid var(--line) }
+.section-help,.field small,.help { color:var(--muted); font-size:12px; line-height:1.55 }
+.section-help { margin-top:-5px }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 24px }
+.field { min-width:0; display:grid; align-content:start; gap:4px }
+.field label { font-weight:400; color:var(--label) }
+.field.full { grid-column:1 / -1 }
+.req { color:var(--error-text); margin-inline-end:4px }
+.field :is(input,select,textarea),.search { background:var(--input); color:var(--text); border:1px solid var(--input-line); border-radius:4px; width:100%; min-width:0; min-height:32px; padding:4px 10px }
+.field :is(input,textarea)::placeholder,.search::placeholder { color:var(--muted) }
+.field textarea { min-height:54px; resize:vertical }
+.field :is(input,select,textarea):disabled { background:var(--subtle); color:var(--muted) }
+.field [aria-invalid=true] { border-color:var(--error-border) }
+.field small.field-error { color:var(--error-text) }
+.type-note { margin-top:10px }
+.segmented { display:inline-flex; align-items:stretch; width:max-content; max-width:100%; margin-top:1px }
+.segmented label { position:relative; display:flex; cursor:pointer }
+.segmented label input { position:absolute; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
+.segmented label span { display:flex; align-items:center; min-height:32px; padding:4px 14px; border:1px solid var(--input-line); background:var(--panel); color:var(--label) }
+.segmented label + label span { margin-left:-1px }
+.segmented label:first-child span { border-radius:4px 0 0 4px }
+.segmented label:last-child span { border-radius:0 4px 4px 0 }
+.segmented label:has(:checked) span { position:relative; z-index:1; background:var(--selected); color:var(--accent); border-color:var(--focus) }
+.segmented label:has(:focus-visible) span { outline:2px solid var(--focus); outline-offset:2px; z-index:2 }
+.role-switches { display:flex; gap:22px; flex-wrap:wrap }
+.role-switches label { display:flex; align-items:center; gap:6px }
+.role-switches input,.pick input,.check-row:not(.switch-row) input { margin:0; accent-color:var(--primary) }
+.check-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:5px 8px; min-height:29px; cursor:pointer }
+.check-row strong { font-weight:400 }
+.check-row small { display:block; margin-top:2px; color:var(--muted); font-size:12px }
+.switch-row input { appearance:none; inset:0; position:relative; border:1px solid var(--input-line); border-radius:12px;
+  width:38px; height:20px; margin:0; background:var(--empty-track) }
+.switch-row input::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:white }
+.switch-row input:checked { background:var(--primary); border-color:var(--primary) }
+.switch-row input:checked::after { left:20px }
+.callout { border:1px solid var(--info-border); border-radius:4px; background:var(--info-bg); color:var(--info-text); padding:8px 12px; font-size:13px; overflow-wrap:anywhere }
+.callout strong { display:block; margin-bottom:3px }
+.callout.good { background:var(--good-bg); border-color:var(--good-border); color:var(--good-text) }
+.callout.error { background:var(--error-bg); border-color:var(--error-border); color:var(--error-text) }
+.callout.warn { background:var(--warn-bg); border-color:var(--warn-border); color:var(--warn-text) }
+.form-section + .callout { margin-top:13px }
+.role { min-width:0; padding:8px 0 0; border-top:1px solid var(--line); display:grid; gap:7px }
+.role strong { color:var(--text); font-size:13px }
+.inline-preview { min-width:0; padding:6px 9px; border:1px solid var(--line); border-radius:4px }
+.inline-preview summary { color:var(--accent) }
+.inline-preview dl { margin:6px 0 0 }
+.summary { border-left:1px solid var(--line); padding-left:22px; color:var(--text); min-width:0 }
+.summary h2 { margin:0 0 12px }
+.summary .cluster-name { display:flex; gap:12px; align-items:center; font-weight:600; min-height:28px; padding-bottom:19px; margin-bottom:22px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+.summary .cluster-name::before { content:''; width:26px; height:26px; flex:0 0 26px; background:currentColor; mask:var(--kubernetes-emblem) center/contain no-repeat }
+.summary dl,.review-list { margin:0 }
+.summary .pair { display:grid; gap:5px; margin-bottom:18px }
+.summary dt { font-weight:600; color:var(--text) }
+.summary dd,.review-list dd { margin:0; min-width:0; overflow-wrap:anywhere }
+.summary dd { font-weight:400 }
+.mobile-summary { grid-row:4; display:none }
+.review-head { display:flex; justify-content:space-between; align-items:center; gap:8px }
+.review-head h3 { flex:1 }
+.review-head button { min-height:26px; padding:2px 5px }
+.review-list .pair { display:grid; grid-template-columns:minmax(112px,.45fr) minmax(0,1fr); gap:8px; padding:6px 0; border-bottom:1px solid var(--line) }
+.review-list dd { color:var(--text) }
+.vm-table { border-collapse:collapse; width:100%; color:var(--text) }
+.vm-table th,.vm-table td { font-size:13px; padding:7px 8px; border-bottom:1px solid var(--line); text-align:start; overflow-wrap:anywhere }
+.vm-table th { color:var(--text); font-weight:600; background:var(--subtle) }
+.vm-table :is(th,td):first-child { width:30px }
+.vm-table td:nth-child(3) { white-space:nowrap }
+.dialog-foot { grid-row:5; margin:16px 24px 24px; border-top:1px solid var(--line); padding-top:16px; display:flex; align-items:center; justify-content:flex-end }
+.actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+@media (max-width:765px) {
+  .shell,.shell.no-summary { display:block }
+  .shell > .summary { display:none }
+  .mobile-summary { display:block; margin:0 24px; padding-top:12px }
+  .mobile-summary .summary { max-height:180px; overflow:auto; padding:12px 0 0; border:0 }
+  .mobile-summary .summary .pair { margin-bottom:12px }
+  .steps { max-height:100px }
 }
-[hidden] { display: none !important; }
-h1, h2, h3, p { margin: 0; }
-button { border: 1px solid var(--strong-line); border-radius: 6px; background: var(--panel); min-height: 38px; padding: 6px 14px; font-weight: 600; white-space: nowrap; }
-button:hover:not(:disabled) { background: var(--subtle); }
-button:disabled { background: var(--subtle); color: var(--muted); border-color: var(--line); }
-.btn-primary, .btn-primary:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
-.btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
-.btn-text { color: var(--accent); border-color: transparent; background: transparent; }
-.viewer { max-width: 1184px; padding: 0 22px 20px; margin: 0 auto; }
-.toolbar { min-height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
-.brand strong { font-size: 18px; letter-spacing: -0.035em; }
-.brand span { color: var(--secondary); font-size: 12px; }
-.theme { display: flex; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: var(--subtle); }
-.theme button { border: 1px solid transparent; border-radius: 5px; min-height: 30px; background: transparent; color: var(--secondary); font-size: 12px; padding: 3px 10px; }
-.theme button[aria-pressed=true] { background: var(--panel); color: var(--text); border-color: var(--line); }
-.dialog {
-  display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; height: clamp(420px, calc(100dvh - 80px), 870px);
-  border: 1px solid var(--line); border-radius: 11px; overflow: hidden; background: var(--panel); box-shadow: var(--shadow);
+@media (max-width:576px) {
+  .toolbar { height:36px }
+  .viewer { width:calc(100% - 16px) }
+  .dialog,.dialog[data-flow=external] { margin-top:0; height:max(460px,calc(100dvh - 72px)) }
+  .steps { margin:16px 16px 24px }
+  .shell { margin:0 16px }
+  .dialog.steps-hidden .shell { padding-top:16px }
+  .mobile-summary { margin:0 16px }
+  .dialog-foot { margin:16px 16px 16px }
+  .grid { grid-template-columns:minmax(0,1fr); gap:9px }
+  .review-list .pair { grid-template-columns:minmax(86px,.45fr) minmax(0,1fr) }
+  .actions { gap:6px }
+  .actions button { padding-inline:10px }
 }
-.dialog-head, .dialog-foot { display:flex; align-items:center; justify-content:space-between; gap: 14px; padding: 16px 22px; }
-.dialog-head { grid-row: 1; border-bottom: 1px solid var(--line); }
-.dialog-head h1 { font-size: 20px; font-weight: 700; line-height: 1.35; letter-spacing: -0.027em; }
-.dialog-head .type-title { color: var(--secondary); margin-top: 3px; font-size: 12px; }
-.reset { min-height: 32px; font-size: 12px; padding: 5px 10px; }
-.mobile-nav { grid-row: 2; display: none; }
-.shell { grid-row: 3; min-height: 0; min-width: 0; display: grid; grid-template-columns: 182px minmax(0,1fr) 230px; }
-.shell.no-summary { grid-template-columns: 182px minmax(0,1fr); }
-.steps, .summary { min-width: 0; min-height: 0; overflow: auto; background: var(--rail); }
-.steps { border-inline-end: 1px solid var(--line); padding: 20px 12px; }
-.step-group { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.step-group button { width: 100%; min-height: 44px; display: flex; gap: 9px; text-align: start; align-items: center; border-color: transparent; color: var(--secondary); background: transparent; padding: 6px 7px; white-space: normal; }
-.step-group button[aria-current=step] { background: var(--active); border-color: var(--info-border); color: var(--text); }
-.step-no { flex: 0 0 24px; font-size: 12px; min-height: 24px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--strong-line); font-variant-numeric: tabular-nums; }
-.step-group button[aria-current=step] .step-no { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-.step-group button[data-complete=true] .step-no { color: var(--good-text); background: var(--good-bg); border-color: var(--good-border); }
-.step-group .step-label { line-height: 1.35; overflow-wrap: anywhere; }
-.step-sub { margin: 14px 6px 0; padding-top: 14px; border-top: 1px solid var(--line); color: var(--secondary); font-size: 12px; }
-.step-sub button { margin-top: 6px; padding-inline: 7px; display: block; width: 100%; text-align: start; white-space: normal; color: var(--secondary); border-color: transparent; }
-.step-sub button[aria-current=step] { background: var(--active); border-color: var(--info-border); color: var(--text); }
-.form-scroll { overflow: auto; min-height: 0; min-width: 0; padding: 22px 24px 26px; scrollbar-color: var(--strong-line) transparent; }
-.step-intro { margin-bottom: 19px; }
-.step-intro h2 { font-size: 22px; line-height: 1.25; letter-spacing: -0.03em; }
-.step-intro p { margin-top: 6px; color: var(--secondary); }
-.form-section { display: grid; gap: 10px; margin-top: 16px; border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
-.form-section:first-child { margin-top: 0; }
-.form-section h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.015em; }
-.section-help, .field small, .help { color: var(--secondary); font-size: 12px; line-height: 1.55; }
-.section-help { margin-top: -5px; }
-.grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 14px; }
-.field { display: grid; align-content: start; gap: 5px; min-width: 0; }
-.field label { font-weight: 600; }
-.field.full, .form-section .full { grid-column: 1 / -1; }
-.req { font-weight: 700; color: var(--error-text); margin-inline-start: 3px; }
-.field :is(input, select, textarea), .search { width: 100%; min-width: 0; min-height: 38px; border: 1px solid var(--strong-line); background: var(--input); border-radius: 6px; padding: 7px 9px; }
-.field textarea { min-height: 66px; resize: vertical; }
-.field :is(input, textarea)::placeholder, .search::placeholder { color: var(--muted); opacity: 1; }
-.field :is(input, select, textarea):disabled { background: var(--subtle); color: var(--muted); }
-.field [aria-invalid=true] { border-color: var(--error-border); }
-.field .field-error { color: var(--error-text); }
-.choice-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
-.choice { background: var(--panel); border: 1px solid var(--strong-line); border-radius: 7px; padding: 11px; display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 8px; align-content: start; cursor: pointer; }
-.choice input, .check-row input, .pick input { margin: 4px 0 0; accent-color: var(--primary); }
-.choice:has(input:checked) { background: var(--active); border-color: var(--focus); }
-.choice b { font-weight: 700; }
-.choice small { grid-column: 2; color: var(--secondary); font-size: 12px; }
-.check-row { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 4px 9px; align-items: start; padding: 10px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); cursor: pointer; }
-.check-row strong { font-weight: 650; }
-.check-row small { display: block; color: var(--secondary); margin-top: 2px; font-size: 12px; }
-.callout { padding: 9px 11px; border: 1px solid var(--info-border); background: var(--info-bg); color: var(--info-text); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
-.callout strong { display: block; margin-bottom: 2px; }
-.form-section + .callout { margin-top: 12px; }
-.inline-preview { min-width: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); }
-.inline-preview summary { font-weight: 600; color: var(--accent); }
-.inline-preview dl { margin: 8px 0 0; }
-.callout.good { background: var(--good-bg); border-color: var(--good-border); color: var(--good-text); }
-.callout.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
-.callout.error { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
-.role { padding: 11px; display: grid; gap: 8px; min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--subtle); }
-.role strong { font-size: 13px; }
-.split-line { border-top: 1px solid var(--line); padding-top: 9px; display: grid; gap: 8px; }
-.summary { padding: 20px 15px; border-inline-start: 1px solid var(--line); }
-.summary h2 { font-size: 14px; }
-.summary .cluster-name { font-size: 15px; font-weight: 700; margin: 6px 0 13px; overflow-wrap: anywhere; }
-.summary dl, .review-list { margin: 0; }
-.summary .pair { display: grid; gap: 2px; padding: 8px 0; border-top: 1px solid var(--line); }
-.summary dt { font-size: 12px; color: var(--secondary); }
-.summary dd, .review-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.summary dd { font-weight: 600; font-size: 13px; }
-.mobile-summary { display: none; }
-.review-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.review-head button { min-height: 30px; padding: 3px 8px; }
-.review-list .pair { display: grid; grid-template-columns: minmax(115px,0.45fr) minmax(0,1fr); gap: 8px; border-top: 1px solid var(--line); padding: 7px 0; }
-.review-list dt { color: var(--secondary); }
-.review-list dd { font-weight: 600; }
-.result-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: start; }
-.pick { cursor: pointer; display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; padding: 9px 0; align-items: start; border-top: 1px solid var(--line); }
-.pick:last-child { border-bottom: 1px solid var(--line); }
-.pick strong, .pick small { display: block; overflow-wrap: anywhere; }
-.pick small { color: var(--secondary); }
-.vm-state { font-size: 12px; color: var(--secondary); }
-.dialog-foot { grid-row: 4; min-height: 64px; border-top: 1px solid var(--line); background: var(--panel); }
-.foot-status { color: var(--secondary); font-size: 12px; }
-.actions { margin-inline-start: auto; display: flex; align-items: center; gap: 8px; }
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (max-width: 950px) {
-  .shell, .shell.no-summary { grid-template-columns: 161px minmax(0,1fr); }
-  .summary { display: none; }
-  .mobile-summary { display: block; padding: 8px 11px; margin-bottom: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--rail); }
-  .mobile-summary summary { font-weight: 650; }
-  .mobile-summary dl { margin: 8px 0 0; }
-}
-@media (max-width: 640px) {
-  .viewer { padding: 0 8px 8px; }
-  .toolbar { min-height: 48px; }
-  .dialog { height: max(355px, calc(100dvh - 56px)); border-radius: 8px; }
-  .dialog-head, .dialog-foot { padding: 10px 12px; }
-  .dialog-head h1 { font-size: 16px; }
-  .reset { padding-inline: 7px; }
-  .mobile-nav { min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 12px; }
-  .mobile-nav select { min-width: 0; flex: 1; background: var(--input); border: 1px solid var(--strong-line); border-radius: 5px; padding: 4px; }
-  .steps { display: none; }
-  .shell, .shell.no-summary { grid-template-columns: minmax(0,1fr); }
-  .form-scroll { padding: 14px 12px 20px; }
-  .form-section { padding: 12px; }
-  .form-section h3 { font-size: 14px; }
-  .step-intro h2 { font-size: 19px; }
-  .grid, .choice-grid { grid-template-columns: minmax(0,1fr); }
-  .dialog-foot { min-height: 58px; }
-  .foot-status { display: none; }
-  .actions { max-width: 100%; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
-  .actions button { padding-inline: 9px; }
-  .review-list .pair { grid-template-columns: minmax(78px,0.45fr) minmax(0,1fr); }
+@media (max-width:532px) {
+  .step-group { flex-direction:column; gap:0 }
+  .step-group li,.step-group li:last-child { display:block; min-height:42px; position:relative; padding-bottom:13px }
+  .step-group li:not(:last-child)::after { position:absolute; top:27px; bottom:3px; left:12px; width:0; min-width:0; border-top:0; border-left:1px solid var(--line) }
+  .step-group .step-item { align-items:center }
 }
 </style>
 </head>
 <body>
 <div class="viewer">
   <header class="toolbar">
-    <div class="brand"><strong>Mold</strong><span>검토용 목업</span></div>
-    <div class="theme" role="group" aria-label="화면 모드">
-      <button type="button" data-theme-button="light" aria-pressed="true">라이트</button>
-      <button type="button" data-theme-button="dark" aria-pressed="false">다크</button>
+    <small>Mold · 검토용 목업</small>
+    <div class="preview-actions">
+      <button type="button" data-action="reset" class="reset btn-text">예시 초기화</button>
+      <div class="theme" role="group" aria-label="화면 모드">
+        <button type="button" data-theme-button="light" aria-pressed="true">라이트</button>
+        <button type="button" data-theme-button="dark" aria-pressed="false">다크</button>
+      </div>
     </div>
   </header>
-  <section class="dialog" aria-labelledby="dialog-title" role="dialog">
+  <section class="dialog" id="dialog" aria-labelledby="dialog-title" role="dialog">
     <header class="dialog-head">
-      <div><h1 id="dialog-title">쿠버네티스 클러스터 생성</h1><p class="type-title" id="type-title"></p></div>
-      <button type="button" class="reset btn-text" data-action="reset">예시 초기화</button>
+      <h1 id="dialog-title">쿠버네티스 클러스터 생성<span class="dialog-help" aria-hidden="true">?</span></h1>
+      <button type="button" class="dialog-close" aria-label="대화상자 닫기" data-action="cancel">×</button>
     </header>
-    <div class="mobile-nav" id="mobile-nav"></div>
-    <div class="shell" id="shell">
-      <nav class="steps" id="steps" aria-label="마법사 단계"></nav>
-      <main class="form-scroll" id="form-scroll" aria-labelledby="step-title"></main>
+    <nav class="steps" id="steps" aria-label="마법사 단계"></nav>
+    <div class="shell" id="form-scroll">
+      <main class="form-content" id="form-content" aria-labelledby="step-title"></main>
       <aside class="summary" id="summary" aria-label="클러스터 요약"></aside>
     </div>
+    <details class="mobile-summary" id="mobile-summary">
+      <summary>클러스터 요약</summary>
+      <aside class="summary" id="mobile-summary-content" aria-label="클러스터 요약"></aside>
+    </details>
     <footer class="dialog-foot">
-      <span class="foot-status" id="foot-status" role="status"></span>
+      <span class="sr-only" id="foot-status" role="status"></span>
       <div class="actions" id="actions"></div>
     </footer>
   </section>
@@ -211,13 +219,8 @@ const catalogs = {
   compact: {label:'소형 · 2 vCPU / 4 GiB', cpu:2, ram:4}
 }
 const variants = {
-  managed: [['basic','기본 정보'],['nodes','노드·스토리지'],['network','네트워크·접속'],['addons','부가 설정'],['review','생성 검토']],
-  external: [['basic','기본 정보'],['network','연결 정보'],['review','등록 검토']]
-}
-const descriptions = {
-  managed: {basic:'클러스터를 만들 위치와 쿠버네티스 실행 환경을 선택합니다.', nodes:'노드 수와 컴퓨트 오퍼링, 루트 디스크 조건을 확인합니다.',
-    network:'노드가 사용할 네트워크와 운영자 접속 방식을 선택합니다.', addons:'클러스터에 적용할 선택 기능을 설정합니다.', review:'생성할 노드와 설정을 확인합니다.'},
-  external: {basic:'외부에서 운영하는 클러스터의 등록 위치와 소유자를 정합니다.', network:'Mold에 저장할 연결 정보를 선택합니다.', review:'등록할 정보와 등록 이후 작업을 확인합니다.'}
+  managed: [['basic','기본 정보'],['nodes','노드·스토리지'],['network','네트워크·역할'],['addons','선택 구성'],['review','검토']],
+  external: [['basic','기본 정보'],['network','선택 정보·VM 연결'],['review','검토']]
 }
 const values = obj => Object.entries(obj)
 const names = {managed:'platform-k8s',external:'edge-platform'}
@@ -235,7 +238,7 @@ function fresh (flow) {
     controlOffering:'',workerOffering:'worker',etcdOffering:'compact',controlTemplate:'',workerTemplate:'',etcdTemplate:'',
     controlAffinity:'',workerAffinity:'spread-workers',etcdAffinity:'',etcd:3,lb:'',asn:'64520',cni:'',podCidr:'10.244.0.0/16',
     csi:false,registry:false,registryUrl:'https://registry.example.net',registryUser:'',registryPassword:''}
-    : {...common,continueNodes:true,registered:false,linked:0}
+    : {...common,continueNodes:false,registered:false,linked:0}
 }
 const state = {
   flow:'managed', step:'basic', forms:{managed:fresh('managed'),external:fresh('external')},
@@ -292,18 +295,21 @@ function field (key, title, config = {}) {
   } else {
     control = `<input ${attrs} type="${type}" value="${safe(f[key])}"${min === undefined?'':` min="${min}"`} placeholder="${safe(placeholder)}"${type==='password'?' autocomplete="off"':''}>`
   }
-  return `<div class="field${full?' full':''}"><label for="${id}">${safe(title)}${required?'<span class="req" aria-hidden="true">*</span>':''}</label>${control}${(bad || help)?`<small id="${id}-hint" ${bad?'class="field-error"':''}>${safe(bad?state.error.text:help)}</small>`:''}</div>`
+  return `<div class="field${full?' full':''}"><label for="${id}">${required?'<span class="req" aria-hidden="true">*</span>':''}${safe(title)}</label>${control}${(bad || help)?`<small id="${id}-hint" ${bad?'class="field-error"':''}>${safe(bad?state.error.text:help)}</small>`:''}</div>`
 }
 function toggle (key, title, help) {
-  return `<label class="check-row"><input id="field-${key}" type="checkbox" data-key="${key}" data-repaint ${form()[key]?'checked':''}><span><strong>${safe(title)}</strong><small>${safe(help)}</small></span></label>`
+  const isSwitch = key !== 'continueNodes'
+  return `<label class="check-row ${isSwitch?'switch-row':''}"><input id="field-${key}" type="checkbox" ${isSwitch?'role="switch"':''} data-key="${key}" data-repaint ${form()[key]?'checked':''}><span><strong>${safe(title)}</strong><small>${safe(help)}</small></span></label>`
 }
+
 function management () {
-  const purpose = {managed:'노드 VM을 배포하고 쿠버네티스를 구성합니다.',external:'운영 중인 클러스터를 Mold에 등록합니다.'}
-  return `<div class="choice-grid">${Object.keys(caption).map(flow => `<label class="choice"><input id="flow-${flow}" type="radio" name="management" data-flow="${flow}" ${state.flow===flow?'checked':''}><b>${caption[flow]}</b><small>${purpose[flow]}</small></label>`).join('')}</div>`
+  return `<div class="field"><label id="flow-label">클러스터 유형</label><div class="segmented" role="radiogroup" aria-labelledby="flow-label">${Object.keys(caption).map(flow => `<label><input id="flow-${flow}" type="radio" name="management" data-flow="${flow}" ${state.flow===flow?'checked':''}><span>${caption[flow]}</span></label>`).join('')}</div></div>`
 }
+
 function basic () {
   const f = form()
-  return section('관리 방식', management()) +
+  return management() +
+    (isManaged() ? '' : '<div class="type-note">'+note('외부에서 운영하는 Kubernetes 클러스터를 Mold에 등록합니다. 쿠버네티스 설치와 노드 조인은 외부 운영자가 수행합니다.')+'</div>') +
     section('클러스터 정보', grid(field('name','클러스터 이름',{required:true}), field('description','설명',{type:isManaged()?'text':'textarea'}))) +
     section('위치와 소유권', grid(
       field('zone','Zone',{list:values(zones),required:true,repaint:true}),
@@ -315,15 +321,13 @@ function basic () {
     (isManaged()
       ? section('실행 환경', grid(field('hypervisor','하이퍼바이저',{list:[['KVM','KVM']],disabled:true,help:'선택한 Zone에서 지원하는 하이퍼바이저입니다.'}),
         field('version','쿠버네티스 버전',{list:optionVersions,required:true,repaint:true})))
-      : note('Mold에 관리 정보를 저장합니다. 쿠버네티스 설치와 노드 조인은 외부 운영자가 수행합니다.'))
+      : '')
 }
 function roleCard (key, title) {
   const templateChoices = [['','기본 템플릿 사용'],['rocky','Rocky Linux 노드 템플릿'],['ubuntu','Ubuntu 노드 템플릿']]
-  const affinityChoices = [['','선택 안 함'],['spread-workers','노드 분산'],['cluster-nodes','클러스터 노드 그룹']]
   return `<div class="role"><strong>${safe(title)}</strong>${grid(
     field(key+'Offering','컴퓨트 오퍼링',{list:[['','기본 오퍼링 사용'],...offerOptions]}),
-    field(key+'Template','VM 템플릿',{list:templateChoices}),
-    field(key+'Affinity','Affinity 그룹',{list:affinityChoices,full:true}))}</div>`
+    field(key+'Template','VM 템플릿',{list:templateChoices}))}</div>`
 }
 function managedNodes () {
   const f = form()
@@ -333,12 +337,12 @@ function managedNodes () {
     : note('선택한 쿠버네티스 버전은 고가용성을 지원하지 않습니다. 컨트롤 노드 한 대를 구성합니다.','info')
   return section('기본 컴퓨트와 루트 디스크', grid(
     field('offering','컴퓨트 오퍼링',{list:offerOptions,required:true,repaint:true}),
-    field('root','노드 루트 디스크 크기 (GiB)',{type:'number',min:8,help:'최소 8 GiB'}))) +
+    field('root','노드 루트 디스크 크기(GB)',{type:'number',min:8,help:'최소 8 GiB'}))) +
     section('노드 수와 고가용성', haControl + grid(
       f.ha && canUseHa() ? field('control','컨트롤 노드 수',{type:'number',required:true,min:1})
         : `<div class="field"><strong>컨트롤 노드 수</strong><span>1대</span></div>`,
       field('workers','워커 노드 수',{type:'number',required:true,min:1}))) +
-    section('역할별 고급 설정', toggle('advanced','고급 설정 사용','노드별 오퍼링, 템플릿, Affinity 그룹과 선택 기능을 설정합니다.') +
+    section('역할별 고급 설정', toggle('advanced','고급 설정 사용','노드별 오퍼링과 템플릿, 전용 etcd를 설정합니다.') +
       (f.advanced ? roleCard('control','컨트롤 노드') + roleCard('worker','워커 노드') +
         grid(field('etcd','전용 etcd 노드 수',{type:'number',min:0,repaint:true,help:'0이면 전용 etcd를 추가하지 않습니다.'})) +
         (Number(f.etcd)>0 ? roleCard('etcd','etcd 노드') : '') : '')) +
@@ -350,20 +354,27 @@ function managedNodes () {
 }
 function managedNetwork () {
   const f = form()
+  const choices = [['','선택 안 함'],['spread-workers','노드 분산'],['cluster-nodes','클러스터 노드 그룹']]
   return section('노드 네트워크', grid(
     field('network','네트워크',{list:networkOptions(),repaint:true,full:true,help:f.network?'선택한 네트워크에 노드를 배치합니다.':'Zone의 기본 네트워크 오퍼링으로 구성합니다.'}),
     showAsn() ? field('asn','AS 번호',{type:'number',min:1,help:'동적 라우팅 기본 오퍼링에서 사용하는 BGP AS 번호입니다.'}) : '')) +
     section('운영자 접속', grid(
       field('key','SSH 키 쌍',{list:keyOptions,help:'노드 VM에 접속할 때 사용합니다.'}),
-      f.ha && canUseHa() && f.zone!=='nsx' ? field('lb','외부 로드밸런서 IP',{placeholder:'192.0.2.20',help:'고가용성 컨트롤 플레인의 선택 주소입니다.'}) : ''))
+      f.ha && canUseHa() && f.zone!=='nsx' ? field('lb','외부 로드밸런서 IP',{placeholder:'192.0.2.20',help:'고가용성 컨트롤 플레인의 선택 주소입니다.'}) : '')) +
+    (f.advanced ? section('역할별 배치', grid(
+      field('controlAffinity','컨트롤 노드 Affinity 그룹',{list:choices}),
+      field('workerAffinity','워커 노드 Affinity 그룹',{list:choices}),
+      Number(f.etcd)>0 ? field('etcdAffinity','etcd 노드 Affinity 그룹',{list:choices}) : '')) : '')
 }
+
 function externalNetwork () {
   const edge = form().zone === 'edge'
   return section('연결 범위', grid(
     field('network','네트워크',{list:networkOptions(),required:edge,full:true,help:edge?'Edge Zone에서는 네트워크가 필요합니다.':'등록 후 연결할 기존 VM의 검색 범위를 지정할 수 있습니다.'}))) +
     section('선택 정보', grid(
       field('version','쿠버네티스 버전',{list:[['','선택 안 함'],...optionVersions],help:'외부에서 운영 중인 버전을 기록합니다.'}),
-      field('key','SSH 키 쌍',{list:keyOptions,help:'등록 정보에 포함할 기존 키 쌍입니다.'})))
+      field('key','SSH 키 쌍',{list:keyOptions,help:'등록 정보에 포함할 기존 키 쌍입니다.'}))) +
+    section('등록 후 작업',toggle('continueNodes','등록 후 기존 VM 연결','등록이 완료되면 VM과 노드 역할을 선택하는 화면을 엽니다.'))
 }
 function previewValues () {
   return [pair('POD_CIDR',form().podCidr),pair('AS_NUMBER',showAsn()?form().asn:'자동')].join('')
@@ -393,29 +404,31 @@ function review () {
     return reviewGroup('기본 정보','basic',basic) + reviewGroup('노드·스토리지','nodes',[
       ['노드 구성',`컨트롤 ${counts.control}대 · 워커 ${counts.worker}대 · etcd ${counts.etcd}대`],
       ['할당 자원 합계',`${cpu} vCPU · ${ram} GiB 메모리`],['루트 디스크',`${f.root || 8} GiB / 노드`]]) +
-      reviewGroup('네트워크·접속','network',[
+      reviewGroup('네트워크·역할','network',[
         ['네트워크',netLabel()],['SSH 키 쌍',option(keyOptions,f.key)],
         ...(showAsn()?[['AS 번호',f.asn]]:[]),...(f.ha&&canUseHa()&&f.zone!=='nsx'?[['외부 로드밸런서 IP',f.lb||'선택 안 함']]:[])]) +
-      reviewGroup('부가 설정','addons',[['CNI',f.advanced&&f.cni?'Calico · 운영망 예시':'기본 구성'],['CSI',f.advanced&&f.csi?'사용':'사용 안 함'],
+      reviewGroup('선택 구성','addons',[['CNI',f.advanced&&f.cni?'Calico · 운영망 예시':'기본 구성'],['CSI',f.advanced&&f.csi?'사용':'사용 안 함'],
         ['프라이빗 레지스트리',f.registry?f.registryUrl:'사용 안 함']]) +
       note('스토리지 배치 조건은 계획에 사용됩니다. 실제 Primary 풀과 파일시스템은 생성 후 노드 볼륨에서 확인할 수 있습니다.')
   }
-  return reviewGroup('등록 정보','basic',basic) + reviewGroup('연결 정보','network',[
-    ['네트워크',netLabel()],['쿠버네티스 버전',f.version||'선택 안 함'],['SSH 키 쌍',option(keyOptions,f.key)]]) +
-    section('등록 후 작업', toggle('continueNodes','등록 후 기존 VM 연결','등록이 완료되면 VM과 노드 역할을 선택하는 화면을 엽니다.')+
-      note('등록은 관리 정보를 저장합니다. VM 배포와 쿠버네티스 설치·조인·Ready 확인은 외부 운영 환경에서 진행합니다.'))
+  return reviewGroup('등록 정보','basic',basic) + reviewGroup('연결 정보와 등록 후 작업','network',[
+    ['네트워크',netLabel()],['쿠버네티스 버전',f.version||'선택 안 함'],['SSH 키 쌍',option(keyOptions,f.key)],
+    ['등록 후 기존 VM 연결',f.continueNodes?'등록 후 계속':'나중에 연결']]) +
+    note('등록은 관리 정보를 저장합니다. VM 배포와 쿠버네티스 설치·조인·Ready 확인은 외부 운영 환경에서 진행합니다.')
 }
 function vmRows () {
   const matches = vms.filter(vm => vm.name.toLowerCase().includes(state.search.trim().toLowerCase()))
-  return matches.length ? matches.map(vm => `<label class="pick"><input type="checkbox" data-vm="${vm.id}" ${state.selected.has(vm.id)?'checked':''}><span><strong>${safe(vm.name)}</strong><small>${safe(zones[form().zone])} · ${safe(netLabel())}</small></span><span class="vm-state">${vm.status}</span></label>`).join('')
-    : note('검색 조건에 맞는 VM이 없습니다.')
+  if (!matches.length) return '<tr><td colspan="4" class="help">검색 조건에 맞는 VM이 없습니다.</td></tr>'
+  return matches.map(vm => `<tr class="pick"><td><input type="checkbox" aria-label="${safe(vm.name)} 선택" data-vm="${vm.id}" ${state.selected.has(vm.id)?'checked':''}></td>
+    <td>${safe(vm.name)}</td><td>${safe(vm.status)}</td><td>${safe(zones[form().zone])}</td></tr>`).join('')
 }
 function vmLink () {
-  const role = title => `<label class="choice"><input type="radio" name="vmRole" data-role="${title}" ${state.role===title?'checked':''}><b>${roleCaption[title]}</b></label>`
+  const role = title => `<label><input type="radio" name="vmRole" data-role="${title}" ${state.role===title?'checked':''}><span>${roleCaption[title]}</span></label>`
   return note(form().name+' 등록이 완료됐습니다. 선택한 기존 VM에 역할을 연결합니다.','good') +
-    section('노드 역할', `<div class="choice-grid">${role('worker')}${role('control')}</div>`, '한 번에 선택한 VM에는 같은 역할을 적용합니다.') +
+    section('노드 역할', `<div class="role-switches">${role('worker')}${role('control')}</div>`, '한 번에 선택한 VM에는 같은 역할을 적용합니다.') +
     section('기존 VM 선택', `<label for="vm-search">VM 이름 검색</label><input class="search" type="search" id="vm-search" data-search value="${safe(state.search)}" placeholder="이름으로 검색">
-      <div id="vm-rows">${vmRows()}</div><div class="help" id="selected-count" role="status">${state.selected.size}대 선택</div>`,
+      <table class="vm-table"><thead><tr><th scope="col"><span class="sr-only">선택</span></th><th scope="col">이름</th><th scope="col">상태</th><th scope="col">Zone</th></tr></thead><tbody id="vm-rows">${vmRows()}</tbody></table>
+      <div class="help" id="selected-count" role="status">${state.selected.size}대 선택</div>`,
     '등록한 Zone·소유권·네트워크 범위의 VM이 표시됩니다.') +
     note('VM 연결은 Mold의 연결 정보를 저장합니다. 실제 Kubernetes 조인과 노드 상태는 외부 운영 환경에서 확인합니다.')
 }
@@ -430,33 +443,46 @@ function result () {
 }
 function summaryHtml () {
   const f = form()
-  const rows = [['관리 방식',caption[state.flow]],['Zone',zones[f.zone]],['소유권',ownerLabel()]]
-  if (f.version) rows.push(['쿠버네티스 버전',f.version])
-  if (isManaged() && index()>=1) {
-    const {cpu,ram} = capacity()
-    rows.push(['노드 할당량',cpu+' vCPU · '+ram+' GiB'])
+  let rows
+  if (isManaged()) {
+    const {counts,cpu,ram} = capacity()
+    rows = [
+      ['쿠버네티스 버전',f.version],['Zone',zones[f.zone]],['클러스터 유형',caption.managed],
+      ['컴퓨트 오퍼링',labelOffering(f.offering)],
+      ['크기',`컨트롤 노드: ${counts.control} / 워커 노드: ${counts.worker} / etcd: ${counts.etcd}`],
+      ['노드 할당 자원 합계',`${cpu} vCPU · ${(ram*1024).toLocaleString('ko-KR')} MB`],
+      ['노드 루트 디스크 크기(GB)',`${f.root || 8} GiB × ${counts.control+counts.worker+counts.etcd}`],
+      ['네트워크',netLabel()],['CSI',f.advanced && f.csi?'사용':'사용 안 함']
+    ]
+  } else {
+    rows = [
+      ['Zone',zones[f.zone]],['클러스터 유형',caption.external],['네트워크',option(networkOptions(),f.network,'—')],
+      ['쿠버네티스 버전',f.version],['가상머신','수행하지 않음'],['컨트롤 노드','외부 운영자가 수행'],
+      ['등록 후 외부 노드 추가 계속하기',f.continueNodes?'예':'아니오']
+    ]
   }
-  if (state.step === 'network' || state.step === 'addons' || state.step === 'link') rows.push(['네트워크',netLabel()])
-  return `<dl>${rows.map(([l,v])=>pair(l,v)).join('')}</dl>`
+  return '<h2>클러스터 요약</h2><p class="cluster-name">'+safe(f.name||'—')+'</p><dl>'+rows.map(([l,v])=>pair(l,v||'—')).join('')+'</dl>'
 }
+
 function renderSummary () {
-  const code = summaryHtml()
-  $('summary').innerHTML = '<h2>설정 요약</h2><p class="cluster-name">'+safe(form().name||'이름 입력 전')+'</p>'+code
-  const mobile = $('mobile-summary-content')
-  if (mobile) mobile.innerHTML = code
+  const html = summaryHtml()
+  $('summary').innerHTML = html
+  $('mobile-summary-content').innerHTML = html
 }
+
 function renderSteps () {
-  const completed = n => index()>n || state.step==='link' || state.step==='result'
-  const item = ([id,label], n) => `<li><button type="button" data-go="${id}" data-complete="${completed(n)}" ${id===state.step?'aria-current="step"':''}>
-    <span class="step-no" aria-hidden="true">${completed(n)?'✓':n+1}</span><span class="step-label">${label}</span>${completed(n)?'<span class="sr-only">완료</span>':''}</button></li>`
-  const after = isManaged() || !form().continueNodes ? '' : `<div class="step-sub">등록 후 작업
-    <button data-go="link" type="button" ${form().registered?'':'disabled'} ${state.step==='link'?'aria-current="step"':''}>기존 VM 연결</button></div>`
-  $('steps').innerHTML = '<ol class="step-group">'+stages().map(item).join('')+'</ol>'+after
-  const extra = state.step==='link'||state.step==='result'||state.step==='closed'
-    ? `<option value="${state.step}" selected>${{link:'기존 VM 연결',result:'완료 화면',closed:'검토 종료'}[state.step]}</option>` : ''
-  $('mobile-nav').innerHTML = '<label for="step-select">단계</label><select id="step-select">'+stages().map(([id,title],n) =>
-    `<option value="${id}" ${state.step===id?'selected':''}>${n+1}. ${title}</option>`).join('')+extra+'</select>'
+  $('steps').innerHTML = index()<0 ? '' : '<ol class="step-group">'+stages().map(([id,label],n) =>
+    `<li><div class="step-item" data-complete="${index()>n}" ${id===state.step?'aria-current="step"':''}>
+    <span class="step-no" aria-hidden="true">${index()>n?'✓':n+1}</span><span class="step-label">${label}</span></div></li>`).join('')+'</ol>'
+  const current = $('steps').querySelector('[aria-current=step]')
+  if (!current) return
+  if ($('steps').scrollHeight > $('steps').clientHeight && current.offsetTop + current.offsetHeight > $('steps').clientHeight) {
+    $('steps').scrollTop = current.offsetTop
+  } else {
+    $('steps').scrollTop = 0
+  }
 }
+
 function renderActions () {
   const btn = (key,text,opts='') => `<button type="button" data-action="${key}" ${opts}>${text}</button>`
   const primary = 'class="btn-primary"'
@@ -476,13 +502,15 @@ function render ({focus=false,scroll=false} = {}) {
   const c = $('form-scroll')
   const oldTop = c.scrollTop
   const focusedId = document.activeElement?.id
-  const hasSummary = !['review','result','closed'].includes(state.step)
-  $('type-title').textContent = caption[state.flow]
-  $('shell').classList.toggle('no-summary',!hasSummary)
-  $('summary').hidden = !hasSummary
+  const hasWizard = index()>=0
+  $('dialog').dataset.flow=state.flow
+  $('dialog').classList.toggle('steps-hidden',!hasWizard)
+  $('steps').hidden=!hasWizard
+  c.classList.toggle('no-summary',!hasWizard)
+  $('summary').hidden=!hasWizard
+  $('mobile-summary').hidden=!hasWizard
   renderSteps()
   let title = stages()[index()]?.[1]
-  let detail = descriptions[state.flow][state.step] || ''
   let content = ''
   switch (state.step) {
     case 'basic': content=basic(); break
@@ -490,20 +518,18 @@ function render ({focus=false,scroll=false} = {}) {
     case 'network': content=isManaged()?managedNetwork():externalNetwork(); break
     case 'addons': content=addons(); break
     case 'review': content=review(); break
-    case 'link': title='기존 VM 연결'; detail='등록한 클러스터에 이미 존재하는 VM을 연결합니다.'; content=vmLink(); break
+    case 'link': title='기존 VM 연결'; content=vmLink(); break
     case 'result': title=isManaged()?'생성 요청 결과':'등록 결과'; content=result(); break
     case 'closed': title='검토 종료'; content=note('전체 흐름을 다시 열어 확인할 수 있습니다.'); break
   }
-  c.innerHTML = '<div class="step-intro"><h2 id="step-title" tabindex="-1">'+safe(title)+'</h2>'+
-    (detail?'<p>'+safe(detail)+'</p>':'')+'</div>'+
-    (hasSummary?'<details class="mobile-summary"><summary>설정 요약</summary><div id="mobile-summary-content"></div></details>':'')+
-    content
+  $('form-content').innerHTML = '<h2 class="sr-only" id="step-title" tabindex="-1">'+safe(title)+'</h2>'+content
   renderSummary()
   renderActions()
   c.scrollTop = scroll ? 0 : oldTop
   if (focus) $('step-title').focus({preventScroll:true})
   else if (focusedId && $(focusedId)) $(focusedId).focus({preventScroll:true})
 }
+
 function validate (step) {
   const f = form()
   const needed = (key, text) => ({key,text,step})
@@ -571,7 +597,6 @@ document.addEventListener('click', event => {
 })
 document.addEventListener('change', event => {
   const target=event.target
-  if (target.id==='step-select') return go(target.value)
   if (target.dataset.flow) {
     state.flow=target.dataset.flow
     state.error=null
