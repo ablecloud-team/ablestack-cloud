@@ -17,12 +17,10 @@
 
 <template>
   <ExternalKubernetesNodes v-if="registered && continueNodes" :resource="registered" @close-action="$emit('close-action')" />
-  <a-form v-else ref="form" :model="form" layout="vertical" class="mold-form-dialog kubernetes-create-dialog" @finish="finishStep">
-    <a-steps class="kubernetes-wizard-steps" size="small" :current="wizardStep">
-      <a-step v-for="title in ['basic', 'external.options', 'review']" :key="title" :title="$t('label.kubernetes.ui.step.' + title)" />
-    </a-steps>
+  <a-form v-else ref="form" :model="form" layout="vertical" class="mold-form-dialog kubernetes-create-dialog create-wizard-scroll-layout" @finish="finishStep">
+    <KubernetesWizardSteps :stages="['basic', 'external.options', 'review']" :current="wizardStep" />
     <div class="mold-form-content kubernetes-wizard-body">
-      <div class="mold-form-grid kubernetes-wizard-main">
+      <div class="mold-form-grid kubernetes-wizard-main" v-scroll-activity="{ label: $t('label.vm.wizard.inputs'), scope: wizardStep }">
         <a-form-item v-show="wizardStep === 0" class="mold-form-full" :label="$t('label.clustertype')">
           <slot name="management-type"><a-tag>{{ $t('label.external.managed') }}</a-tag></slot>
         </a-form-item>
@@ -65,11 +63,15 @@
         <a-alert v-if="wizardStep === 1 && failed" type="error" show-icon class="mold-form-full" :message="$t('message.list.refresh.stale')" />
         <KubernetesCreateReview v-if="wizardStep === 2" class="mold-form-full" :name="form.name" :items="createSummary" />
       </div>
-      <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+      <div class="resource-create-summary-viewport" v-scroll-activity="{ label: $t('label.kubernetes.ui.summary') }">
+        <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+      </div>
     </div>
     <details class="kubernetes-summary-mobile">
       <summary>{{ $t('label.kubernetes.ui.summary') }}</summary>
-      <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+      <div class="resource-create-mobile-summary" v-scroll-activity="{ label: $t('label.kubernetes.ui.summary') }">
+        <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+      </div>
     </details>
     <div class="action-button">
       <a-button :disabled="busy" @click="$emit('close-action')">{{ $t('label.cancel') }}</a-button>
@@ -83,14 +85,17 @@
 <script>
 import KubernetesCreateSummary from '@/components/view/KubernetesCreateSummary'
 import KubernetesCreateReview from '@/components/view/KubernetesCreateReview'
+import KubernetesWizardSteps from '@/views/compute/wizard/KubernetesWizardSteps'
+import scrollActivity from '@/utils/scrollActivity'
 import { getAPI, postAPI } from '@/api'
 import { isAdmin } from '@/role'
 import { externalClusterParams } from '@/utils/kubernetesClusterActions'
 import OwnershipSelection from '@/views/compute/wizard/OwnershipSelection'
 import ExternalKubernetesNodes from '@/views/compute/ExternalKubernetesNodes'
 export default {
+  directives: { scrollActivity },
   name: 'ExternalKubernetesCluster',
-  components: { KubernetesCreateSummary, KubernetesCreateReview, OwnershipSelection, ExternalKubernetesNodes },
+  components: { KubernetesCreateSummary, KubernetesCreateReview, KubernetesWizardSteps, OwnershipSelection, ExternalKubernetesNodes },
   emits: ['close-action'],
   inject: { parentFetchData: { default: () => {} } },
   data () { return { wizardStep: 0, form: {}, owner: {}, zones: [], networks: [], versions: [], keys: [], loading: false, failed: false, busy: false, continueNodes: false, registered: null, request: 0, createJob: null } },

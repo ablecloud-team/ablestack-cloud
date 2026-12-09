@@ -25,12 +25,10 @@
         :rules="rules"
         @finish="handleSubmit"
         layout="vertical"
-        class="mold-form-dialog kubernetes-create-dialog">
-        <a-steps class="kubernetes-wizard-steps" size="small" :current="wizardStep">
-          <a-step v-for="title in ['basic', 'nodes', 'network', 'options', 'review']" :key="title" :title="$t('label.kubernetes.ui.step.' + title)" />
-        </a-steps>
+        class="mold-form-dialog kubernetes-create-dialog create-wizard-scroll-layout">
+        <KubernetesWizardSteps :stages="['basic', 'nodes', 'network', 'options', 'review']" :current="wizardStep" />
         <div class="mold-form-content kubernetes-wizard-body">
-          <div class="mold-form-grid kubernetes-wizard-main">
+          <div class="mold-form-grid kubernetes-wizard-main" v-scroll-activity="{ label: $t('label.vm.wizard.inputs'), scope: wizardStep }">
             <a-form-item v-show="wizardStep === 0" class="mold-form-full" :label="$t('label.clustertype')">
               <a-radio-group v-model:value="clusterType" :disabled="loading">
                 <a-radio-button value="CloudManaged">{{ $t('label.cloud.managed') }}</a-radio-button>
@@ -565,11 +563,15 @@
             <a-alert v-if="wizardStep === 3 && !form.advancedmode" class="mold-form-full" type="info" show-icon :message="$t('message.kubernetes.ui.options')" />
             <KubernetesCreateReview v-if="wizardStep === 4" class="mold-form-full" :name="form.name" :items="createSummary" />
           </div>
-          <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+          <div class="resource-create-summary-viewport" v-scroll-activity="{ label: $t('label.kubernetes.ui.summary') }">
+            <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+          </div>
         </div>
         <details class="kubernetes-summary-mobile">
           <summary>{{ $t('label.kubernetes.ui.summary') }}</summary>
-          <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+          <div class="resource-create-mobile-summary" v-scroll-activity="{ label: $t('label.kubernetes.ui.summary') }">
+            <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+          </div>
         </details>
         <div :span="24" class="action-button">
           <a-button @click="closeAction">{{ $t('label.cancel') }}</a-button>
@@ -586,6 +588,8 @@
 <script>
 import KubernetesCreateSummary from '@/components/view/KubernetesCreateSummary'
 import KubernetesCreateReview from '@/components/view/KubernetesCreateReview'
+import KubernetesWizardSteps from '@/views/compute/wizard/KubernetesWizardSteps'
+import scrollActivity from '@/utils/scrollActivity'
 import { ref, reactive, toRaw } from 'vue'
 import { getAPI, postAPI } from '@/api'
 import { mixinForm } from '@/utils/mixin'
@@ -598,11 +602,13 @@ import ExternalKubernetesCluster from '@/views/compute/ExternalKubernetesCluster
 import KubernetesStoragePreflight from '@/views/compute/KubernetesStoragePreflight'
 
 export default {
+  directives: { scrollActivity },
   name: 'CreateKubernetesCluster',
   mixins: [mixinForm],
   components: {
     KubernetesCreateSummary,
     KubernetesCreateReview,
+    KubernetesWizardSteps,
     KubernetesStoragePreflight,
     ExternalKubernetesCluster,
     TooltipLabel,

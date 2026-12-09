@@ -1045,7 +1045,7 @@ export default {
     },
     dataStorageSelectionEnabled () {
       return this.storageSelectionEnabled && !this.template?.childtemplates?.length &&
-        this.showDiskOfferingOption && this.template?.templatetype !== 'VNF' &&
+        this.showDiskOfferingOption &&
         Boolean(this.diskOffering?.id && this.form.diskofferingid !== '0')
     },
     storageScope () { return JSON.stringify(this.storageQuery) },

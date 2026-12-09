@@ -491,10 +491,10 @@
         <h3 class="network-form-group-label">{{ $t('label.scaleup.policies') }}</h3>
         <label>{{ $t('message.scaleup.policies') }}</label>
         <a-divider/>
-        <div class="form">
+        <div class="form autoscale-policy-toolbar">
           <strong>{{ $t('label.scaleup.policy') }} &nbsp;&nbsp;&nbsp;</strong>
           <a-select
-            style="width: 320px"
+            class="autoscale-policy-select"
             v-model:value="selectedScaleUpPolicyId"
             @change="fetchScaleUpConditions()"
             :placeholder="$t('label.scaleup.policy')"
@@ -510,11 +510,11 @@
               {{ policy.name }}
             </a-select-option>
           </a-select>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="addNewScaleUpPolicy">
+          <a-button ref="submit" type="primary" @click="addNewScaleUpPolicy">
             <template #icon><plus-outlined /></template>
             {{ $t('label.add.policy') }}
           </a-button>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="removeScaleUpPolicy" :danger="true" >
+          <a-button ref="submit" type="primary" @click="removeScaleUpPolicy" :danger="true" >
             <template #icon><delete-outlined /></template>
             {{ $t('label.remove.policy') }}
           </a-button>
@@ -632,10 +632,10 @@
         <h3 class="network-form-group-label">{{ $t('label.scaledown.policies') }}</h3>
         <label>{{ $t('message.scaledown.policies') }}</label>
         <a-divider/>
-        <div class="form">
+        <div class="form autoscale-policy-toolbar">
           <strong>{{ $t('label.scaledown.policy') }} &nbsp;&nbsp;&nbsp;</strong>
           <a-select
-            style="width: 320px"
+            class="autoscale-policy-select"
             v-model:value="selectedScaleDownPolicyId"
             @change="fetchScaleDownConditions()"
             :placeholder="$t('label.scaledown.policy')"
@@ -651,11 +651,11 @@
               {{ policy.name }}
             </a-select-option>
           </a-select>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="addNewScaleDownPolicy">
+          <a-button ref="submit" type="primary" @click="addNewScaleDownPolicy">
             <template #icon><plus-outlined /></template>
             {{ $t('label.add.policy') }}
           </a-button>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="removeScaleDownPolicy" :danger="true" >
+          <a-button ref="submit" type="primary" @click="removeScaleDownPolicy" :danger="true" >
             <template #icon><delete-outlined /></template>
             {{ $t('label.remove.policy') }}
           </a-button>
@@ -3372,6 +3372,16 @@ export default {
   .form-item-hidden {
     display: none;
   }
+
+  .form.autoscale-policy-toolbar {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-inline-end: 0;
+  }
+
+  .autoscale-policy-select { flex: 1 1 200px; max-width: 100%; }
 
   .form {
     display: flex;

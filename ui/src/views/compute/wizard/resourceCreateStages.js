@@ -35,8 +35,8 @@ export const resourceCreateStages = {
     [2, image, [1, 2, 3]],
     [15, storage, [15, 4, 5]],
     [6, 'label.vm.wizard.stage.network.lb', [6, 7, 8]],
-    [10, 'label.scaleup.policies', [10]],
-    [11, 'label.scaledown.policies', [11]],
+    [10, 'label.vm.wizard.stage.scale.out', [10]],
+    [11, 'label.vm.wizard.stage.scale.in', [11]],
     [12, advanced, [9, 12]],
     [14, review, [14]]
   ],

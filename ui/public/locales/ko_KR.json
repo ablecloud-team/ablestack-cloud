@@ -9998,6 +9998,8 @@
   "label.vm.wizard.stage.image.compute": "이미지·컴퓨트",
   "label.vm.wizard.stage.network.access": "네트워크·접속",
   "label.vm.wizard.stage.network.lb": "네트워크·LB",
+  "label.vm.wizard.stage.scale.out": "확장 정책",
+  "label.vm.wizard.stage.scale.in": "축소 정책",
   "label.vm.wizard.stage.network.nic": "네트워크·NIC",
   "label.vm.wizard.steps": "마법사 단계",
   "label.vm.wizard.inputs": "입력·선택",

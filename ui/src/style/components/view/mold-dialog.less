@@ -191,6 +191,58 @@ body .mold-dialog.network-rule-dialog .form__item--full { grid-column: ~"1 / -1"
   .kubernetes-scale-summary { grid-template-columns: 1fr; }
 }
 
+.create-wizard-scroll-layout {
+  height: calc(100dvh - 180px);
+  max-height: calc(100dvh - 180px);
+
+  .kubernetes-wizard-body {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow: clip;
+  }
+
+  .kubernetes-wizard-step-viewport {
+    flex: 0 0 auto;
+    overflow: auto;
+    margin-bottom: 24px;
+    padding: 2px;
+
+    .kubernetes-wizard-steps {
+      min-width: 100%;
+      width: max-content;
+      max-height: none;
+      margin-bottom: 0;
+      overflow: visible;
+    }
+  }
+
+  .kubernetes-wizard-main,
+  .resource-create-summary-viewport,
+  .resource-create-mobile-summary {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .kubernetes-wizard-main { align-content: start; padding-inline-end: 8px; }
+  .resource-create-summary-viewport { padding-inline-end: 6px; }
+  .resource-create-mobile-summary { max-height: 180px; }
+  .resource-create-mobile-summary .kubernetes-create-summary { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 765px) {
+  .create-wizard-scroll-layout .kubernetes-wizard-step-viewport { max-height: 100px; }
+  .create-wizard-scroll-layout .kubernetes-wizard-main { height: 100%; }
+  .create-wizard-scroll-layout .resource-create-summary-viewport { display: none; }
+}
+
+@media (max-width: 576px) {
+  .create-wizard-scroll-layout {
+    height: calc(100dvh - 160px);
+    max-height: calc(100dvh - 160px);
+  }
+}
+
 .mold-dialog .action-button { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .mold-dialog .action-button > .ant-btn { margin-left: 0; }
 .detail-tab-toolbar .ant-input-search { width: ~"min(100%, 320px)"; }

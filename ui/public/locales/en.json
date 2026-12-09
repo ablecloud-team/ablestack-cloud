@@ -9989,6 +9989,8 @@
   "label.vm.wizard.stage.image.compute": "Image and compute",
   "label.vm.wizard.stage.network.access": "Network and access",
   "label.vm.wizard.stage.network.lb": "Network and load balancer",
+  "label.vm.wizard.stage.scale.out": "Scale-out policy",
+  "label.vm.wizard.stage.scale.in": "Scale-in policy",
   "label.vm.wizard.stage.network.nic": "Network and NICs",
   "label.vm.wizard.steps": "Wizard steps",
   "label.vm.wizard.inputs": "Input and selection",

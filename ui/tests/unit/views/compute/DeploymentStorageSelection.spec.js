@@ -37,7 +37,7 @@ afterEach(() => jest.useRealTimers())
 function mount (value = {}, request = query) {
   return shallowMount(Selection, {
     props: { title: 'Storage', query: request, value },
-    global: { mocks: { $t: key => key }, stubs: { 'a-button': true, 'a-input-search': true, 'a-radio': true, 'a-table': true, 'a-alert': true } }
+    global: { mocks: { $t: key => key }, stubs: { 'a-button': true, 'a-input-search': true, 'a-radio': true, 'a-radio-group': { template: '<div><slot /></div>' }, 'a-alert': true } }
   })
 }
 
@@ -93,8 +93,8 @@ test.each([false, true])('keeps a custom pool selectable before and after cleari
   await flushPromises()
   expect(getAPI.mock.calls[0][1]).not.toHaveProperty('size')
   expect(wrapper.vm.pools).toEqual([pending])
-  expect(wrapper.vm.rowSelection.getCheckboxProps(pending).disabled).toBe(false)
-  wrapper.vm.select(pending)
+  expect(wrapper.get('.storage-pool-row a-radio-stub').attributes('disabled')).not.toBe('true')
+  wrapper.vm.selectPool({ target: { value: pending.id } })
   await wrapper.setProps({ value: { id: pending.id, name: pending.name, valid: false }, query: { ...request, size: 17 } })
   jest.advanceTimersByTime(200)
   await flushPromises()
@@ -104,7 +104,7 @@ test.each([false, true])('keeps a custom pool selectable before and after cleari
   await flushPromises()
   expect(getAPI.mock.calls[2][1]).not.toHaveProperty('size')
   expect(wrapper.vm.pools).toEqual([pending])
-  expect(wrapper.vm.rowSelection.selectedRowKeys).toEqual([pending.id])
+  expect(wrapper.find('.storage-pool-selected a-radio-stub').attributes('value')).toBe(pending.id)
   expect(wrapper.vm.valid).toBe(false)
   expect(wrapper.find('a-alert-stub').exists()).toBe(false)
   wrapper.unmount()

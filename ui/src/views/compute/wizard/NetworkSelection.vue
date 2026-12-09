@@ -110,6 +110,7 @@
 import _ from 'lodash'
 import { getAPI, postAPI } from '@/api'
 import MoldDialog from '@/components/view/MoldDialog'
+import scrollActivity from '@/utils/scrollActivity'
 import { isAdmin } from '@/role'
 import store from '@/store'
 import CreateNetwork from '@/views/network/CreateNetwork'
@@ -117,6 +118,7 @@ import ResourceIcon from '@/components/view/ResourceIcon'
 
 export default {
   name: 'NetworkSelection',
+  directives: { scrollActivity },
   components: {
     CreateNetwork,
     MoldDialog,

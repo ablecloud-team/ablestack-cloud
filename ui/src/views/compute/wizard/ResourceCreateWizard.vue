@@ -20,7 +20,7 @@
     <div
       ref="content"
       class="mold-form-dialog kubernetes-create-dialog resource-create-wizard"
-      :class="{ 'resource-create-wizard--split': splitScroll, 'resource-create-wizard--grouped': grouped }">
+      :class="{ 'resource-create-wizard--split': splitScroll, 'resource-create-wizard--grouped create-wizard-scroll-layout': grouped }">
       <div
         v-if="splitScroll"
         ref="steps"
@@ -228,7 +228,8 @@ export default {
       if (this.step !== stage.id) await this.moveTo(stage.id)
       const target = error || fieldSection
       target.scrollIntoView({ block: 'nearest' })
-      const control = target.querySelector('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]')
+      const controls = target.querySelectorAll('input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), [tabindex="0"]')
+      const control = [...controls].find(element => element.getClientRects().length && element.tabIndex >= 0)
       if (control) control.focus({ preventScroll: true })
     }
   }
@@ -363,24 +364,14 @@ export default {
   .resource-create-wizard { max-height: calc(100dvh - 155px); }
   .resource-create-wizard--split { height: calc(100dvh - 155px); }
 }
-.resource-create-wizard--grouped { height: calc(100dvh - 180px); max-height: calc(100dvh - 180px); }
-.resource-create-wizard--grouped .kubernetes-wizard-body { overflow: clip; }
 .resource-create-wizard--grouped .resource-create-step-strip { margin-bottom: 24px; padding-inline: 2px; }
 .resource-create-wizard--grouped .resource-create-step-strip ol { min-width: 100%; }
 .resource-create-wizard--grouped .resource-create-step-strip li + li { flex: 1 0 auto; }
 .resource-create-wizard--grouped .resource-create-step-strip li + li::before { flex: 1 0 12px; }
-.resource-create-summary-viewport,.resource-create-mobile-summary { overflow: auto; min-width: 0; min-height: 0; }
-.resource-create-summary-viewport { padding-inline-end: 6px; }
-.resource-create-mobile-summary { max-height: 180px; }
-.resource-create-mobile-summary :deep(.kubernetes-create-summary) { max-height: none; overflow: visible; }
 @media (max-width: 765px) {
   .resource-create-wizard--grouped .resource-create-step-strip { max-height: 100px; overflow: auto; }
   .resource-create-wizard--grouped .resource-create-step-strip ol { flex-direction: column; width: auto; gap: 4px; }
   .resource-create-wizard--grouped .resource-create-step-strip li + li { flex: initial; }
   .resource-create-wizard--grouped .resource-create-step-strip li + li::before { display: none; }
-  .resource-create-summary-viewport { display: none; }
-}
-@media (max-width: 576px) {
-  .resource-create-wizard--grouped { height: calc(100dvh - 160px); max-height: calc(100dvh - 160px); }
 }
 </style>
