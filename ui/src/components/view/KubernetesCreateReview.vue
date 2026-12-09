@@ -16,13 +16,33 @@
 // under the License.
 
 <template>
-  <a-descriptions class="kubernetes-create-review" :column="1" bordered size="small">
-    <a-descriptions-item v-for="item in items" :key="item.label" :label="$t(item.label)">{{ item.value || '—' }}</a-descriptions-item>
-  </a-descriptions>
+  <div class="kubernetes-create-review">
+    <section v-for="[title, rows] in sections" :key="title">
+      <h3 v-if="title" class="network-form-group-label">{{ $t(title) }}</h3>
+      <a-descriptions :column="1" bordered size="small">
+        <a-descriptions-item v-for="item in rows" :key="item.label" :label="$t(item.label)">{{ item.value || '—' }}</a-descriptions-item>
+      </a-descriptions>
+    </section>
+  </div>
 </template>
+
 <script>
 export default {
   name: 'KubernetesCreateReview',
-  props: { items: { type: Array, default: () => [] } }
+  props: { name: String, items: { type: Array, default: () => [] } },
+  computed: {
+    sections () {
+      const sections = new Map()
+      if (this.name) {
+        sections.set('label.kubernetes.ui.step.basic', [{ label: 'label.name', value: this.name }])
+      }
+      for (const item of this.items) {
+        const group = item.group || ''
+        if (!sections.has(group)) sections.set(group, [])
+        sections.get(group).push(item)
+      }
+      return [...sections]
+    }
+  }
 }
 </script>

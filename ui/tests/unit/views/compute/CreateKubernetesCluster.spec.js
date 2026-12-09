@@ -95,12 +95,21 @@ test('wizard validates the current step and cannot send a create request early',
   expect(nextWizardStep).toHaveBeenCalledTimes(1)
 })
 
-test('invalid wizard input stays on its step with the focused field', async () => {
+test('invalid control node count stays on the node sizing step and focuses the field', async () => {
   const scrollToField = jest.fn()
-  const vm = { wizardStep: 1, formRef: { value: { validateFields: jest.fn().mockRejectedValue({ errorFields: [{ name: ['size'] }] }), scrollToField } } }
+  const validateFields = jest.fn().mockRejectedValue({ errorFields: [{ name: ['controlnodes'] }] })
+  const vm = { wizardStep: 1, formRef: { value: { validateFields, scrollToField } } }
   await CreateKubernetesCluster.methods.nextWizardStep.call(vm)
+  expect(validateFields).toHaveBeenCalledWith(expect.arrayContaining(['controlnodes', 'size']))
   expect(vm.wizardStep).toBe(1)
-  expect(scrollToField).toHaveBeenCalledWith(['size'])
+  expect(scrollToField).toHaveBeenCalledWith(['controlnodes'])
+
+  validateFields.mockResolvedValue({})
+  await CreateKubernetesCluster.methods.nextWizardStep.call(vm)
+  expect(vm.wizardStep).toBe(2)
+  await CreateKubernetesCluster.methods.nextWizardStep.call(vm)
+  expect(validateFields).toHaveBeenLastCalledWith(['networkid', 'asnumber', 'externalloadbalanceripaddress'])
+  expect(vm.wizardStep).toBe(3)
 })
 
 test('single KVM zone auto-selects an index and submits the default without manual re-selection', async () => {

@@ -25,465 +25,558 @@
         :rules="rules"
         @finish="handleSubmit"
         layout="vertical"
-class="mold-form-dialog kubernetes-create-dialog">
-      <a-steps class="kubernetes-wizard-steps" size="small" :current="wizardStep"><a-step v-for="title in ['basic','nodes','network','options','review']" :key="title" :title="$t('label.kubernetes.ui.step.' + title)" /></a-steps><div class="mold-form-content kubernetes-wizard-body"><div class="mold-form-grid kubernetes-wizard-main"><a-form-item v-show="wizardStep === 0" class="mold-form-full" :label="$t('label.clustertype')"><a-radio-group v-model:value="clusterType" :disabled="loading"><a-radio-button value="CloudManaged">{{ $t('label.cloud.managed') }}</a-radio-button><a-radio-button value="ExternalManaged">{{ $t('label.external.managed') }}</a-radio-button></a-radio-group></a-form-item>
-<div v-show="wizardStep === 0"><a-form-item name="name" ref="name">
-          <template #label>
-            <tooltip-label :title="$t('label.name')" :tooltip="apiParams.name.description"/>
-          </template>
-          <a-input
-            v-model:value="form.name"
-            :placeholder="$t('label.name')"
-            v-focus="true" />
-        </a-form-item></div>
-<div v-show="wizardStep === 0"><a-form-item name="description" ref="description">
-          <template #label>
-            <tooltip-label :title="$t('label.description')" :tooltip="apiParams.description.description"/>
-          </template>
-          <a-input
-            v-model:value="form.description"
-            :placeholder="$t('label.description')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 0"><a-form-item name="zoneid" ref="zoneid">
-          <template #label>
-            <tooltip-label :title="$t('label.zoneid')" :tooltip="apiParams.zoneid.description"/>
-          </template>
-          <a-select
-            id="zone-selection"
-            v-model:value="form.zoneid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="zoneLoading"
-            :placeholder="$t('label.zoneid')"
-            @change="val => { handleZoneChange(this.zones[val]) }">
-            <a-select-option v-for="(opt, optIndex) in zones" :key="optIndex" :label="opt.name || opt.description">
-              <span>
-                <resource-icon v-if="opt.icon" :image="opt.icon.base64image" size="1x" style="margin-right: 5px"/>
-                <global-outlined v-else style="margin-right: 5px" />
-                {{ opt.name || opt.description }}
-              </span>
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 0" class="mold-form-full"><ownership-selection class="mold-form-full" v-if="isAdmin()" @fetch-owner="fetchOwnerOptions"/></div>
-<div v-show="wizardStep === 0"><a-form-item ref="hypervisor" name="hypervisor">
-          <template #label>
-            <tooltip-label :title="$t('label.hypervisor')" :tooltip="apiParams.hypervisor.description"/>
-          </template>
-          <a-select
-            v-model:value="form.hypervisor"
-            :loading="hypervisorLoading"
-            :placeholder="$t('label.hypervisor')"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            @change="val => { handleZoneHypervisorChange(val) }">
-            <a-select-option v-for="(opt, optIndex) in selectedZoneHypervisors" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 0"><a-form-item name="kubernetesversionid" ref="kubernetesversionid">
-          <template #label>
-            <tooltip-label :title="$t('label.kubernetesversionid')" :tooltip="apiParams.kubernetesversionid.description"/>
-          </template>
-          <a-select
-            id="version-selection"
-            v-model:value="form.kubernetesversionid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="kubernetesVersionLoading"
-            :placeholder="$t('label.kubernetesversionid')"
-            @change="val => { handleKubernetesVersionChange(kubernetesVersions[val]) }">
-            <a-select-option v-for="(opt, optIndex) in kubernetesVersions" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item name="serviceofferingid" ref="serviceofferingid">
-          <template #label>
-            <tooltip-label :title="$t('label.serviceofferingid')" :tooltip="apiParams.serviceofferingid.description"/>
-          </template>
-          <a-select
-            id="offering-selection"
-            v-model:value="form.serviceofferingid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.serviceofferingid')">
-            <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item name="noderootdisksize" ref="noderootdisksize">
-          <template #label>
-            <tooltip-label :title="$t('label.noderootdisksize')" :tooltip="apiParams.noderootdisksize.description"/>
-          </template>
-          <a-input
-            v-model:value="form.noderootdisksize"
-            :placeholder="$t('label.noderootdisksize')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 1" class="mold-form-full"><div class="mold-form-full"><KubernetesStoragePreflight
-          :offerings="storageNodeOfferings"
-          :network="networks[form.networkid] || null"
-          :defaultNetworkOffering="cksNetworkOffering" /></div></div>
-<div v-show="wizardStep === 2"><a-form-item name="networkid" ref="networkid">
-          <template #label>
-            <tooltip-label :title="$t('label.networkid')" :tooltip="apiParams.networkid.description"/>
-          </template>
-          <a-select
-            id="network-selection"
-            v-model:value="form.networkid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="networkLoading"
-            :placeholder="$t('label.networkid')">
-            <a-select-option v-for="(opt, optIndex) in networks" :key="optIndex" :label="opt.name || opt.description || ''">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item name="haenable" ref="haenable" v-if="selectedKubernetesVersion != null && selectedKubernetesVersion !== undefined && selectedKubernetesVersion.supportsha === true">
-          <template #label>
-            <tooltip-label :title="$t('label.haenable')" :tooltip="apiParams.haenable?.description || ''"/>
-          </template>
-          <a-switch v-model:checked="form.haenable" />
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.haenable" name="controlnodes" ref="controlnodes">
-          <template #label>
-            <tooltip-label :title="$t('label.controlnodes')" :tooltip="apiParams.controlnodes.description"/>
-          </template>
-          <a-input
-            v-model:value="form.controlnodes"
-            :placeholder="$t('label.controlnodes')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item v-if="form.haenable && !selectedZone.isnsxenabled" name="externalloadbalanceripaddress" ref="externalloadbalanceripaddress">
-          <template #label>
-            <tooltip-label :title="$t('label.externalloadbalanceripaddress')" :tooltip="apiParams.externalloadbalanceripaddress.description"/>
-          </template>
-          <a-input
-            v-model:value="form.externalloadbalanceripaddress"
-            :placeholder="$t('label.externalloadbalanceripaddress')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item name="size" ref="size">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.size')" :tooltip="apiParams.size.description"/>
-          </template>
-          <a-input
-            v-model:value="form.size"
-            :placeholder="$t('label.cks.cluster.size')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item name="keypair" ref="keypair">
-          <template #label>
-            <tooltip-label :title="$t('label.keypair')" :tooltip="apiParams.keypair.description"/>
-          </template>
-          <a-select
-            id="keypair-selection"
-            v-model:value="form.keypair"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="keyPairLoading"
-            :placeholder="$t('label.keypair')">
-            <a-select-option v-for="(opt, optIndex) in keyPairs" :key="optIndex" :label="opt.name || opt.description || ''">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item name="advancedmode" ref="advancedmode">
-          <template #label>
-            <tooltip-label :title="$t('label.isadvanced')" />
-          </template>
-          <a-switch v-model:checked="form.advancedmode" />
-        </a-form-item></div>
-<div v-show="wizardStep === 3"><a-form-item v-if="form.advancedmode" name="enablecsi" ref="enablecsi" :label="$t('label.enable.csi')">
-            <template #label>
-              <tooltip-label :title="$t('label.enable.csi')" :tooltip="apiParams.enablecsi.description"/>
-            </template>
-            <a-switch v-model:checked="form.enablecsi" />
-          </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode" name="controlofferingid" ref="controlofferingid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.control.nodes.offeringid')" :tooltip="$t('label.cks.cluster.control.nodes.offeringid')"/>
-          </template>
-          <a-select
-            id="control-offering-selection"
-            v-model:value="form.controlofferingid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.control.nodes.offeringid')">
-            <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode" name="controltemplateid" ref="controltemplateid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.control.nodes.templateid')" :tooltip="$t('label.cks.cluster.control.nodes.templateid')"/>
-          </template>
-          <a-select
-            id="control-template-selection"
-            v-model:value="form.controltemplateid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.control.nodes.templateid')">
-            <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode" name="workerofferingid" ref="workerofferingid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.worker.nodes.offeringid')" :tooltip="$t('label.cks.cluster.worker.nodes.offeringid')"/>
-          </template>
-          <a-select
-            id="worker-offering-selection"
-            v-model:value="form.workerofferingid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.worker.nodes.offeringid')">
-            <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode" name="workertemplateid" ref="workertemplateid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.worker.nodes.templateid')" :tooltip="$t('label.cks.cluster.worker.nodes.templateid')"/>
-          </template>
-          <a-select
-            id="worker-template-selection"
-            v-model:value="form.workertemplateid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.worker.nodes.templateid')">
-            <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode" name="etcdnodes" ref="etcdnodes">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.etcd.nodes')" :tooltip="apiParams.etcdnodes.description"/>
-          </template>
-          <a-input
-            v-model:value="form.etcdnodes"
-            :placeholder="$t('label.cks.cluster.etcd.nodes')"/>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdofferingid" ref="etcdofferingid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.offeringid')" :tooltip="$t('label.cks.cluster.etcd.nodes.offeringid')"/>
-          </template>
-          <a-select
-            id="etcd-offering-selection"
-            v-model:value="form.etcdofferingid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.etcd.nodes.offeringid')">
-            <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 1"><a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdtemplateid" ref="etcdtemplateid">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.templateid')" :tooltip="$t('label.cks.cluster.etcd.nodes.templateid')"/>
-          </template>
-          <a-select
-            id="etcd-template-selection"
-            v-model:value="form.etcdtemplateid"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => {
-              return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-            }"
-            :loading="serviceOfferingLoading"
-            :placeholder="$t('label.cks.cluster.etcd.nodes.templateid')">
-            <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
-              {{ opt.name || opt.description }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item v-if="form.advancedmode" name="controlaffinitygroupids" ref="controlaffinitygroupids">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.control.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.control.nodes.affinitygroupid')"/>
-          </template>
-          <a-select
-            v-model:value="controlAffinityGroups"
-            mode="multiple"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
-            :loading="affinityGroupLoading"
-            :placeholder="$t('label.cks.cluster.control.nodes.affinitygroupid')">
-            <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
-              {{ opt.name }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item v-if="form.advancedmode" name="workeraffinitygroupids" ref="workeraffinitygroupids">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.worker.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.worker.nodes.affinitygroupid')"/>
-          </template>
-          <a-select
-            v-model:value="workerAffinityGroups"
-            mode="multiple"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
-            :loading="affinityGroupLoading"
-            :placeholder="$t('label.cks.cluster.worker.nodes.affinitygroupid')">
-            <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
-              {{ opt.name }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdaffinitygroupids" ref="etcdaffinitygroupids">
-          <template #label>
-            <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.etcd.nodes.affinitygroupid')"/>
-          </template>
-          <a-select
-            v-model:value="etcdAffinityGroups"
-            mode="multiple"
-            showSearch
-            optionFilterProp="label"
-            :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
-            :loading="affinityGroupLoading"
-            :placeholder="$t('label.cks.cluster.etcd.nodes.affinitygroupid')">
-            <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
-              {{ opt.name }}
-            </a-select-option>
-          </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 2"><a-form-item v-if="form.advancedmode && isASNumberRequired() && !form.networkid" name="asnumber" ref="asnumber">
-          <template #label>
-              <tooltip-label :title="$t('label.asnumber')" :tooltip="apiParams.asnumber.description"/>
-            </template>
-            <a-select
-             v-model:value="form.asnumber"
-              showSearch
-              optionFilterProp="label"
-              :filterOption="(input, option) => {
-                return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
-              }"
-              :loading="asNumberLoading"
-              :placeholder="$t('label.asnumber')"
-              @change="val => { handleASNumberChange(val) }">
-              <a-select-option v-for="(opt, optIndex) in asNumbersZone" :key="optIndex" :label="opt.asnumber">
-                {{ opt.asnumber }}
-              </a-select-option>
-            </a-select>
-        </a-form-item></div>
-<div v-show="wizardStep === 3" class="mold-form-full"><a-form-item  v-if="form.advancedmode" name="cniconfigurationid" ref="cniconfigurationid" class="mold-form-full">
-          <template #label>
-            <tooltip-label :title="$t('label.cniconfiguration')" :tooltip="$t('label.cniconfiguration')"/>
-          </template>
-            <user-data-selection
-              resource-kind="cni"
-              :scope="cniOwner"
-              :value="form.cniconfigurationid || '0'"
-              :zoneId="selectedZone.id || ''"
-              :disabled="loading"
-              :showSearch="false"
-              @ready="cniSelectionReady = $event"
-              @select-user-data-item="updateCniConfig"
-            />
-            <div v-if="cniConfigParams.length > 0">
-              <a-input-group>
-                <a-table
-                  size="small"
-                  style="overflow-y: auto"
-                  :columns="userDataParamCols"
-                  :dataSource="cniConfigParams"
-                  :pagination="false"
-                  :rowKey="record => record.key">
-                  <template #bodyCell="{ column, record }">
-                    <template v-if="column.key === 'value'">
-                      <div v-if="record.key === 'AS_NUMBER'">
-                        <a-input style="width: 100%;text-wrap: wrap;" :disabled="true" :value="$t('label.automatic')" />
-                      </div>
-                      <a-textarea v-else v-model:value="cniConfigValues[record.key]" :auto-size="{ minRows: 1, maxRows: 4 }" :status="cniVariableErrors && cniConfigValues[record.key] === undefined ? 'error' : undefined" />
+        class="mold-form-dialog kubernetes-create-dialog">
+        <a-steps class="kubernetes-wizard-steps" size="small" :current="wizardStep">
+          <a-step v-for="title in ['basic', 'nodes', 'network', 'options', 'review']" :key="title" :title="$t('label.kubernetes.ui.step.' + title)" />
+        </a-steps>
+        <div class="mold-form-content kubernetes-wizard-body">
+          <div class="mold-form-grid kubernetes-wizard-main">
+            <a-form-item v-show="wizardStep === 0" class="mold-form-full" :label="$t('label.clustertype')">
+              <a-radio-group v-model:value="clusterType" :disabled="loading">
+                <a-radio-button value="CloudManaged">{{ $t('label.cloud.managed') }}</a-radio-button>
+                <a-radio-button value="ExternalManaged">{{ $t('label.external.managed') }}</a-radio-button>
+              </a-radio-group>
+            </a-form-item>
+            <section v-show="wizardStep === 0" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.identity') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item name="name" ref="name">
+                    <template #label>
+                      <tooltip-label :title="$t('label.name')" :tooltip="apiParams.name.description"/>
                     </template>
+                    <a-input
+                      v-model:value="form.name"
+                      :placeholder="$t('label.name')"
+                      v-focus="true" />
+                </a-form-item>
+                <a-form-item name="description" ref="description">
+                    <template #label>
+                      <tooltip-label :title="$t('label.description')" :tooltip="apiParams.description.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.description"
+                      :placeholder="$t('label.description')"/>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-show="wizardStep === 0" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.placement') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item name="zoneid" ref="zoneid">
+                    <template #label>
+                      <tooltip-label :title="$t('label.zoneid')" :tooltip="apiParams.zoneid.description"/>
+                    </template>
+                    <a-select
+                      id="zone-selection"
+                      v-model:value="form.zoneid"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      :loading="zoneLoading"
+                      :placeholder="$t('label.zoneid')"
+                      @change="val => { handleZoneChange(this.zones[val]) }">
+                      <a-select-option v-for="(opt, optIndex) in zones" :key="optIndex" :label="opt.name || opt.description">
+                        <span>
+                          <resource-icon v-if="opt.icon" :image="opt.icon.base64image" size="1x" style="margin-right: 5px"/>
+                          <global-outlined v-else style="margin-right: 5px" />
+                          {{ opt.name || opt.description }}
+                        </span>
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <ownership-selection v-if="isAdmin()" embedded class="kubernetes-owner-fields" @fetch-owner="fetchOwnerOptions" />
+              </div>
+            </section>
+            <section v-show="wizardStep === 0" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.runtime') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item ref="hypervisor" name="hypervisor">
+                    <template #label>
+                      <tooltip-label :title="$t('label.hypervisor')" :tooltip="apiParams.hypervisor.description"/>
+                    </template>
+                    <a-select
+                      v-model:value="form.hypervisor"
+                      :loading="hypervisorLoading"
+                      :placeholder="$t('label.hypervisor')"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      @change="val => { handleZoneHypervisorChange(val) }">
+                      <a-select-option v-for="(opt, optIndex) in selectedZoneHypervisors" :key="optIndex" :label="opt.name || opt.description">
+                        {{ opt.name || opt.description }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item name="kubernetesversionid" ref="kubernetesversionid">
+                    <template #label>
+                      <tooltip-label :title="$t('label.kubernetesversionid')" :tooltip="apiParams.kubernetesversionid.description"/>
+                    </template>
+                    <a-select
+                      id="version-selection"
+                      v-model:value="form.kubernetesversionid"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      :loading="kubernetesVersionLoading"
+                      :placeholder="$t('label.kubernetesversionid')"
+                      @change="val => { handleKubernetesVersionChange(kubernetesVersions[val]) }">
+                      <a-select-option v-for="(opt, optIndex) in kubernetesVersions" :key="optIndex" :label="opt.name || opt.description">
+                        {{ opt.name || opt.description }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-show="wizardStep === 1" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.compute') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item name="serviceofferingid" ref="serviceofferingid">
+                    <template #label>
+                      <tooltip-label :title="$t('label.serviceofferingid')" :tooltip="apiParams.serviceofferingid.description"/>
+                    </template>
+                    <a-select
+                      id="offering-selection"
+                      v-model:value="form.serviceofferingid"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      :loading="serviceOfferingLoading"
+                      :placeholder="$t('label.serviceofferingid')">
+                      <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
+                        {{ opt.name || opt.description }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item name="noderootdisksize" ref="noderootdisksize">
+                    <template #label>
+                      <tooltip-label :title="$t('label.noderootdisksize')" :tooltip="apiParams.noderootdisksize.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.noderootdisksize"
+                      :placeholder="$t('label.noderootdisksize')"/>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-show="wizardStep === 1" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.scale') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item class="mold-form-full" name="haenable" ref="haenable" v-if="selectedKubernetesVersion != null && selectedKubernetesVersion !== undefined && selectedKubernetesVersion.supportsha === true">
+                    <template #label>
+                      <tooltip-label :title="$t('label.haenable')" :tooltip="apiParams.haenable?.description || ''"/>
+                    </template>
+                    <a-switch v-model:checked="form.haenable" />
+                </a-form-item>
+                <a-form-item v-if="form.haenable" name="controlnodes" ref="controlnodes">
+                    <template #label>
+                      <tooltip-label :title="$t('label.controlnodes')" :tooltip="apiParams.controlnodes.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.controlnodes"
+                      :placeholder="$t('label.controlnodes')"/>
+                </a-form-item>
+                <a-form-item name="size" ref="size">
+                    <template #label>
+                      <tooltip-label :title="$t('label.cks.cluster.size')" :tooltip="apiParams.size.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.size"
+                      :placeholder="$t('label.cks.cluster.size')"/>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-show="wizardStep === 1" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.advanced.roles') }}</h3>
+              <a-form-item name="advancedmode" ref="advancedmode">
+                  <template #label>
+                    <tooltip-label :title="$t('label.isadvanced')" />
                   </template>
-                </a-table>
-              </a-input-group>
+                  <a-switch v-model:checked="form.advancedmode" />
+              </a-form-item>
+              <div v-if="form.advancedmode">
+                <section>
+                  <h4 class="network-form-group-label">{{ $t('label.kubernetes.node.control') }}</h4>
+                  <div class="mold-form-grid">
+                    <a-form-item v-if="form.advancedmode" name="controlofferingid" ref="controlofferingid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.control.nodes.offeringid')" :tooltip="$t('label.cks.cluster.control.nodes.offeringid')"/>
+                        </template>
+                        <a-select
+                          id="control-offering-selection"
+                          v-model:value="form.controlofferingid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.control.nodes.offeringid')">
+                          <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                    <a-form-item v-if="form.advancedmode" name="controltemplateid" ref="controltemplateid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.control.nodes.templateid')" :tooltip="$t('label.cks.cluster.control.nodes.templateid')"/>
+                        </template>
+                        <a-select
+                          id="control-template-selection"
+                          v-model:value="form.controltemplateid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.control.nodes.templateid')">
+                          <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                  </div>
+                </section>
+                <section>
+                  <h4 class="network-form-group-label">{{ $t('label.kubernetes.node.worker') }}</h4>
+                  <div class="mold-form-grid">
+                    <a-form-item v-if="form.advancedmode" name="workerofferingid" ref="workerofferingid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.worker.nodes.offeringid')" :tooltip="$t('label.cks.cluster.worker.nodes.offeringid')"/>
+                        </template>
+                        <a-select
+                          id="worker-offering-selection"
+                          v-model:value="form.workerofferingid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.worker.nodes.offeringid')">
+                          <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                    <a-form-item v-if="form.advancedmode" name="workertemplateid" ref="workertemplateid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.worker.nodes.templateid')" :tooltip="$t('label.cks.cluster.worker.nodes.templateid')"/>
+                        </template>
+                        <a-select
+                          id="worker-template-selection"
+                          v-model:value="form.workertemplateid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.worker.nodes.templateid')">
+                          <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                  </div>
+                </section>
+                <section>
+                  <h4 class="network-form-group-label">{{ $t('label.kubernetes.node.etcd') }}</h4>
+                  <div class="mold-form-grid">
+                    <div class="mold-form-full">
+                      <a-form-item v-if="form.advancedmode" name="etcdnodes" ref="etcdnodes">
+                          <template #label>
+                            <tooltip-label :title="$t('label.cks.cluster.etcd.nodes')" :tooltip="apiParams.etcdnodes.description"/>
+                          </template>
+                          <a-input
+                            v-model:value="form.etcdnodes"
+                            :placeholder="$t('label.cks.cluster.etcd.nodes')"/>
+                      </a-form-item>
+                    </div>
+                    <a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdofferingid" ref="etcdofferingid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.offeringid')" :tooltip="$t('label.cks.cluster.etcd.nodes.offeringid')"/>
+                        </template>
+                        <a-select
+                          id="etcd-offering-selection"
+                          v-model:value="form.etcdofferingid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.etcd.nodes.offeringid')">
+                          <a-select-option v-for="(opt, optIndex) in serviceOfferings" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                    <a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdtemplateid" ref="etcdtemplateid">
+                        <template #label>
+                          <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.templateid')" :tooltip="$t('label.cks.cluster.etcd.nodes.templateid')"/>
+                        </template>
+                        <a-select
+                          id="etcd-template-selection"
+                          v-model:value="form.etcdtemplateid"
+                          showSearch
+                          optionFilterProp="label"
+                          :filterOption="(input, option) => {
+                            return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                          }"
+                          :loading="serviceOfferingLoading"
+                          :placeholder="$t('label.cks.cluster.etcd.nodes.templateid')">
+                          <a-select-option v-for="(opt, optIndex) in templates" :key="optIndex" :label="opt.name || opt.description">
+                            {{ opt.name || opt.description }}
+                          </a-select-option>
+                        </a-select>
+                    </a-form-item>
+                  </div>
+                </section>
+              </div>
+            </section>
+            <div v-show="wizardStep === 1" class="mold-form-full">
+              <KubernetesStoragePreflight
+                :offerings="storageNodeOfferings"
+                :network="networks[form.networkid] || null"
+                :defaultNetworkOffering="cksNetworkOffering" />
             </div>
-            <div v-if="selectedCni" class="detail-tab-toolbar"><CniVariableTools :resource="selectedCni" :values="cniConfigValues" :scope="cniScopeKey" :network-id="networks[form.networkid]?.id || ''" :as-number="form.asnumber" :disabled="loading || !cniSelectionReady" /></div>
-        </a-form-item></div>
-<div v-show="wizardStep === 3" class="mold-form-full"><div class="mold-form-full" v-if="$store.getters.features.kubernetesclusterexperimentalfeaturesenabled">
-          <a-form-item name="privateregistry" ref="privateregistry" :label="$t('label.private.registry')">
-            <template #label>
-              <tooltip-label :title="$t('label.private.registry')" :tooltip="apiParams.dockerregistryurl?.description || ''"/>
-            </template>
-            <a-switch v-model:checked="form.privateregistry" />
-          </a-form-item>
-          <div v-if="form.privateregistry">
-            <a-form-item name="dockerregistryusername" ref="dockerregistryusername">
-              <template #label>
-                <tooltip-label :title="$t('label.username')" :tooltip="apiParams.dockerregistryusername.description"/>
-              </template>
-              <a-input
-                v-model:value="form.dockerregistryusername"
-                :placeholder="$t('label.username')"/>
-            </a-form-item>
-            <a-form-item name="dockerregistrypassword" ref="dockerregistrypassword">
-              <template #label>
-                <tooltip-label :title="$t('label.password')" :tooltip="apiParams.dockerregistrypassword.description"/>
-              </template>
-              <a-input-password
-                v-model:value="form.dockerregistrypassword"
-                :placeholder="$t('label.password')"/>
-            </a-form-item>
-            <a-form-item name="dockerregistryurl" ref="dockerregistryurl">
-              <template #label>
-                <tooltip-label :title="$t('label.url')" :tooltip="apiParams.dockerregistryurl.description"/>
-              </template>
-              <a-input
-                v-model:value="form.dockerregistryurl"
-                :placeholder="$t('label.url')"/>
-            </a-form-item>
+            <section v-show="wizardStep === 2" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.network') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item name="networkid" ref="networkid">
+                    <template #label>
+                      <tooltip-label :title="$t('label.networkid')" :tooltip="apiParams.networkid.description"/>
+                    </template>
+                    <a-select
+                      id="network-selection"
+                      v-model:value="form.networkid"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      :loading="networkLoading"
+                      :placeholder="$t('label.networkid')">
+                      <a-select-option v-for="(opt, optIndex) in networks" :key="optIndex" :label="opt.name || opt.description || ''">
+                        {{ opt.name || opt.description }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item v-if="form.advancedmode && isASNumberRequired() && !form.networkid" name="asnumber" ref="asnumber">
+                    <template #label>
+                        <tooltip-label :title="$t('label.asnumber')" :tooltip="apiParams.asnumber.description"/>
+                      </template>
+                      <a-select
+                       v-model:value="form.asnumber"
+                        showSearch
+                        optionFilterProp="label"
+                        :filterOption="(input, option) => {
+                          return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                        }"
+                        :loading="asNumberLoading"
+                        :placeholder="$t('label.asnumber')"
+                        @change="val => { handleASNumberChange(val) }">
+                        <a-select-option v-for="(opt, optIndex) in asNumbersZone" :key="optIndex" :label="opt.asnumber">
+                          {{ opt.asnumber }}
+                        </a-select-option>
+                      </a-select>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-show="wizardStep === 2" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.access') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item name="keypair" ref="keypair">
+                    <template #label>
+                      <tooltip-label :title="$t('label.keypair')" :tooltip="apiParams.keypair.description"/>
+                    </template>
+                    <a-select
+                      id="keypair-selection"
+                      v-model:value="form.keypair"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => {
+                        return option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0
+                      }"
+                      :loading="keyPairLoading"
+                      :placeholder="$t('label.keypair')">
+                      <a-select-option v-for="(opt, optIndex) in keyPairs" :key="optIndex" :label="opt.name || opt.description || ''">
+                        {{ opt.name || opt.description }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item v-if="form.haenable && !selectedZone.isnsxenabled" name="externalloadbalanceripaddress" ref="externalloadbalanceripaddress">
+                    <template #label>
+                      <tooltip-label :title="$t('label.externalloadbalanceripaddress')" :tooltip="apiParams.externalloadbalanceripaddress.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.externalloadbalanceripaddress"
+                      :placeholder="$t('label.externalloadbalanceripaddress')"/>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-if="form.advancedmode" v-show="wizardStep === 2" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.affinity') }}</h3>
+              <div class="mold-form-grid">
+                <a-form-item v-if="form.advancedmode" name="controlaffinitygroupids" ref="controlaffinitygroupids">
+                    <template #label>
+                      <tooltip-label :title="$t('label.cks.cluster.control.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.control.nodes.affinitygroupid')"/>
+                    </template>
+                    <a-select
+                      v-model:value="controlAffinityGroups"
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
+                      :loading="affinityGroupLoading"
+                      :placeholder="$t('label.cks.cluster.control.nodes.affinitygroupid')">
+                      <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
+                        {{ opt.name }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item v-if="form.advancedmode" name="workeraffinitygroupids" ref="workeraffinitygroupids">
+                    <template #label>
+                      <tooltip-label :title="$t('label.cks.cluster.worker.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.worker.nodes.affinitygroupid')"/>
+                    </template>
+                    <a-select
+                      v-model:value="workerAffinityGroups"
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
+                      :loading="affinityGroupLoading"
+                      :placeholder="$t('label.cks.cluster.worker.nodes.affinitygroupid')">
+                      <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
+                        {{ opt.name }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+                <a-form-item v-if="form.advancedmode && form.etcdnodes && form.etcdnodes > 0" name="etcdaffinitygroupids" ref="etcdaffinitygroupids">
+                    <template #label>
+                      <tooltip-label :title="$t('label.cks.cluster.etcd.nodes.affinitygroupid')" :tooltip="$t('label.cks.cluster.etcd.nodes.affinitygroupid')"/>
+                    </template>
+                    <a-select
+                      v-model:value="etcdAffinityGroups"
+                      mode="multiple"
+                      showSearch
+                      optionFilterProp="label"
+                      :filterOption="(input, option) => option.label.toLowerCase().indexOf(input.toLowerCase()) >= 0"
+                      :loading="affinityGroupLoading"
+                      :placeholder="$t('label.cks.cluster.etcd.nodes.affinitygroupid')">
+                      <a-select-option v-for="opt in affinityGroups" :key="opt.id" :label="opt.name">
+                        {{ opt.name }}
+                      </a-select-option>
+                    </a-select>
+                </a-form-item>
+              </div>
+            </section>
+            <section v-if="form.advancedmode" v-show="wizardStep === 3" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.cniconfiguration') }}</h3>
+              <a-form-item  v-if="form.advancedmode" name="cniconfigurationid" ref="cniconfigurationid" class="mold-form-full">
+                  <template #label>
+                    <tooltip-label :title="$t('label.cniconfiguration')" :tooltip="$t('label.cniconfiguration')"/>
+                  </template>
+                    <user-data-selection
+                      resource-kind="cni"
+                      :scope="cniOwner"
+                      :value="form.cniconfigurationid || '0'"
+                      :zoneId="selectedZone.id || ''"
+                      :disabled="loading"
+                      :showSearch="false"
+                      @ready="cniSelectionReady = $event"
+                      @select-user-data-item="updateCniConfig"
+                    />
+                    <div v-if="cniConfigParams.length > 0">
+                      <a-input-group>
+                        <a-table
+                          size="small"
+                          style="overflow-y: auto"
+                          :columns="userDataParamCols"
+                          :dataSource="cniConfigParams"
+                          :pagination="false"
+                          :rowKey="record => record.key">
+                          <template #bodyCell="{ column, record }">
+                            <template v-if="column.key === 'value'">
+                              <div v-if="record.key === 'AS_NUMBER'">
+                                <a-input style="width: 100%;text-wrap: wrap;" :disabled="true" :value="$t('label.automatic')" />
+                              </div>
+                              <a-textarea v-else v-model:value="cniConfigValues[record.key]" :auto-size="{ minRows: 1, maxRows: 4 }" :status="cniVariableErrors && cniConfigValues[record.key] === undefined ? 'error' : undefined" />
+                            </template>
+                          </template>
+                        </a-table>
+                      </a-input-group>
+                    </div>
+                    <div v-if="selectedCni" class="detail-tab-toolbar"><CniVariableTools :resource="selectedCni" :values="cniConfigValues" :scope="cniScopeKey" :network-id="networks[form.networkid]?.id || ''" :as-number="form.asnumber" :disabled="loading || !cniSelectionReady" /></div>
+              </a-form-item>
+            </section>
+            <section v-if="form.advancedmode" v-show="wizardStep === 3" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.persistent.storage') }}</h3>
+              <a-form-item v-if="form.advancedmode" name="enablecsi" ref="enablecsi" :label="$t('label.enable.csi')">
+                  <template #label>
+                    <tooltip-label :title="$t('label.enable.csi')" :tooltip="apiParams.enablecsi.description"/>
+                  </template>
+                  <a-switch v-model:checked="form.enablecsi" />
+              </a-form-item>
+            </section>
+            <section v-if="$store.getters.features.kubernetesclusterexperimentalfeaturesenabled" v-show="wizardStep === 3" class="mold-form-full">
+              <h3 class="network-form-group-label">{{ $t('label.private.registry') }}</h3>
+              <a-form-item name="privateregistry" ref="privateregistry" :label="$t('label.private.registry')">
+                  <template #label>
+                    <tooltip-label :title="$t('label.private.registry')" :tooltip="apiParams.dockerregistryurl?.description || ''"/>
+                  </template>
+                  <a-switch v-model:checked="form.privateregistry" />
+              </a-form-item>
+              <div v-if="form.privateregistry" class="mold-form-grid mold-form-full">
+                <a-form-item class="mold-form-full" name="dockerregistryurl" ref="dockerregistryurl">
+                    <template #label>
+                      <tooltip-label :title="$t('label.url')" :tooltip="apiParams.dockerregistryurl.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.dockerregistryurl"
+                      :placeholder="$t('label.url')"/>
+                </a-form-item>
+                <a-form-item name="dockerregistryusername" ref="dockerregistryusername">
+                    <template #label>
+                      <tooltip-label :title="$t('label.username')" :tooltip="apiParams.dockerregistryusername.description"/>
+                    </template>
+                    <a-input
+                      v-model:value="form.dockerregistryusername"
+                      :placeholder="$t('label.username')"/>
+                </a-form-item>
+                <a-form-item name="dockerregistrypassword" ref="dockerregistrypassword">
+                    <template #label>
+                      <tooltip-label :title="$t('label.password')" :tooltip="apiParams.dockerregistrypassword.description"/>
+                    </template>
+                    <a-input-password
+                      v-model:value="form.dockerregistrypassword"
+                      :placeholder="$t('label.password')"/>
+                </a-form-item>
+              </div>
+            </section>
+            <a-alert v-if="wizardStep === 3 && !form.advancedmode" class="mold-form-full" type="info" show-icon :message="$t('message.kubernetes.ui.options')" />
+            <KubernetesCreateReview v-if="wizardStep === 4" class="mold-form-full" :name="form.name" :items="createSummary" />
           </div>
-        </div></div><KubernetesCreateReview v-if="wizardStep === 4" class="mold-form-full" :items="createSummary" /> <a-alert v-if="wizardStep === 3 && !form.advancedmode" class="mold-form-full" type="info" show-icon :message="$t('message.kubernetes.ui.options')" /></div><KubernetesCreateSummary :name="form.name" :items="createSummary" /></div><details class="kubernetes-summary-mobile"><summary>{{ $t('label.kubernetes.ui.summary') }}</summary><KubernetesCreateSummary :name="form.name" :items="createSummary" /></details>
-      <div :span="24" class="action-button">
+          <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+        </div>
+        <details class="kubernetes-summary-mobile">
+          <summary>{{ $t('label.kubernetes.ui.summary') }}</summary>
+          <KubernetesCreateSummary :name="form.name" :items="createSummary" />
+        </details>
+        <div :span="24" class="action-button">
           <a-button @click="closeAction">{{ $t('label.cancel') }}</a-button>
-          <a-button v-if="wizardStep > 0" :disabled="loading" @click="wizardStep--">{{ $t('label.previous') }}</a-button><a-button :loading="loading" :disabled="wizardStep >= 3 && cniSelectionBlocked" ref="submit" type="primary" @click="handleSubmit">{{ $t(wizardStep === 4 ? 'label.kubernetes.ui.create' : 'label.next') }}</a-button>
+          <a-button v-if="wizardStep > 0" :disabled="loading" @click="wizardStep--">{{ $t('label.previous') }}</a-button>
+          <a-button :loading="loading" :disabled="wizardStep >= 3 && cniSelectionBlocked" ref="submit" type="primary" @click="handleSubmit">
+            {{ $t(wizardStep === 4 ? 'label.kubernetes.ui.create' : 'label.next') }}
+          </a-button>
         </div>
       </a-form>
     </a-spin>
@@ -604,16 +697,16 @@ export default {
       let cpu = 0; let memory = 0
       for (const [role, count] of Object.entries(counts)) { const offering = f.advancedmode ? this.serviceOfferings[f[role + 'offeringid']] || base : base; cpu += Number(offering?.cpunumber || 0) * count; memory += Number(offering?.memory || 0) * count }
       return [
-        { label: 'label.kubernetesversionid', value: this.selectedKubernetesVersion?.name },
-        { label: 'label.zoneid', value: this.selectedZone?.name },
-        { label: 'label.clustertype', value: this.$t('label.cloud.managed') },
-        { label: 'label.serviceofferingid', value: base?.name },
-        { label: 'label.size', value: this.$t('label.kubernetes.node.control') + ': ' + counts.control + ' / ' + this.$t('label.kubernetes.node.worker') + ': ' + counts.worker + ' / etcd: ' + counts.etcd },
-        { label: 'label.cks.cluster.total.allocated.resources', value: cpu + ' vCPU · ' + memory.toLocaleString() + ' MB' },
-        { label: 'label.noderootdisksize', value: (f.noderootdisksize || 8) + ' GiB × ' + (counts.control + counts.worker + counts.etcd) },
-        { label: 'label.networkid', value: this.networks[f.networkid]?.name || this.$t('label.automatic') },
-        { label: 'label.enable.csi', value: this.$t(f.enablecsi ? 'label.enabled' : 'label.disabled') },
-        { label: 'label.cniconfiguration', value: f.advancedmode && this.selectedCni ? this.selectedCni.name : this.$t('label.noselect') }
+        { label: 'label.kubernetesversionid', group: 'label.kubernetes.ui.step.basic', value: this.selectedKubernetesVersion?.name },
+        { label: 'label.zoneid', group: 'label.kubernetes.ui.step.basic', value: this.selectedZone?.name },
+        { label: 'label.clustertype', group: 'label.kubernetes.ui.step.basic', value: this.$t('label.cloud.managed') },
+        { label: 'label.serviceofferingid', group: 'label.kubernetes.ui.step.nodes', value: base?.name },
+        { label: 'label.size', group: 'label.kubernetes.ui.step.nodes', value: this.$t('label.kubernetes.node.control') + ': ' + counts.control + ' / ' + this.$t('label.kubernetes.node.worker') + ': ' + counts.worker + ' / etcd: ' + counts.etcd },
+        { label: 'label.cks.cluster.total.allocated.resources', group: 'label.kubernetes.ui.step.nodes', value: cpu + ' vCPU · ' + memory.toLocaleString() + ' MB' },
+        { label: 'label.noderootdisksize', group: 'label.kubernetes.ui.step.nodes', value: (f.noderootdisksize || 8) + ' GiB × ' + (counts.control + counts.worker + counts.etcd) },
+        { label: 'label.networkid', group: 'label.kubernetes.ui.step.network', value: this.networks[f.networkid]?.name || this.$t('label.automatic') },
+        { label: 'label.enable.csi', group: 'label.kubernetes.ui.step.options', value: this.$t(f.enablecsi ? 'label.enabled' : 'label.disabled') },
+        { label: 'label.cniconfiguration', group: 'label.kubernetes.ui.step.options', value: f.advancedmode && this.selectedCni ? this.selectedCni.name : this.$t('label.noselect') }
       ]
     },
     storageNodeOfferings () {
@@ -996,7 +1089,12 @@ export default {
     },
     async nextWizardStep () {
       if (this.wizardStep === 3 && (this.cniSelectionBlocked || !this.validateCniValues())) return
-      const fields = [['name', 'zoneid', 'hypervisor', 'kubernetesversionid'], ['serviceofferingid', 'size', 'noderootdisksize', 'controlofferingid', 'workerofferingid', 'etcdnodes', 'etcdofferingid'], ['networkid', 'controlnodes', 'externalloadbalanceripaddress', 'asnumber'], ['cniconfigurationid']][this.wizardStep]
+      const fields = [
+        ['name', 'zoneid', 'hypervisor', 'kubernetesversionid'],
+        ['serviceofferingid', 'noderootdisksize', 'controlnodes', 'size', 'controlofferingid', 'workerofferingid', 'etcdnodes', 'etcdofferingid'],
+        ['networkid', 'asnumber', 'externalloadbalanceripaddress'],
+        ['cniconfigurationid']
+      ][this.wizardStep]
       try { await this.formRef.value.validateFields(fields); this.wizardStep++ } catch (error) { if (error.errorFields?.length) this.formRef.value.scrollToField(error.errorFields[0].name) }
     },
     handleSubmit (e) {

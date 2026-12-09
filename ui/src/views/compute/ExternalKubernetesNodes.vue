@@ -21,23 +21,34 @@
       <a-alert type="info" show-icon :message="$t('message.kubernetes.external.mapping')" class="mold-dialog-summary" />
       <a-alert v-if="failed" type="error" show-icon :message="$t('message.list.refresh.stale')" />
       <a-form layout="vertical">
-        <a-form-item v-if="!removing" :label="$t('label.kubernetes.node.role')">
-          <a-radio-group v-model:value="isControl" :disabled="busy"><a-radio :value="false">{{ $t('label.kubernetes.node.worker') }}</a-radio><a-radio :value="true">{{ $t('label.kubernetes.node.control') }}</a-radio></a-radio-group>
-        </a-form-item>
-        <div class="detail-tab-toolbar">
-          <a-input-search v-model:value="search" :placeholder="$t('label.search')" allow-clear @search="page = 1; fetchVms()" />
-          <a-button :loading="busy" @click="fetchVms"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
-        </div>
-        <a-table
-size="small"
-:loading="busy"
-:columns="columns"
-:data-source="vms"
-:pagination="false"
-row-key="id"
-:scroll="{ x: 650 }"
-          :row-selection="{ selectedRowKeys: selected, onChange: keys => { selected = keys } }" />
-        <div class="detail-tab-pagination"><a-pagination size="small" :current="page" :total="count" :page-size="20" @change="value => { page = value; fetchVms() }" /></div>
+        <section v-if="!removing">
+          <h3 class="network-form-group-label">{{ $t('label.kubernetes.node.role') }}</h3>
+          <a-form-item>
+            <a-radio-group v-model:value="isControl" :disabled="busy" :aria-label="$t('label.kubernetes.node.role')">
+              <a-radio :value="false">{{ $t('label.kubernetes.node.worker') }}</a-radio>
+              <a-radio :value="true">{{ $t('label.kubernetes.node.control') }}</a-radio>
+            </a-radio-group>
+          </a-form-item>
+        </section>
+        <section>
+          <h3 class="network-form-group-label">{{ $t('label.target.virtualmachines') }}</h3>
+          <div class="detail-tab-toolbar">
+            <a-input-search v-model:value="search" :placeholder="$t('label.search')" allow-clear @search="page = 1; fetchVms()" />
+            <a-button :loading="busy" @click="fetchVms"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
+          </div>
+          <a-table
+            size="small"
+            :loading="busy"
+            :columns="columns"
+            :data-source="vms"
+            :pagination="false"
+            row-key="id"
+            :scroll="{ x: 650 }"
+            :row-selection="{ selectedRowKeys: selected, onChange: keys => { selected = keys } }" />
+          <div class="detail-tab-pagination">
+            <a-pagination size="small" :current="page" :total="count" :page-size="20" @change="value => { page = value; fetchVms() }" />
+          </div>
+        </section>
       </a-form>
     </div>
     <div class="action-button"><a-button :disabled="busy" @click="$emit('close-action')">{{ $t('label.cancel') }}</a-button>
