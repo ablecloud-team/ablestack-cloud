@@ -45,7 +45,7 @@
         </section>
         <section v-show="wizardStep === 1" class="mold-form-full">
           <h3 class="network-form-group-label">{{ $t('label.kubernetes.ui.group.connection') }}</h3>
-          <a-form-item name="networkid" :label="$t('label.networkid')" :extra="edgeZone ? $t('message.kubernetes.external.edge.network') : undefined" :rules="[{ required: edgeZone, message: $t('label.required') }]">
+          <a-form-item name="networkid" :label="$t('label.networkid')" :extra="edgeZone ? $t('message.kubernetes.external.edge.network') : undefined" :rules="[{ required: edgeZone && wizardStep > 0, message: $t('label.required') }]">
               <a-select v-model:value="form.networkid" allow-clear :loading="loading" :disabled="busy || !form.zoneid" :options="networks.map(network => ({ value: network.id, label: network.name }))" />
           </a-form-item>
         </section>
