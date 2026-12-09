@@ -1,0 +1,963 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mold 생성 마법사 목업</title>
+<style>html,body{margin:0;min-height:100%;}</style>
+</head><body>
+<!--
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+ -->
+<style>
+
+#mold-creation-preview {
+  color-scheme: light;
+  --page:#eceff3; --panel:#fff; --input:#fff; --subtle:#f7f9fc; --selected:#e6f4ff;
+  --line:#d9dfe7; --input-line:#c6d0dc; --text:#1f2937; --label:#4b5563; --muted:#596579;
+  --primary:#0969da; --primary-hover:#0856b6; --accent:#0969da; --focus:#1677ff; --on-primary:#fff;
+  --info-bg:#eaf4ff; --info-border:#91caff; --info-text:#0b3b66;
+  --good-bg:#f0f9eb; --good-border:#9ac28f; --good-text:#1f4d1d;
+  --error-bg:#fff1f0; --error-border:#d67470; --error-text:#8c2725;
+  --warn-bg:#fff8e6; --warn-border:#cda34d; --warn-text:#5c3b00;
+  --empty-track:#d3dbe6; --shadow:0 8px 28px #18243529;
+}
+#mold-creation-preview[data-theme=dark] {
+  color-scheme: dark;
+  --page:#15191d; --panel:#22282f; --input:#22282f; --subtle:#272e36; --selected:#17375a;
+  --line:#414850; --input-line:#535b65; --text:#f0f3f6; --label:#c5ccd4; --muted:#a9b5c1;
+  --primary:#1267cc; --primary-hover:#0958b6; --accent:#69b1ff; --focus:#69b1ff;
+  --info-bg:#172b3d; --info-border:#3a7ab3; --info-text:#d6ebff;
+  --good-bg:#1b3024; --good-border:#528461; --good-text:#d3f4dc;
+  --error-bg:#412726; --error-border:#ae6660; --error-text:#ffcfca;
+  --warn-bg:#332a16; --warn-border:#927024; --warn-text:#ffe7a3;
+  --empty-track:#404b57; --shadow:0 8px 28px #0007;
+}
+#mold-creation-preview {font:14px/1.5715 "Noto Sans KR","Malgun Gothic","Noto Sans CJK KR",Arial,sans-serif; color:var(--label); word-break:keep-all; min-width:0; padding:0 0 12px }
+
+@scope (#mold-creation-preview) {
+* { box-sizing:border-box }
+
+h1,h2,h3,p { margin:0 }
+[hidden] { display:none !important }
+button,input,select,textarea { font:inherit; color:inherit }
+button,summary,select,input[type=radio],input[type=checkbox] { cursor:pointer }
+button:disabled,select:disabled { cursor:default }
+:where(button,input,select,textarea,summary):focus-visible { outline:2px solid var(--focus); outline-offset:2px }
+button { min-height:32px; border:1px solid var(--input-line); border-radius:4px; padding:4px 15px; background:var(--panel); color:var(--text); white-space:nowrap }
+button:hover:not(:disabled) { border-color:var(--focus); color:var(--accent) }
+button:disabled { background:var(--subtle); color:var(--muted); border-color:var(--line) }
+.btn-primary,.btn-primary:hover:not(:disabled) { background:var(--primary); color:var(--on-primary); border-color:var(--primary) }
+.btn-primary:hover:not(:disabled) { background:var(--primary-hover); border-color:var(--primary-hover) }
+.btn-text { color:var(--accent); border-color:transparent; background:none; padding-inline:6px }
+.viewer { width:min(1120px, calc(100% - 16px)); margin:0 auto }
+.toolbar { height:38px; display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:12px }
+.toolbar small { color:var(--muted); font:inherit }
+.preview-actions,.theme { display:flex; align-items:center; gap:4px }
+.theme button,.reset { min-height:26px; font-size:12px; padding:1px 8px }
+.theme button[aria-pressed=true] { background:var(--selected); border-color:var(--focus); color:var(--accent) }
+.dialog { display:grid; grid-template-rows:55px auto minmax(0,1fr) auto auto; overflow:hidden; border-radius:4px;
+  background:var(--panel); box-shadow:var(--shadow); height:min(844px,calc(100dvh - 76px)) }
+.dialog[data-flow=external] { margin-top:20px; height:min(804px,calc(100dvh - 116px)) }
+.dialog-head { grid-row:1; padding:16px 24px; border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:10px; position:relative }
+.dialog-head h1 { color:var(--label); font-size:16px; font-weight:500; line-height:22px; padding-inline-end:30px }
+.dialog-help { display:inline-grid; place-items:center; width:15px; height:15px; margin-inline-start:5px; border:1px solid var(--accent); border-radius:50%; color:var(--accent); font-size:11px; line-height:1; vertical-align:1px }
+.dialog-close { position:absolute; inset-inline-end:11px; top:11px; width:32px; min-height:32px; padding:0; border:0; color:var(--muted); font-size:23px; line-height:28px }
+.steps { grid-row:2; position:relative; min-width:0; margin:24px 24px 24px; overflow:auto; scrollbar-width:thin }
+.step-group { list-style:none; margin:0; padding:0; display:flex; gap:12px }
+.step-group li { display:flex; align-items:center; gap:12px; flex:1 0 auto; min-width:0 }
+.step-group li:not(:last-child)::after { content:''; flex:1; min-width:10px; border-top:1px solid var(--line) }
+.step-group li:last-child { flex:0 0 auto }
+.step-group .step-item { display:flex; align-items:center; min-height:24px; padding:0; gap:8px; border:0; color:var(--label); font-size:14px; background:none }
+.step-group .step-item[aria-current=step] { color:var(--text); font-weight:600 }
+.step-no { width:24px; height:24px; flex:0 0 24px; display:grid; place-items:center; font-size:12px; line-height:1; border-radius:50%; border:1px solid var(--input-line); color:var(--muted) }
+.step-group .step-item[aria-current=step] .step-no { background:var(--primary); border-color:var(--primary); color:white }
+.step-group .step-item[data-complete=true] .step-no { border-color:var(--accent); color:var(--accent); background:var(--selected) }
+.shell { grid-row:3; display:grid; grid-template-columns:minmax(0,1fr) 270px; gap:24px; align-items:start; overflow:auto;
+  min-height:0; min-width:0; margin:0 24px; padding:0 4px; scrollbar-width:thin; scrollbar-color:var(--input-line) transparent }
+.shell.no-summary { grid-template-columns:minmax(0,1fr) }
+.dialog.steps-hidden .shell { padding-top:24px }
+.form-content { min-width:0; padding-bottom:3px }
+.form-section { display:grid; gap:10px; min-width:0; margin:16px 0 0 }
+.form-section:first-of-type { margin-top:0 }
+.field + .form-section,.type-note + .form-section { margin-top:16px }
+.form-section h3,.summary h2 { display:flex; align-items:center; gap:12px; color:var(--text); font-size:14px; line-height:22px; font-weight:600 }
+.form-section h3::after,.summary h2::after { content:''; flex:1; border-top:1px solid var(--line) }
+.section-help,.field small,.help { color:var(--muted); font-size:12px; line-height:1.55 }
+.section-help { margin-top:-5px }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px 24px }
+.field { min-width:0; display:grid; align-content:start; gap:4px }
+.field label { font-weight:400; color:var(--label) }
+.field.full { grid-column:1 / -1 }
+.req { color:var(--error-text); margin-inline-end:4px }
+.field :is(input,select,textarea),.search { background:var(--input); color:var(--text); border:1px solid var(--input-line); border-radius:4px; width:100%; min-width:0; min-height:32px; padding:4px 10px }
+.field :is(input,textarea)::placeholder,.search::placeholder { color:var(--muted) }
+.field textarea { min-height:54px; resize:vertical }
+.field :is(input,select,textarea):disabled { background:var(--subtle); color:var(--muted) }
+.field [aria-invalid=true] { border-color:var(--error-border) }
+.field small.field-error { color:var(--error-text) }
+.type-note { margin-top:10px }
+.segmented { display:inline-flex; align-items:stretch; width:max-content; max-width:100%; margin-top:1px }
+.segmented label { position:relative; display:flex; cursor:pointer }
+.segmented label input { position:absolute; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
+.segmented label span { display:flex; align-items:center; min-height:32px; padding:4px 14px; border:1px solid var(--input-line); background:var(--panel); color:var(--label) }
+.segmented label + label span { margin-left:-1px }
+.segmented label:first-child span { border-radius:4px 0 0 4px }
+.segmented label:last-child span { border-radius:0 4px 4px 0 }
+.segmented label:has(:checked) span { position:relative; z-index:1; background:var(--selected); color:var(--accent); border-color:var(--focus) }
+.segmented label:has(:focus-visible) span { outline:2px solid var(--focus); outline-offset:2px; z-index:2 }
+.role-switches { display:flex; gap:22px; flex-wrap:wrap }
+.role-switches label { display:flex; align-items:center; gap:6px }
+.role-switches input,.pick input,.check-row:not(.switch-row) input { margin:0; accent-color:var(--primary) }
+.check-row { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:5px 8px; min-height:29px; cursor:pointer }
+.check-row strong { font-weight:400 }
+.check-row small { display:block; margin-top:2px; color:var(--muted); font-size:12px }
+.switch-row input { appearance:none; inset:0; position:relative; border:1px solid var(--input-line); border-radius:12px;
+  width:38px; height:20px; margin:0; background:var(--empty-track) }
+.switch-row input::after { content:''; position:absolute; top:2px; left:2px; width:14px; height:14px; border-radius:50%; background:white }
+.switch-row input:checked { background:var(--primary); border-color:var(--primary) }
+.switch-row input:checked::after { left:20px }
+.callout { border:1px solid var(--info-border); border-radius:4px; background:var(--info-bg); color:var(--info-text); padding:8px 12px; font-size:13px; overflow-wrap:anywhere }
+.callout strong { display:block; margin-bottom:3px }
+.callout.good { background:var(--good-bg); border-color:var(--good-border); color:var(--good-text) }
+.callout.error { background:var(--error-bg); border-color:var(--error-border); color:var(--error-text) }
+.callout.warn { background:var(--warn-bg); border-color:var(--warn-border); color:var(--warn-text) }
+.form-section + .callout { margin-top:13px }
+.role { min-width:0; padding:8px 0 0; border-top:1px solid var(--line); display:grid; gap:7px }
+.role strong { color:var(--text); font-size:13px }
+.preflight-card { min-width:0; padding:4px 10px; border:1px solid var(--line); border-radius:4px }
+.preflight-card .pair:last-child { border-bottom:0 }
+.summary { border-left:1px solid var(--line); padding-left:22px; color:var(--text); min-width:0 }
+.summary h2 { margin:0 0 12px }
+.summary .cluster-name { display:flex; gap:12px; align-items:center; font-weight:600; min-height:28px; padding-bottom:19px; margin-bottom:22px; border-bottom:1px solid var(--line); overflow-wrap:anywhere }
+.summary dl,.review-list { margin:0 }
+.summary .pair { display:grid; gap:5px; margin-bottom:18px }
+.summary dt { font-weight:600; color:var(--text) }
+.summary dd,.review-list dd { margin:0; min-width:0; overflow-wrap:anywhere }
+.summary dd { font-weight:400 }
+.mobile-summary { grid-row:4; display:none }
+.review-list .pair { display:grid; grid-template-columns:minmax(112px,.45fr) minmax(0,1fr); gap:8px; padding:6px 0; border-bottom:1px solid var(--line) }
+.review-list dd { color:var(--text) }
+.bordered-list { border:1px solid var(--line); border-radius:4px; overflow:hidden }
+.bordered-list .pair { gap:0; padding:0 }
+.bordered-list .pair:last-child { border-bottom:0 }
+.bordered-list :is(dt,dd) { padding:6px 10px }
+.bordered-list dt { border-inline-end:1px solid var(--line); background:var(--subtle) }
+.aux-dialog { width:min(600px,calc(100% - 24px)); padding:0; border:1px solid var(--line); border-radius:4px; background:var(--panel); color:var(--text); box-shadow:var(--shadow) }
+.aux-dialog::backdrop { background:#0007 }
+.aux-dialog header,.aux-dialog .aux-body,.aux-dialog footer { padding:16px 24px }
+.aux-dialog header { border-bottom:1px solid var(--line) }
+.aux-dialog h2 { font-size:16px; font-weight:500 }
+.aux-dialog footer { display:flex; justify-content:flex-end; border-top:1px solid var(--line) }
+.vm-table { border-collapse:collapse; width:100%; color:var(--text) }
+.vm-table th,.vm-table td { font-size:13px; padding:7px 8px; border-bottom:1px solid var(--line); text-align:start; overflow-wrap:anywhere }
+.vm-table th { color:var(--text); font-weight:600; background:var(--subtle) }
+.vm-table :is(th,td):first-child { width:30px }
+.vm-table td:nth-child(3) { white-space:nowrap }
+.dialog-foot { grid-row:5; margin:16px 24px 24px; border-top:1px solid var(--line); padding-top:16px; display:flex; align-items:center; justify-content:flex-end }
+.actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+@media (max-width:765px) {
+  .shell,.shell.no-summary { display:block }
+  .shell > .summary { display:none }
+  .mobile-summary { display:block; margin:0 24px; padding-top:12px }
+  .mobile-summary .summary { max-height:180px; overflow:auto; padding:12px 0 0; border:0 }
+  .mobile-summary .summary .pair { margin-bottom:12px }
+  .steps { max-height:100px }
+}
+@media (max-width:576px) {
+  .toolbar { height:36px }
+  .viewer { width:calc(100% - 16px) }
+  .dialog,.dialog[data-flow=external] { margin-top:0; height:max(460px,calc(100dvh - 72px)) }
+  .steps { margin:16px 16px 24px }
+  .shell { margin:0 16px }
+  .dialog.steps-hidden .shell { padding-top:16px }
+  .mobile-summary { margin:0 16px }
+  .dialog-foot { margin:16px 16px 16px }
+  .grid { grid-template-columns:minmax(0,1fr); gap:9px }
+  .review-list .pair { grid-template-columns:minmax(86px,.45fr) minmax(0,1fr) }
+  .actions { gap:6px }
+  .actions button { padding-inline:10px }
+}
+@media (max-width:532px) {
+  .step-group { flex-direction:column; gap:0 }
+  .step-group li,.step-group li:last-child { display:block; min-height:42px; position:relative; padding-bottom:13px }
+  .step-group li:not(:last-child)::after { position:absolute; top:27px; bottom:3px; left:12px; width:0; min-width:0; border-top:0; border-left:1px solid var(--line) }
+  .step-group .step-item { align-items:center }
+}
+
+:scope { background:var(--page); }
+:scope[data-inline] .dialog { height:710px }
+:scope[data-inline] { background:transparent }
+.toolbar { gap:10px; justify-content:flex-start; min-width:0 }
+.toolbar select { min-width:0; max-width:100%; background:var(--panel); color:var(--label); border:1px solid var(--input-line); border-radius:4px; padding:2px 4px; height:26px; }
+.toolbar .preview-actions { margin-left:auto }
+.step-group { column-gap:8px }
+.step-group li { column-gap:8px; flex:1 0 auto }
+.step-group .step-item { white-space:nowrap; font-size:13px }
+.step-group .step-no { font-size:12px }
+.dialog-foot { min-width:0 }
+.summary .pair { margin-bottom:14px }
+.summary .cluster-name { padding-bottom:15px; margin-bottom:17px }
+.form-section > .callout { margin:0 }
+.field output { border:1px solid var(--line); border-radius:4px; background:var(--subtle); padding:4px 10px; min-height:32px; color:var(--text); overflow-wrap:anywhere }
+.field :is(select,input,textarea) { max-width:100% }
+.field label, .form-section h3, .form-section h4 { overflow-wrap:anywhere }
+.byline { color:var(--text); font-weight:600; margin:0 0 5px; font-size:14px }
+.condition { margin-top:8px }
+.policy-body { display:grid; gap:10px; min-width:0 }
+.policy-header { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.policy-header h4 { margin:0 }
+.policy-buttons { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.policy-header button { min-height:28px; padding-block:2px }
+.policy-body + .policy-body { border-top:1px solid var(--line); padding-top:12px }
+.policy-condition { padding:8px 10px; border:1px solid var(--line); border-radius:4px; min-width:0 }
+.policy-condition .grid { grid-template-columns:minmax(110px,1fr) minmax(70px,.55fr) minmax(60px,.55fr) }
+.policy-condition .policy-header { margin-bottom:7px }
+.error-banner { margin-bottom:14px }
+.form-section > .check-row { margin:0 }
+.bordered-list .pair { grid-template-columns:minmax(86px,34%) minmax(0,1fr) }
+.status-state { padding:0 0 16px }
+.screen-help { font-size:12px; color:var(--muted) }
+@media(max-width:765px) {
+  .step-group { flex-direction:column; gap:0 }
+  .step-group li,.step-group li:last-child { display:block; min-height:42px; position:relative; padding-bottom:13px }
+  .step-group li:not(:last-child)::after { position:absolute; top:27px; bottom:3px; left:12px; width:0; min-width:0; border-top:0; border-left:1px solid var(--line) }
+  .step-group .step-item { font-size:14px }
+}
+@media(max-width:576px) {
+  .toolbar { height:auto; min-height:36px; gap:4px; flex-wrap:wrap; padding:4px 0; }
+  .toolbar .preview-actions { flex:0 0 auto }
+  .toolbar select { width:calc(100% - 96px); font-size:12px }
+  .toolbar .theme button { padding-inline:5px }
+  .policy-condition .grid { grid-template-columns:minmax(0,1fr) }
+  :scope[data-inline] .dialog { height:730px }
+}
+
+
+}
+
+</style>
+<div id="mold-creation-preview" lang="ko">
+  <div class="viewer">
+    <header class="toolbar" aria-label="목업 표시 옵션">
+      <label class="sr-only" for="mw-wizard-kind">마법사</label>
+      <select id="mw-wizard-kind">
+        <option value="vm">가상머신 생성</option>
+        <option value="autoscale">오토스케일 VM 그룹 생성</option>
+        <option value="vnf">VNF 어플라이언스 추가</option>
+      </select>
+      <div class="preview-actions">
+        <div class="theme" role="group" aria-label="화면 모드">
+          <button type="button" data-theme-button="light">라이트</button>
+          <button type="button" data-theme-button="dark">다크</button>
+        </div>
+      </div>
+    </header>
+    <section class="dialog" id="mw-dialog" aria-labelledby="mw-dialog-title" role="dialog">
+      <header class="dialog-head">
+        <h1 id="mw-dialog-title"></h1>
+        <button type="button" class="dialog-close" aria-label="대화상자 닫기" data-action="cancel">×</button>
+      </header>
+      <nav class="steps" id="mw-steps" aria-label="마법사 단계"></nav>
+      <div class="shell" id="mw-scroll">
+        <main class="form-content" id="mw-content" aria-label="단계 입력"></main>
+        <aside class="summary" id="mw-summary" aria-label="생성 요약"></aside>
+      </div>
+      <details class="mobile-summary" id="mw-mobile">
+        <summary>생성 요약</summary>
+        <aside class="summary" id="mw-summary-mobile" aria-label="생성 요약"></aside>
+      </details>
+      <footer class="dialog-foot">
+        <span id="mw-status" class="sr-only" role="status"></span>
+        <div class="actions" id="mw-actions"></div>
+      </footer>
+    </section>
+  </div>
+</div>
+<script>
+(function () {
+'use strict'
+
+const root = document.getElementById('mold-creation-preview')
+const $ = id => root.querySelector('#mw-' + id)
+const query = new URLSearchParams(location.search)
+
+const workflows = {
+  vm: {
+    title: '가상머신 생성', action: '가상머신 생성', name: 'app-web-01',
+    stages: [['basic', '기본 정보'], ['image', '이미지·컴퓨트'], ['storage', '스토리지'],
+      ['network', '네트워크·접속'], ['advanced', '고급 설정'], ['review', '검토']]
+  },
+  autoscale: {
+    title: '오토스케일 VM 그룹 생성', action: '그룹 생성', name: 'web-autoscale',
+    stages: [['basic', '기본 정보'], ['image', '이미지·컴퓨트'], ['storage', '스토리지'],
+      ['network', '네트워크·LB'], ['policy', '확장 정책'], ['advanced', '고급 설정'], ['review', '검토']]
+  },
+  vnf: {
+    title: 'VNF 어플라이언스 추가', action: 'VNF 어플라이언스 추가', name: 'edge-firewall-01',
+    stages: [['basic', '기본 정보'], ['image', '이미지·컴퓨트'], ['storage', '스토리지'],
+      ['network', '네트워크·NIC'], ['advanced', '고급 설정'], ['review', '검토']]
+  }
+}
+const makeCondition = direction => ({ counter: 'CPU 사용률', operator: direction === 'up' ? '>' : '<', threshold: direction === 'up' ? '75' : '30' })
+const makePolicy = direction => ({ name: direction === 'up' ? 'cpu-scale-up' : 'cpu-scale-down',
+  duration: direction === 'up' ? '120' : '180', cooldown: '300', conditions: [makeCondition(direction)] })
+
+function initialValues(kind) {
+  return {
+    name: workflows[kind].name,
+    zone: 'Europa-Zone', ownerType: '계정', account: 'project-admin', domain: 'ROOT',
+    pod: '자동 배치', cluster: '자동 배치', host: '자동 배치', group: kind === 'vnf' ? 'edge-services' : 'web-services',
+    keyboard: '한국어', count: '1', start: true,
+    min: '2', max: '8', interval: '60', grace: '120',
+    arch: 'x86_64', source: '템플릿', template: kind === 'vnf' ? 'Firewall VNF 7.4' : 'Rocky Linux 9',
+    iso: 'Ubuntu Server 24.04 ISO', volume: 'app-root-volume', snapshot: 'app-root-snapshot',
+    family: 'Linux', hypervisor: 'KVM', sourceProfile: '원본 설정 상속', sourceOs: 'Rocky Linux 9', sourceController: 'VirtIO SCSI',
+    compute: '4 vCPU · 8 GiB', customCpu: '4', customMemory: '8192', customSpeed: '2400',
+    rootOverride: false, rootOffering: 'SSD-Root-Custom', rootPool: '자동 선택', rootSize: '40', rootResize: false,
+    dataOffering: kind === 'vnf' ? '추가 데이터 디스크 없음' : 'SSD-Data-100', dataSize: '100', dataPool: '자동 선택',
+    multiDataPool: '자동 선택', vmDefaultNic: 'WEB-Private', ip: '자동 할당',
+    lb: 'https-forward (443 → 8443)', lbUser: 'autoscale-service', security: '선택 안 함', ssh: 'ops-admin',
+    manualWan: true, manualLan: true, manualMgmt: true,
+    externalNic: 'WAN-Transit', lanNic: 'APP-Private', mgmtNic: 'MGMT-Isolated', management: true, cidr: '192.0.2.0/24',
+    bootType: 'UEFI', bootMode: '보안', firmwareSetup: false, machine: '표준', tpm: '사용 안 함', tpmModel: 'CRB',
+    dynamicScale: true, lease: false, leaseDuration: '24', leaseExpiry: '정지', affinity: '선택 안 함',
+    backup: '선택 안 함', backupSchedule: '매일 02:00',
+    userDataMode: '선택 안 함', userData: '#cloud-config', userDataLibrary: 'os-baseline', ovf: 'edge.local',
+    extra: '', nicQueues: '자동', packedQueues: false, ioThreads: false, ioDriver: '기본값',
+    license: false, sourceAck: false,
+    upPolicies: [makePolicy('up')], downPolicies: [makePolicy('down')]
+  }
+}
+const selectedWizard = Object.hasOwn(workflows, query.get('wizard')) ? query.get('wizard') : 'vm'
+const states = Object.fromEntries(Object.entries(workflows).map(([kind, flow]) => {
+  const requested = kind === selectedWizard ? query.get('step') : ''
+  return [kind, { values: initialValues(kind), stage: flow.stages.some(([key]) => key === requested) ? requested : 'basic', closed: false, submitted: false }]
+}))
+const app = { kind: selectedWizard, theme: ['dark','light'].includes(query.get('theme')) ? query.get('theme')
+  : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'), error: null }
+
+const current = () => states[app.kind]
+const model = () => current().values
+const isVm = () => app.kind === 'vm'
+const isAuto = () => app.kind === 'autoscale'
+const isVnf = () => app.kind === 'vnf'
+const usesSource = () => isVm() && ['루트 볼륨', '스냅샷'].includes(model().source)
+const isIso = () => isVm() && model().source === 'ISO'
+const usesTemplate = () => !isVm() || model().source === '템플릿'
+const hasApplianceMetadata = () => usesTemplate() && ['Firewall VNF 7.4', 'Edge Firewall OVA', 'Web Gateway OVA'].includes(model().template)
+const isExternal = () => isVm() && usesTemplate() && model().template === 'External Linux 템플릿'
+const allowsSecurityGroups = () => !isVnf() || model().mgmtNic === 'MGMT-Shared-SG'
+const isMultiDisk = () => usesTemplate() && model().template === '다중 디스크 OVA'
+const isAdvancedZone = () => model().zone !== 'Basic-Zone'
+const hasTemplateNics = () => isVnf() && model().template === 'Firewall VNF 7.4'
+const hasVnfNics = () => hasTemplateNics() || (isVnf() && model().template === 'Edge Firewall OVA')
+const selectedNetworks = () => [
+  model().manualWan && 'WAN-Transit',
+  model().manualLan && 'APP-Private',
+  model().manualMgmt && 'MGMT-Isolated'
+].filter(Boolean)
+const hasManagement = () => hasVnfNics() && ['MGMT-Isolated','MGMT-Shared-SG'].includes(model().mgmtNic)
+const isFixedRoot = () => isVnf() && hasVnfNics() && !model().rootResize
+const usesTemplateDiskLayout = () => isVnf() || isMultiDisk()
+const hasLb = () => isAdvancedZone() && isAuto() && !!model().vmDefaultNic
+
+const safe = value => String(value ?? '').replace(/[&<>"']/g, match => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+})[match])
+const stages = () => workflows[app.kind].stages
+const position = () => stages().findIndex(([key]) => key === current().stage)
+const grid = (...items) => '<div class="grid">' + items.filter(Boolean).join('') + '</div>'
+const section = (title, contents) => '<section class="form-section"><h3>' + safe(title) + '</h3>' + contents + '</section>'
+const info = (text, variant = '') => '<p class="callout ' + variant + '">' + safe(text) + '</p>'
+const button = (action, title, extra = '') => '<button type="button" data-action="' + action + '" ' + extra + '>' + safe(title) + '</button>'
+const options = (items, selected) => items.map(item =>
+  '<option value="' + safe(item) + '"' + (item === selected ? ' selected' : '') + '>' + safe(item) + '</option>').join('')
+
+function field(key, label, config = {}) {
+  const id = 'mw-field-' + key
+  const { list, type = 'text', value = model()[key], min, help, required, full, refresh } = config
+  const error = app.error?.key === key
+  const describedBy = [help ? id + '-help' : '', error ? id + '-error' : ''].filter(Boolean).join(' ')
+  const attrs = 'id="' + id + '" data-field="' + key + '"' +
+    (refresh ? ' data-refresh' : '') +
+    (required ? ' required' : '') +
+    (error ? ' aria-invalid="true"' : '') +
+    (describedBy ? ' aria-describedby="' + describedBy + '"' : '')
+  let input
+  if (list) input = '<select ' + attrs + '>' + options(list, value) + '</select>'
+  else if (type === 'textarea') input = '<textarea ' + attrs + ' rows="3">' + safe(value) + '</textarea>'
+  else input = '<input ' + attrs + ' type="' + type + '"' + (min !== undefined ? ' min="' + min + '"' : '') + ' value="' + safe(value) + '">'
+  return '<div class="field' + (full ? ' full' : '') + '"><label for="' + id + '">' +
+    (required ? '<span class="req" aria-hidden="true">*</span>' : '') + safe(label) + '</label>' + input +
+    (help ? '<small id="' + id + '-help">' + safe(help) + '</small>' : '') +
+    (error ? '<small id="' + id + '-error" class="field-error" role="alert">' + safe(app.error.text) + '</small>' : '') + '</div>'
+}
+function sel(key, label, list, config) { return field(key, label, { ...config, list }) }
+function num(key, label, config) { return field(key, label, { min: 0, ...config, type: 'number' }) }
+function output(label, value) {
+  return '<div class="field"><label>' + safe(label) + '</label><output>' + safe(value) + '</output></div>'
+}
+function check(key, label, { help, refresh = true, required = false, toggle = true } = {}) {
+  const id = 'mw-field-' + key
+  const error = app.error?.key === key
+  return '<label class="check-row' + (toggle ? ' switch-row' : '') + '"><input type="checkbox" id="' + id + '" data-field="' + key + '"' +
+    (refresh ? ' data-refresh' : '') + (required ? ' required' : '') + (error ? ' aria-invalid="true"' : '') +
+    (model()[key] ? ' checked' : '') + '><span>' + safe(label) +
+    (help ? '<small>' + safe(help) + '</small>' : '') + (error ? '<small class="field-error" role="alert">' + safe(app.error.text) + '</small>' : '') + '</span></label>'
+}
+
+function placement() {
+  const zones = ['Europa-Zone', 'Multi-Arch-Zone', 'Basic-Zone']
+  const cloudPlacement = isAuto() ? '' :
+    grid(sel('pod', 'Pod', ['자동 배치', 'Pod-01'], { refresh: true }),
+      model().pod !== '자동 배치' && sel('cluster', '클러스터', ['자동 배치', 'Cluster-01'], { refresh: true }),
+      model().cluster !== '자동 배치' && sel('host', '호스트', ['자동 배치', 'compute-01', 'compute-02']))
+  const owner = isVm() ? grid(sel('ownerType', '소유자 유형', ['계정','프로젝트'], { refresh: true }),
+    sel('domain', '도메인', ['ROOT','서비스'], { refresh: true }),
+    sel('account', model().ownerType === '계정' ? '계정' : '프로젝트',
+      model().ownerType === '계정' ? ['project-admin','service-operator'] : ['web-project','platform-project'], { required: true })) : ''
+  return section(isVm() ? '위치와 소유권' : '배포 위치',
+    owner + grid(sel('zone', 'Zone', zones, { required: true, refresh: true })) + cloudPlacement)
+}
+function basicStage() {
+  const name = field('name', isAuto() ? '그룹 이름' : '이름', { required: isAuto() })
+  if (isAuto()) {
+    return placement() + section('그룹 식별', grid(name)) +
+      section('그룹 크기', grid(num('min', '최소 VM 수', { required: true }), num('max', '최대 VM 수', { required: true }))) +
+      section('주기와 유예 시간', grid(num('interval', '상태 확인 주기(초)', { min: 1, required: true }), num('grace', '삭제 유예 시간(초)')))
+  }
+  return placement() +
+    section(isVm() ? '가상머신 정보' : '어플라이언스 정보', grid(name, field('group', '그룹'))) +
+    section('생성 동작', grid(sel('keyboard', '키보드', ['한국어','영어(미국)','기본값']), isVm() && num('count','생성할 VM 수', {min:1,required:true})) +
+      check('start', '생성 후 시작'))
+}
+
+function imageSelector() {
+  const templateOptions = isVnf() ? ['Firewall VNF 7.4', 'Edge Firewall OVA', '기본 VNF 템플릿', '다중 디스크 OVA']
+    : ['Rocky Linux 9','Ubuntu 24.04','Web Gateway OVA','다중 디스크 OVA', ...(isVm() ? ['External Linux 템플릿'] : [])]
+  if (usesSource()) {
+    return grid(sel( model().source === '스냅샷' ? 'snapshot' : 'volume', model().source,
+      model().source === '스냅샷' ? ['', 'app-root-snapshot','web-backup-snapshot'] : ['', 'app-root-volume','web-clone-volume'], { required: true }),
+    sel('sourceProfile', '원본 실행 프로필', ['원본 설정 상속','직접 설정'], { refresh: true })) +
+      (model().sourceProfile === '직접 설정' ? grid(
+        sel('sourceOs', '운영체제', ['Rocky Linux 9','Ubuntu 24.04']),
+        sel('sourceController', '루트 디스크 컨트롤러', ['VirtIO SCSI','VirtIO','SATA'])) : '') +
+      info('선택한 루트 소스의 소유권, 스토리지 가용성과 부팅 방식이 배치 조건에 적용됩니다.')
+  }
+  if (isIso()) {
+    return grid(sel('iso', 'ISO 이미지', ['Ubuntu Server 24.04 ISO','Rocky Linux 9 ISO'], { required: true }),
+      sel('hypervisor', '하이퍼바이저', ['KVM'], { required: true }))
+  }
+  return grid(sel('family', '운영체제 분류', ['Linux','전체']), sel('template', '템플릿', templateOptions, { required: true, refresh: true })) +
+    (isExternal() ? info('외부 하이퍼바이저 템플릿에 대해 지원되는 컴퓨트와 고급 입력이 표시됩니다.') :
+      hasApplianceMetadata() ? info('템플릿에서 배포 속성과 라이선스가 제공됩니다.') : '')
+}
+function imageStage() {
+  const arch = model().zone === 'Multi-Arch-Zone'
+    ? sel('arch','아키텍처',['x86_64','aarch64'], { required: true }) : output('아키텍처', model().arch)
+  const offers = ['4 vCPU · 8 GiB','2 vCPU · 4 GiB','가변 오퍼링']
+  const details = model().compute === '가변 오퍼링'
+    ? grid(num('customCpu', 'vCPU 수', { min: 1, required: true }), num('customMemory', '메모리(MiB)', { min: 1, required: true }),
+      num('customSpeed','CPU 속도(MHz)', { min: 1, required: true })) : ''
+  return section('이미지와 실행 환경', grid(arch, isVm() && sel('source', '이미지 종류', ['템플릿','ISO','루트 볼륨','스냅샷'], { refresh: true })) +
+    imageSelector()) + section('컴퓨트 오퍼링', grid(sel('compute','컴퓨트 오퍼링',offers, { required: true, full: true, refresh: true })) + details)
+}
+
+
+
+function storageStage() {
+  const eligiblePool = !isVnf() && !isExternal() && !isIso() && (!usesSource() || model().source === '스냅샷')
+  const pool = eligiblePool ? sel('rootPool','루트 스토리지 풀',['자동 선택','GFS2-Shared','RBD-Fast']) : ''
+  let rootFields
+  if (usesSource()) {
+    rootFields = grid(output('기존 루트 디스크', model().source), pool) +
+      info(model().source === '스냅샷' ? '원본 스냅샷과 배치 조건에 따라 사용 가능한 대상 스토리지 풀만 제공합니다.'
+        : '선택한 루트 볼륨을 생성 소스로 사용합니다.')
+  } else if (isExternal()) {
+    rootFields = info('루트 디스크는 외부 하이퍼바이저 템플릿의 설정을 따릅니다.')
+  } else if (isFixedRoot()) {
+    rootFields = grid(output('템플릿 루트 디스크', model().rootSize + ' GiB')) +
+      info('이 어플라이언스의 루트 디스크는 템플릿에 정의되어 있습니다.')
+  } else {
+    rootFields = !isVnf()
+      ? check('rootOverride', '루트 디스크 오퍼링 변경', { help: '변경을 허용하는 컴퓨트 오퍼링에서 선택할 수 있습니다.' }) : ''
+    rootFields += grid(
+      !isVnf() && (model().rootOverride
+        ? sel('rootOffering','루트 디스크 오퍼링',['SSD-Root-Custom','Shared-Root-80']) : output('루트 디스크 오퍼링', '컴퓨트 오퍼링 기본값')),
+      pool
+    )
+    rootFields += check('rootResize', '루트 디스크 크기 변경')
+    rootFields += grid(model().rootResize ? num('rootSize', '루트 디스크 크기(GiB)', { min: 8, required: true })
+      : output('루트 디스크 크기', model().rootSize + ' GiB'))
+  }
+  const noSeparateDataOffer = isVnf() && !isMultiDisk()
+  const dataDisk = model().dataOffering !== '추가 데이터 디스크 없음'
+  let dataFields
+  if (isMultiDisk()) {
+    dataFields = grid(output('템플릿 데이터 디스크', 'data-01 · 80 GiB'), sel('multiDataPool', 'data-01 저장 위치', ['자동 선택','GFS2-Shared','RBD-Fast'])) +
+      grid(output('템플릿 데이터 디스크', 'logs-01 · 40 GiB'), sel('dataPool', 'logs-01 저장 위치', ['자동 선택','GFS2-Shared','RBD-Fast']))
+  } else if (noSeparateDataOffer) {
+    dataFields = grid(output('데이터 디스크', '템플릿에 정의된 디스크 사용'))
+  } else if (isExternal()) {
+    dataFields = info('데이터 디스크는 외부 템플릿이 노출하는 입력을 따릅니다.')
+  } else {
+    dataFields = grid(sel('dataOffering', '데이터 디스크 오퍼링', ['추가 데이터 디스크 없음','SSD-Data-100','사용자 지정'], { refresh: true }),
+      dataDisk && (model().dataOffering === '사용자 지정' ? num('dataSize','데이터 디스크 크기(GiB)',{min:1,required:true}) : output('데이터 디스크 크기', '100 GiB')),
+      dataDisk && eligiblePool && sel('dataPool','데이터 스토리지 풀',['자동 선택','GFS2-Shared','RBD-Fast']))
+  }
+  return section('루트 디스크', rootFields) + section('데이터 디스크', dataFields)
+}
+function networkingStage() {
+  let network = isAdvancedZone() ?
+    grid(sel('vmDefaultNic','기본 네트워크',['','WEB-Private','APP-Private','MGMT-Isolated'], { required: !isVnf(), refresh: true }),
+      !isAuto() && !hasVnfNics() && field('ip','IP 주소', { help: '자동 할당 또는 사용 가능한 주소를 지정합니다.' })) :
+    info('기본 네트워크 Zone의 네트워크 선택 규칙을 적용합니다.')
+  if (isAuto() && isAdvancedZone()) {
+    network += info('VM 오토스케일을 지원하는 기본 네트워크와 연결 가능한 규칙을 선택합니다.')
+  }
+  if (hasVnfNics() && !hasTemplateNics()) {
+    network = check('manualWan','WAN-Transit', {toggle:false}) + check('manualLan','APP-Private', {toggle:false}) +
+      check('manualMgmt','MGMT-Isolated', {toggle:false})
+  }
+  let body = section(hasTemplateNics() ? '템플릿 NIC 네트워크' : '네트워크와 기본 NIC',
+    hasTemplateNics() ? grid(sel('externalNic','eth0 · 외부',['WAN-Transit','WAN-Backup'],{required:true}),
+      sel('lanNic','eth1 · 내부',['APP-Private','WEB-Private'],{required:true}),
+      sel('mgmtNic','eth2 · 관리',['MGMT-Isolated','MGMT-Shared-SG','MGMT-VPC'],{required:true,refresh:true})) : network)
+  if (hasLb()) {
+    body += section('로드밸런서 규칙', grid(sel('lb','로드밸런서 규칙',['','https-forward (443 → 8443)','NetScaler HTTPS (443 → 8443)'], { required: true, refresh: true }),
+      model().lb.startsWith('NetScaler') && sel('lbUser','NetScaler 오토스케일 사용자',['autoscale-service','platform-operator'],{required:true})))
+  }
+  if (hasVnfNics()) {
+    const nicOptions = ['', ...selectedNetworks()]
+    body += section('VNF NIC 매핑', hasTemplateNics() ? grid(output('외부 NIC', 'eth0 → ' + model().externalNic),
+      output('내부 NIC', 'eth1 → ' + model().lanNic), output('관리 NIC', 'eth2 → ' + model().mgmtNic)) : grid(
+      sel('externalNic','eth0 · 외부', nicOptions, {required:true}),
+      sel('lanNic','eth1 · 내부', nicOptions, {required:true}),
+      sel('mgmtNic','eth2 · 관리', nicOptions, {required:true,refresh:true})))
+    if (hasManagement()) {
+      body += section('관리 NIC 설정', check('management','관리 NIC 구성', { help:'지원되는 관리 네트워크에서만 표시됩니다.' }) +
+        (model().management ? grid(field('cidr','관리 접근 CIDR', { help: '여러 대역은 쉼표로 구분합니다.', required: true, full: true })) : ''))
+    }
+  }
+  if (allowsSecurityGroups()) body += section('보안 그룹', grid(sel('security','보안 그룹',['선택 안 함','default','web-https','appliance-mgmt'])))
+  if (isVm() && !usesSource()) body += section('SSH 접속', grid(sel('ssh','SSH 키 쌍',['선택 안 함','ops-admin','release-deployer'])))
+  return body
+}
+
+function policyField(path, label, value, config) {
+  return field(path, label, { ...config, value, required: true })
+}
+function policyEditor(direction, title) {
+  const key = direction + 'Policies'
+  const actions = direction === 'up' ? 'VM 확장' : 'VM 축소'
+  const policies = model()[key]
+  const html = policies.map((policy, index) => {
+    const prefix = key + '.' + index + '.'
+    const removeAttrs = 'data-direction="' + direction + '" data-index="' + index + '"'
+    const name = policyField(prefix + 'name', '정책 이름', policy.name)
+    const time = policyField(prefix + 'duration', '판정 기간(초)', policy.duration, { type: 'number', min: 1,
+      help: '상태 확인 주기 ' + model().interval + '초 이상' })
+    const cooldown = policyField(prefix + 'cooldown', '대기 시간(초)', policy.cooldown, { type: 'number', min: 0 })
+    const conditions = policy.conditions.map((condition, conditionIndex) => {
+      const id = prefix + 'conditions.' + conditionIndex + '.'
+      return '<div class="policy-condition"><div class="policy-header"><h4 class="byline">조건 ' + (conditionIndex + 1) +
+        '</h4>' + button('remove-condition', '조건 제거', removeAttrs + ' data-condition="' + conditionIndex + '"') + '</div>' +
+        grid(policyField(id + 'counter', '카운터', condition.counter, { list: ['CPU 사용률','평균 응답 시간','현재 연결 수'] }),
+          policyField(id + 'operator','비교 연산자',condition.operator,{list:['>','>=','<','<=']}),
+          policyField(id + 'threshold','임계값',condition.threshold,{type:'number', min:0})) + '</div>'
+    }).join('')
+    return '<div class="policy-body"><div class="policy-header"><h4 class="byline">' + actions + ' 정책 ' + (index+1) +
+      '</h4>' + button('remove-policy','정책 제거',removeAttrs) + '</div>' +
+      grid(name,time,cooldown,output('실행 작업',actions)) + conditions +
+      '<div class="policy-buttons">' + button('add-condition','조건 추가',removeAttrs) + '</div></div>'
+  }).join('')
+  return section(title, html + '<div class="policy-buttons">' +
+    button('add-policy', title + ' 추가', 'data-direction="' + direction + '"') + '</div>')
+}
+function policyStage() {
+  return policyEditor('up','확장 정책') + policyEditor('down','축소 정책')
+}
+function userdata() {
+  return section('사용자 데이터와 OVF', grid(
+    (!usesSource() || isVnf()) && sel('userDataMode','사용자 데이터',['선택 안 함','라이브러리','직접 입력'],{refresh:true}),
+    model().userDataMode === '라이브러리' && sel('userDataLibrary','사용자 데이터 라이브러리',['os-baseline','configure-observability']),
+    model().userDataMode === '직접 입력' && field('userData','사용자 데이터 내용',{type:'textarea',full:true}),
+    hasApplianceMetadata() && field('ovf','OVF 속성 · 호스트 이름')))
+}
+function advancedStage() {
+  const modelInputs = model().tpm === '사용 안 함' ? '' : sel('tpmModel','TPM 모델',['CRB','TIS'])
+  const boot = isAuto() || usesSource() || isExternal() ? '' : section('부팅과 머신 호환성', grid(
+    sel('bootType','부팅 유형',['UEFI','BIOS'],{ refresh: true }),
+    model().bootType === 'UEFI' && sel('bootMode','부팅 모드',['보안','레거시']),
+    isVm() && sel('machine','머신 호환성',['표준','FT']),
+    isVm() && sel('tpm','TPM 버전',['사용 안 함','2.0','1.2'],{refresh:true}), isVm() && modelInputs) +
+    check('firmwareSetup','펌웨어 설정 화면으로 부팅'))
+  const operations = !isAuto() && !isExternal() ? section('운영 옵션', check('dynamicScale','동적 확장 사용') +
+    (isVm() ? check('lease','임대 사용') +
+      (model().lease ? grid(num('leaseDuration','임대 시간(시간)',{min:1}),sel('leaseExpiry','임대 만료 시 동작',['정지','삭제'])) : '') : '')) : ''
+  const placementControls = section('접속 키와 배치', grid(
+    !isVm() && sel('ssh','SSH 키 쌍',['선택 안 함','ops-admin','release-deployer']),
+    sel('affinity','Affinity 그룹',['선택 안 함','spread-nodes','co-locate-services']),
+    isVm() && sel('backup','백업 오퍼링',['선택 안 함','Daily VM Backup'],{refresh:true}),
+    isVm() && model().backup !== '선택 안 함' && sel('backupSchedule','백업 일정',['매일 02:00','매일 04:00'])))
+  const io = isAuto() || !usesTemplate() || isExternal() ? '' : section('NIC와 디스크 I/O', grid(
+    sel('nicQueues','NIC 다중 큐',['자동','2','4','8']),
+    sel('ioDriver','I/O 드라이버 정책',['기본값','native','threads'])) +
+    check('packedQueues','Packed Virtqueue 활성화') + check('ioThreads','I/O 스레드 활성화'))
+  const external = isExternal() ? section('외부 하이퍼바이저', field('extra','외부 설정',{type:'textarea',full:true})) :
+    isVm() ? section('추가 구성', field('extra','추가 구성',{type:'textarea',full:true})) : ''
+  return boot + operations + placementControls + userdata() + io + external
+}
+
+function summaryData() {
+  const value = model()
+  const pickedImage = usesSource() ? (value.source === '스냅샷' ? value.snapshot : value.volume) : isIso() ? value.iso : value.template
+  const cpu = value.compute === '가변 오퍼링' ? value.customCpu + ' vCPU · ' + value.customMemory + ' MiB' : value.compute
+  const disks = isExternal() || usesSource() ? '원본 설정 사용' : value.rootSize + ' GiB'
+  const network = isAdvancedZone() ? (hasVnfNics() ? value.lanNic : value.vmDefaultNic) : 'Zone 기본값'
+  return {
+    basics: [
+      ['이름',value.name || '자동 이름'], ['Zone',value.zone],
+      ...(isVm() ? [['소유권', value.domain + ' / ' + value.account]] : []),
+      ...(isAuto() ? [['최소·최대 VM 수',value.min + '–' + value.max + '대']] : [['생성 후 시작',value.start ? '예' : '아니요']])
+    ],
+    sizing: [[usesSource() || isIso() ? value.source : '템플릿',pickedImage], ['컴퓨트 오퍼링',cpu], ['루트 디스크',disks],
+      ...(!usesTemplateDiskLayout() && !isExternal() ? [['데이터 디스크',value.dataOffering]] : [])],
+    network: [[hasVnfNics() ? '내부 네트워크' : '기본 네트워크',network],
+      ...(hasLb() ? [['로드밸런서 규칙',value.lb]] : []),
+      ...(hasVnfNics() ? [['VNF NIC 매핑',value.externalNic + ' / ' + value.lanNic + ' / ' + value.mgmtNic]] : []),
+      ...(hasManagement() && value.management ? [['관리 접근 CIDR',value.cidr]] : []),
+      ...(!usesSource() && !isAuto() ? [['SSH 키 쌍',value.ssh]] : [])],
+    policies: isAuto() ? [
+      ['확장 정책',value.upPolicies.map(policy => policy.name).join(', ')],
+      ['축소 정책',value.downPolicies.map(policy => policy.name).join(', ')],
+      ['상태 확인 주기',value.interval + '초']
+    ] : [],
+    advanced: [
+      ...(!usesSource() ? [['사용자 데이터', value.userDataMode]] : []),
+      ['Affinity 그룹', value.affinity],
+      ...(isVm() ? [['백업 오퍼링',value.backup]] : [])
+    ]
+  }
+}
+const pair = (label,value) => '<div class="pair"><dt>' + safe(label) + '</dt><dd>' + safe(value || '미선택') + '</dd></div>'
+function reviewStage() {
+  const data = summaryData()
+  const block = (title, pairs) => pairs.length ? section(title,
+    '<dl class="review-list bordered-list">' + pairs.map(([key,value]) => pair(key,value)).join('') + '</dl>') : ''
+  const approval = (hasApplianceMetadata() ? check('license','템플릿 라이선스에 동의합니다.', { toggle: false, required: true }) : '') +
+    (usesSource() ? check('sourceAck','선택한 소스에서 가상머신을 생성하는 데 동의합니다.', { toggle: false, required: true }) : '')
+  return block('기본 정보',data.basics) + block('이미지와 스토리지',data.sizing) + block('네트워크와 접속',data.network) +
+    block('확장 정책',data.policies) + block('고급 설정',data.advanced) + (approval ? section('동의 사항', approval) : '')
+}
+
+
+const renderers = {
+  basic: basicStage, image: imageStage, storage: storageStage,
+  network: networkingStage, policy: policyStage, advanced: advancedStage, review: reviewStage
+}
+const invalid = (key, text) => ({ key, text })
+const nonempty = value => String(value ?? '').trim().length > 0
+const isNumber = value => nonempty(value) && Number.isFinite(Number(value))
+
+function validate(stage) {
+  const f = model()
+  if (stage === 'basic') {
+    if (isAuto() && !nonempty(f.name)) return invalid('name','그룹 이름을 입력하세요.')
+    if (isAuto() && (!isNumber(f.min) || !isNumber(f.max) || Number(f.max) < Number(f.min))) {
+      return invalid('max','최대 VM 수는 최소 VM 수 이상이어야 합니다.')
+    }
+    if (isAuto() && (!isNumber(f.interval) || Number(f.interval) < 1)) return invalid('interval','상태 확인 주기를 1초 이상으로 입력하세요.')
+    if (isVm() && (!isNumber(f.count) || Number(f.count) < 1)) return invalid('count','생성할 VM 수를 1대 이상 입력하세요.')
+  }
+  if (stage === 'image') {
+    const requiredSource = f.source === '스냅샷' ? 'snapshot' : 'volume'
+    if (usesSource() && !f[requiredSource]) return invalid(requiredSource,'루트 소스를 선택하세요.')
+    if (f.compute === '가변 오퍼링' && (!isNumber(f.customCpu) || Number(f.customCpu) < 1)) return invalid('customCpu','vCPU 수를 입력하세요.')
+    if (f.compute === '가변 오퍼링' && (!isNumber(f.customMemory) || Number(f.customMemory) < 1)) return invalid('customMemory','메모리 용량을 입력하세요.')
+    if (f.compute === '가변 오퍼링' && (!isNumber(f.customSpeed) || Number(f.customSpeed) < 1)) return invalid('customSpeed','CPU 속도를 입력하세요.')
+  }
+  if (stage === 'storage' && f.rootResize && !isFixedRoot() && !usesSource() && !isExternal() &&
+    (!isNumber(f.rootSize) || Number(f.rootSize) < 8)) return invalid('rootSize','루트 디스크 크기는 8 GiB 이상이어야 합니다.')
+  if (stage === 'storage' && f.dataOffering === '사용자 지정' && !isVnf() && !isExternal() && !isMultiDisk() &&
+    (!isNumber(f.dataSize) || Number(f.dataSize) < 1)) return invalid('dataSize','데이터 디스크 크기를 1 GiB 이상 입력하세요.')
+  if (stage === 'network') {
+    if (isAdvancedZone() && !isVnf() && !f.vmDefaultNic) return invalid('vmDefaultNic','기본 네트워크를 선택하세요.')
+    if (hasLb() && !f.lb) return invalid('lb','로드밸런서 규칙을 선택하세요.')
+    if (hasVnfNics() && !hasTemplateNics()) {
+      const available = selectedNetworks()
+      const used = new Set()
+      for (const key of ['externalNic','lanNic','mgmtNic']) {
+        if (!available.includes(f[key])) return invalid(key,'선택한 네트워크를 해당 NIC에 할당하세요.')
+        if (used.has(f[key])) return invalid(key,'각 네트워크는 한 개의 NIC에 연결하세요.')
+        used.add(f[key])
+      }
+    }
+    if (hasManagement() && f.management && !nonempty(f.cidr)) return invalid('cidr','관리 접근 CIDR을 입력하세요.')
+  }
+  if (stage === 'policy') {
+    for (const key of ['upPolicies', 'downPolicies']) {
+      const badList = !f[key].length
+      if (badList) return invalid('',key === 'upPolicies' ? '확장 정책을 한 개 이상 추가하세요.' : '축소 정책을 한 개 이상 추가하세요.')
+      for (const [index, policy] of f[key].entries()) {
+        const prefix = key + '.' + index + '.'
+        if (!nonempty(policy.name)) return invalid(prefix + 'name','정책 이름을 입력하세요.')
+        if (!isNumber(policy.duration) || Number(policy.duration) < Number(f.interval)) return invalid(prefix + 'duration','판정 기간은 상태 확인 주기 이상이어야 합니다.')
+        if (!isNumber(policy.cooldown) || Number(policy.cooldown) < 0) return invalid(prefix + 'cooldown','대기 시간을 0초 이상 입력하세요.')
+        if (!policy.conditions.length) return invalid('',policy.name + ' 정책에 조건을 추가하세요.')
+        for (const [conditionIndex, condition] of policy.conditions.entries()) {
+          if (!isNumber(condition.threshold) || Number(condition.threshold) < 0) {
+            return invalid(prefix + 'conditions.' + conditionIndex + '.threshold','임계값을 0 이상으로 입력하세요.')
+          }
+        }
+      }
+    }
+  }
+  if (stage === 'review') {
+    if (hasApplianceMetadata() && !f.license) return invalid('license','템플릿 라이선스를 확인하고 동의하세요.')
+    if (usesSource() && !f.sourceAck) return invalid('sourceAck','기존 소스에서 가상머신을 생성하는 데 동의하세요.')
+  }
+  return null
+}
+
+function syncSummary() {
+  const data = summaryData()
+  const rows = [...data.basics.slice(1), ...data.sizing, ...data.network.filter(([label]) =>
+    ['기본 네트워크','내부 네트워크','로드밸런서 규칙'].includes(label))]
+  const name = model().name || '자동 이름'
+  const markup = '<h2>생성 요약</h2><div class="cluster-name">' + safe(name) + '</div>' +
+    '<dl>' + rows.map(([key,value]) => pair(key,value)).join('') + '</dl>'
+  $('summary').innerHTML = markup
+  $('summary-mobile').innerHTML = markup
+}
+function renderSteps() {
+  $('steps').innerHTML = '<ol class="step-group">' + stages().map(([key,title], index) => {
+    const active = key === current().stage ? ' aria-current="step"' : ''
+    const complete = index < position()
+    return '<li><button type="button" class="step-item" data-action="jump" data-step="' + key + '"' + active +
+      ' data-complete="' + complete + '"><span class="step-no" aria-hidden="true">' + (complete ? '✓' : index+1) + '</span><span>' +
+      safe(title) + '</span></button></li>'
+  }).join('') + '</ol>'
+  const active = $('steps').querySelector('[aria-current]')
+  const bounds = active.getBoundingClientRect()
+  const strip = $('steps').getBoundingClientRect()
+  if (bounds.bottom > strip.bottom || bounds.top < strip.top || bounds.right > strip.right || bounds.left < strip.left) {
+    active.scrollIntoView({ block:'nearest', inline:'nearest' })
+  }
+}
+function applyTheme() {
+  root.dataset.theme = app.theme
+  for (const control of root.querySelectorAll('[data-theme-button]')) {
+    control.setAttribute('aria-pressed', String(control.dataset.themeButton === app.theme))
+  }
+}
+function render({ preserveScroll = false, focus } = {}) {
+  const state = current()
+  const workflow = workflows[app.kind]
+  const isLast = state.stage === 'review'
+  const scroll = $('scroll').scrollTop
+  const activeId = focus || (preserveScroll && document.activeElement?.id)
+  root.dataset.wizard = app.kind
+  root.dataset.stage = state.stage
+  $('wizard-kind').value = app.kind
+  applyTheme()
+  $('dialog-title').textContent = workflow.title
+  $('dialog').hidden = state.closed
+  $('steps').hidden = state.submitted
+  $('mobile').hidden = state.submitted
+  $('summary').hidden = state.submitted
+  $('scroll').classList.toggle('no-summary',state.submitted)
+  $('dialog').classList.toggle('steps-hidden',state.submitted)
+  const launcher = root.querySelector('[data-action="open"]')
+  if (state.closed && !launcher) {
+    $('dialog').insertAdjacentHTML('afterend',button('open','대화상자 열기','class="btn-primary"'))
+  } else if (!state.closed && launcher) {
+    launcher.remove()
+  }
+  if (state.closed) return
+
+  if (state.submitted) {
+    $('content').innerHTML = '<div class="status-state">' + info('입력 검토를 마쳤습니다. 이 화면은 목업이며 생성 요청을 전송하지 않습니다.', 'good') + '</div>'
+    $('actions').innerHTML = button('reset','예시 다시 시작','class="btn-primary"')
+  } else {
+    renderSteps()
+    const error = app.error && !app.error.key ? '<div class="error-banner" role="alert">' + info(app.error.text,'error') + '</div>' : ''
+    $('content').innerHTML = error + renderers[state.stage]()
+    syncSummary()
+    $('actions').innerHTML = button('cancel','취소') + (position() ? button('previous','뒤로') : '') +
+      button(isLast ? 'finish' : 'next',isLast ? workflow.action : '다음','class="btn-primary"')
+  }
+  $('status').textContent = state.submitted ? '입력 검토 완료' : stages()[position()][1]
+  $('scroll').scrollTop = preserveScroll ? scroll : 0
+  if (activeId) document.getElementById(activeId)?.focus({ preventScroll: true })
+}
+function showError(error, stage) {
+  app.error = error
+  current().stage = stage
+  const focus = error.key ? 'mw-field-' + error.key : ''
+  render({ preserveScroll:true, focus })
+  const bad = focus && document.getElementById(focus)
+  if (bad) bad.scrollIntoView({block:'nearest',inline:'nearest'})
+  else $('scroll').scrollTop = 0
+}
+function go(key) {
+  const index = stages().findIndex(([stage]) => stage === key)
+  if (index < 0) return
+  if (index > position()) {
+    for (const [stage] of stages().slice(position(),index)) {
+      const error = validate(stage)
+      if (error) return showError(error,stage)
+    }
+  }
+  current().stage = key
+  app.error = null
+  render()
+}
+function finish() {
+  for (const [stage] of stages()) {
+    const error = validate(stage)
+    if (error) return showError(error,stage)
+  }
+  current().submitted = true
+  render()
+}
+function updateField(target) {
+  const path = target.dataset.field
+  if (!path) return
+  const f = model()
+  const parts = path.split('.')
+  const container = parts.slice(0,-1).reduce((item, key) => item[key], f)
+  container[parts.at(-1)] = target.type === 'checkbox' ? target.checked : target.value
+  if (!target.hasAttribute('data-refresh') && target.type !== 'checkbox') syncSummary()
+}
+function updateRules(target) {
+  const f = model()
+  switch (target.dataset.field) {
+    case 'zone':
+      f.pod = f.cluster = f.host = '자동 배치'
+      if (f.zone !== 'Multi-Arch-Zone') f.arch = 'x86_64'
+      f.vmDefaultNic = f.zone === 'Basic-Zone' ? '' : 'WEB-Private'
+      f.lb = f.zone === 'Basic-Zone' ? '' : 'https-forward (443 → 8443)'
+      f.rootPool = f.dataPool = f.multiDataPool = '자동 선택'
+      break
+    case 'ownerType':
+      f.account = f.ownerType === '프로젝트' ? 'web-project' : 'project-admin'
+      break
+    case 'domain':
+      f.account = f.ownerType === '프로젝트' ? 'web-project' : 'project-admin'
+      break
+    case 'pod':
+      f.cluster = f.host = '자동 배치'
+      break
+    case 'cluster':
+      f.host = '자동 배치'
+      break
+    case 'source':
+    case 'template':
+      f.rootOverride = f.rootResize = f.license = f.sourceAck = false
+      if (isVnf()) {
+        f.externalNic = 'WAN-Transit'
+        f.lanNic = 'APP-Private'
+        f.mgmtNic = 'MGMT-Isolated'
+        f.manualWan = f.manualLan = f.manualMgmt = true
+        f.management = hasManagement()
+      }
+      break
+    case 'manualWan':
+    case 'manualLan':
+    case 'manualMgmt':
+      for (const key of ['externalNic','lanNic','mgmtNic']) {
+        if (!selectedNetworks().includes(f[key])) f[key] = ''
+      }
+      break
+    case 'mgmtNic':
+      f.management = hasManagement()
+      break
+    default:
+      break
+  }
+}
+function policyAction(action, control) {
+  const direction = control.dataset.direction
+  const policies = model()[direction + 'Policies']
+  const index = Number(control.dataset.index)
+  if (action === 'add-policy') {
+    const policy = makePolicy(direction)
+    policy.name += '-' + (policies.length + 1)
+    policies.push(policy)
+  } else if (action === 'remove-policy') {
+    policies.splice(index,1)
+  } else if (action === 'add-condition') {
+    policies[index].conditions.push(makeCondition(direction))
+  } else if (action === 'remove-condition') {
+    policies[index].conditions.splice(Number(control.dataset.condition),1)
+  }
+  app.error = null
+  render({ preserveScroll:true })
+}
+
+root.addEventListener('input', event => {
+  const target = event.target
+  if (target.dataset.field && !['checkbox','select-one'].includes(target.type)) updateField(target)
+})
+root.addEventListener('change', event => {
+  const target = event.target
+  if (target.id === 'mw-wizard-kind') {
+    app.kind = target.value
+    app.error = null
+    $('mobile').open = false
+    render()
+  } else if (target.dataset.field) {
+    updateField(target)
+    if (app.error?.key === target.dataset.field) app.error = null
+    if (target.hasAttribute('data-refresh')) {
+      updateRules(target)
+      render({ preserveScroll:true, focus:target.id })
+    }
+  }
+})
+root.addEventListener('click', event => {
+  const control = event.target.closest('button')
+  if (!control) return
+  if (control.dataset.themeButton) {
+    app.theme = control.dataset.themeButton
+    applyTheme()
+    return
+  }
+  const action = control.dataset.action
+  if (action === 'jump') go(control.dataset.step)
+  else if (action === 'next') go(stages()[position()+1][0])
+  else if (action === 'previous') go(stages()[position()-1][0])
+  else if (action === 'finish') finish()
+  else if (action === 'cancel' || action === 'open') {
+    current().closed = action === 'cancel'
+    render()
+    if (current().closed) root.querySelector('[data-action="open"]')?.focus()
+    else $('wizard-kind').focus()
+  } else if (action === 'reset') {
+    states[app.kind] = {values:initialValues(app.kind),stage:'basic',closed:false,submitted:false}
+    app.error = null
+    render()
+  } else if (control.dataset.direction) policyAction(action,control)
+})
+render()
+
+
+})()
+</script>
+</body></html>
