@@ -171,6 +171,12 @@ body .mold-dialog.network-rule-dialog .form__item--full { grid-column: ~"1 / -1"
 .kubernetes-summary-name .anticon { font-size: 28px; }
 .kubernetes-summary-item { margin-bottom: 18px; overflow-wrap: anywhere; }
 .kubernetes-summary-item strong { display: block; margin-bottom: 6px; }
+.mold-dialog .kubernetes-create-review {
+  .ant-descriptions-view > table { table-layout: fixed; }
+  .ant-descriptions-item-label { width: 34%; min-width: 0; }
+  .ant-descriptions-item-label,
+  .ant-descriptions-item-content { overflow-wrap: anywhere; }
+}
 .kubernetes-summary-mobile { display: none; }
 .kubernetes-scale-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
 .kubernetes-scale-summary .ant-card-body { padding: 12px; color: var(--ui-text-primary); }

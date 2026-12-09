@@ -31,7 +31,7 @@
           </a-form-item>
         </section>
         <section>
-          <h3 class="network-form-group-label">{{ $t('label.target.virtualmachines') }}</h3>
+          <h3 v-if="!removing" class="network-form-group-label">{{ $t('label.target.virtualmachines') }}</h3>
           <div class="detail-tab-toolbar">
             <a-input-search v-model:value="search" :placeholder="$t('label.search')" allow-clear @search="page = 1; fetchVms()" />
             <a-button :loading="busy" @click="fetchVms"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
