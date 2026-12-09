@@ -37,6 +37,7 @@ import com.cloud.dr.dao.DrSiteDao;
 import com.cloud.dr.inventory.DrNutanixInventoryClient;
 import com.cloud.dr.dao.DrSyncCycleDao;
 import com.cloud.dr.dao.DrTestSessionDao;
+import com.cloud.dr.dao.DrTargetResourceClaimDao;
 import com.cloud.exception.InvalidParameterValueException;
 import com.cloud.utils.Pair;
 import com.cloud.utils.component.ManagerBase;
@@ -63,6 +64,10 @@ public class DrPlanServiceImpl extends ManagerBase implements DrPlanService {
     private DrRunDao drRunDao;
     @Inject
     private DrReplicaDao drReplicaDao;
+    @Inject
+    private DrTargetResourceClaimDao drTargetResourceClaimDao;
+    @Inject
+    private DrTargetResourceOwnershipService drTargetResourceOwnershipService;
     @Inject
     private DrRestorePointDao drRestorePointDao;
     @Inject
@@ -231,6 +236,20 @@ public class DrPlanServiceImpl extends ManagerBase implements DrPlanService {
         if (!force && (hasRuntimeResources(planId, plan) || isProtectedPlanState(plan))) {
             throw new InvalidParameterValueException(DrConstants.ERROR_RUNTIME_RESOURCE_EXISTS
                     + ": release DR protection and cleanup runtime resources before deleting plan " + planId);
+        }
+        if (!force && !drTargetResourceClaimDao.listActiveByPlanId(planId).isEmpty()) {
+            DrRunVO lastRun = drRunDao.findLatestByPlanId(planId);
+            if (!DrConstants.PLAN_STATE_UNPROTECTED.equals(plan.getState())
+                    || !DrConstants.ADMIN_STATE_DISABLED.equals(plan.getAdminState())
+                    || !DrTargetResourceOwnershipService.hasCompletedRelease(lastRun)
+                    || drTestSessionDao.findActiveByPlanId(planId) != null) {
+                throw new InvalidParameterValueException(DrConstants.ERROR_RUNTIME_RESOURCE_EXISTS
+                        + ": DR ownership is still held for plan " + planId);
+            }
+            drTargetResourceOwnershipService.releasePlanClaims(planId);
+            if (!drTargetResourceClaimDao.listActiveByPlanId(planId).isEmpty()) {
+                throw new CloudRuntimeException("DR ownership cleanup did not complete for plan " + planId);
+            }
         }
         if (force) {
             if (checkpointCleanup != null) checkpointCleanup.preserveUnregistered(plan);

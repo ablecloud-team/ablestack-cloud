@@ -214,8 +214,10 @@ a {
 
 .ant-menu-item:hover,
 .ant-menu-item-active,
-.ant-menu:not(.ant-menu-inline) .ant-menu-submenu-open,
-.ant-menu-submenu-active,
+.ant-menu-item-selected,
+.ant-menu-item a:focus-visible,
+.ant-menu:not(.ant-menu-inline) .ant-menu-submenu-open > .ant-menu-submenu-title,
+.ant-menu-submenu-active > .ant-menu-submenu-title,
 .ant-menu-submenu-title:hover
 {
   color: @primary-color;

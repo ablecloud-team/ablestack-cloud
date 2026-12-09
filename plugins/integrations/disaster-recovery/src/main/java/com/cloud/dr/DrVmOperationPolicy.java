@@ -271,9 +271,19 @@ public class DrVmOperationPolicy {
         if (claim == null && replica == null) {
             return evaluateMaterializingVm(vmId);
         }
-        DrPlanVO plan = planDao.findById(claim != null ? claim.getPlanId() : replica.getPlanId());
+        long planId = claim != null ? claim.getPlanId() : replica.getPlanId();
+        DrPlanVO plan = planDao.findById(planId);
         if (plan == null || plan.getRemoved() != null) {
-            return Decision.restricted(plan, "OWNERSHIP_NEEDS_RECONCILIATION");
+            DrPlanVO archived = plan == null ? planDao.findByIdIncludingRemoved(planId) : plan;
+            if (archived == null || archived.getRemoved() == null) {
+                return Decision.restricted(null, "OWNERSHIP_NEEDS_RECONCILIATION");
+            }
+            // Force unregister preserves ownership. Only a completed release with
+            // no live replica, test or run can make an archived claim harmless.
+            if (replica == null && testSessionDao.findActiveByPlanId(planId) == null && volumePolicy.isReleased(archived)) {
+                return Decision.UNRESTRICTED;
+            }
+            return Decision.restricted(null, "REMOVED_PLAN_OWNERSHIP_HELD");
         }
         DrRunVO currentRun = runDao.findActiveByPlanId(plan.getId());
         if (currentRun == null && protectionReleased(plan, claim, replica)) {
@@ -308,8 +318,7 @@ public class DrVmOperationPolicy {
         }
         // Older releases could remove the replica but leave the claim unchanged.
         DrRunVO latest = runDao.findLatestByPlanId(plan.getId());
-        return latest != null && DrConstants.RUN_TYPE_RELEASE.equals(latest.getRunType())
-                && DrConstants.RUN_STATE_SUCCEEDED.equals(latest.getState()) && latest.getCompleted() != null;
+        return DrTargetResourceOwnershipService.hasCompletedRelease(latest);
     }
 
     private Decision evaluateMaterializingVm(long vmId) {

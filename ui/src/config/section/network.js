@@ -828,6 +828,7 @@ export default {
         },
         {
           api: 'assignVirtualMachine',
+          standardDialogSize: 'md',
           icon: 'user-add-outlined',
           label: 'label.assign.instance.another',
           dataView: true,

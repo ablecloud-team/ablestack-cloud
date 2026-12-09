@@ -244,13 +244,13 @@ public class DrVolumeOperationPolicy {
 
         DrTargetResourceClaimVO claim = claimDao.findActiveByResourceKey("VOLUME:" + volumeId);
         if (claim != null) {
-            addLocal(result, planDao.findById(claim.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
+            addLocal(result, targetPlan(claim.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
         }
         for (DrReplicaDiskVO disk : replicaDiskDao.listByTargetVolumeId(volumeId)) {
             if (disk.getRemoved() == null) {
                 DrReplicaVO replica = replicaDao.findById(disk.getReplicaId());
                 if (replica != null) {
-                    addLocal(result, planDao.findById(replica.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
+                    addLocal(result, targetPlan(replica.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
                 }
             }
         }
@@ -282,7 +282,7 @@ public class DrVolumeOperationPolicy {
             }
         }
         for (DrReplicaVO replica : replicaDao.listActiveByTargetVmId(vmId)) {
-            addLocal(result, planDao.findById(replica.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
+            addLocal(result, targetPlan(replica.getPlanId()), "PROTECTED_REPLICA_VOLUME", null);
         }
         VMInstanceDetailVO reserved = vmDetailsDao.findDetail(vmId, "dr.plan.id");
         if (reserved != null) {
@@ -317,9 +317,21 @@ public class DrVolumeOperationPolicy {
         return List.copyOf(plans.values());
     }
 
+    private DrPlanVO targetPlan(long planId) {
+        DrPlanVO plan = planDao.findById(planId);
+        return plan != null ? plan : planDao.findByIdIncludingRemoved(planId);
+    }
+
     private void addLocal(Map<String, Decision> result, DrPlanVO plan, String reason, DrTestSessionVO session) {
         if (plan == null) {
             result.putIfAbsent("unknown", new Decision(null, null, "OWNERSHIP_NEEDS_RECONCILIATION", null));
+            return;
+        }
+        if (plan.getRemoved() != null) {
+            if (session == null && testSessionDao.findActiveByPlanId(plan.getId()) == null && isReleased(plan)) {
+                return;
+            }
+            result.putIfAbsent(plan.getUuid(), new Decision(null, plan.getUuid(), "REMOVED_PLAN_OWNERSHIP_HELD", null));
             return;
         }
         if (isReleased(plan)) {
@@ -334,8 +346,7 @@ public class DrVolumeOperationPolicy {
             return false;
         }
         DrRunVO run = runDao.findLatestByPlanId(plan.getId());
-        return run != null && DrConstants.RUN_TYPE_RELEASE.equals(run.getRunType())
-                && DrConstants.RUN_STATE_SUCCEEDED.equals(run.getState()) && run.getCompleted() != null;
+        return DrTargetResourceOwnershipService.hasCompletedRelease(run);
     }
 
     private void addRemote(Map<String, Decision> result, Map<String, String> details) {

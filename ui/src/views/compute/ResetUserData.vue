@@ -22,8 +22,9 @@
     :title="$t(isAutoScaleProfile ? 'label.reset.user.data.on.autoscale.vm.group' : 'label.reset.user.data.on.vm')"
     :closable="!loadingData"
     :keyboard="!loadingData"
+    focus-guard
     @cancel="closeAction">
-  <a-alert v-if="templateError" type="error" show-icon role="alert" :message="$t('message.request.failed')">
+  <a-alert v-if="templateError" type="error" show-icon role="alert" :message="$t(readErrorMessage)">
     <template #description><a-button size="small" @click="fetchTemplateData">{{ $t('label.refresh') }}</a-button></template>
   </a-alert>
   <a-alert v-if="submitError" type="error" show-icon role="alert" :message="submitError" />
@@ -40,7 +41,7 @@
         </a-collapse-panel>
       </a-collapse>
       <a-form-item :label="$t('label.userdata.reset.change')">
-        <a-switch ref="changeSwitch" v-model:checked="editCurrent" :disabled="loadingData || resetUnsupported" :aria-label="$t('label.userdata.reset.change')" />
+        <a-switch ref="changeSwitch" v-model:checked="editCurrent" :disabled="!canEdit || loadingData" :aria-label="$t('label.userdata.reset.change')" />
       </a-form-item>
     </template>
     <a-form
@@ -55,8 +56,8 @@ v-if="currentLoaded && editCurrent"
             @finish="handleSubmit">
       <div v-if="template && template.userdataid">
         <a-typography-text>
-            <template v-if="isAutoScaleProfile">{{ $t('message.autoscale.userdata.template', { template: template.name, userdata: template.userdataname, policy: template.userdatapolicy }) }}</template>
-            <template v-else>{{ $t('message.autoscale.userdata.template', { template: template.name, userdata: template.userdataname, policy: template.userdatapolicy }) }}</template>
+            <template v-if="isAutoScaleProfile">{{ $t('message.autoscale.userdata.template', { template: template.name, userdata: template.userdataname || $t('label.userdata.template.default'), policy: template.userdatapolicy }) }}</template>
+            <template v-else>{{ $t('message.autoscale.userdata.template', { template: template.name, userdata: template.userdataname || $t('label.userdata.template.default'), policy: template.userdatapolicy }) }}</template>
         </a-typography-text><br/><br/>
         <div v-if="templateUserDataParams.length > 0 && templateDataActive">
           <a-typography-text v-if="this.template && this.template.userdataid && templateUserDataParams.length > 0">
@@ -148,8 +149,8 @@ v-if="currentLoaded && editCurrent"
     </a-form>
   </a-spin>
     <template #footer>
-      <a-button ref="cancel" :disabled="loadingData" @click="closeAction">{{ $t('label.cancel') }}</a-button>
-      <a-button :loading="loadingData" :disabled="templateLoading || templateError || !currentLoaded || (editCurrent && (resetUnsupported || userDataSelectionBlocked))" ref="submit" type="primary" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
+      <a-button ref="cancel" :disabled="loadingData" @click="closeAction">{{ $t(canEdit ? 'label.cancel' : 'label.close') }}</a-button>
+      <a-button v-if="canEdit" :loading="loadingData" :disabled="!editCurrent || userDataSelectionBlocked" type="primary" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
     </template>
   </MoldDialog>
 </template>
@@ -186,6 +187,7 @@ export default {
       loadingData: false,
       templateLoading: false,
       templateError: false,
+      readErrorMessage: '',
       currentLoaded: false,
       current: {},
       currentText: '',
@@ -237,6 +239,7 @@ export default {
   },
   computed: {
     templateDataActive () { return resetTemplateActive(this) },
+    canEdit () { return this.currentLoaded && !this.templateLoading && !this.templateError && !this.resetUnsupported },
     blocksNavigation () { return this.loadingData },
     isUserAllowedToListUserDatas () { return Boolean(this.$store.getters.apis.listUserData) },
     isAutoScaleProfile () { return this.resource.resetUserDataApiName === 'updateAutoScaleVmProfile' }
@@ -252,7 +255,7 @@ export default {
       if (loading) return
       this.$nextTick(() => {
         const change = this.$refs.changeSwitch?.$el
-        const target = change && !change.disabled ? change : this.$refs.cancel?.$el
+        const target = change && this.canEdit ? change : this.$refs.cancel?.$el
         if (target?.focus) target.focus()
       })
     },
@@ -274,6 +277,9 @@ export default {
       this.editCurrent = false
       this.supportMessage = ''
       this.resetUnsupported = false
+      this.currentValues = {}
+      this.submitError = ''
+      let readErrorMessage = 'message.userdata.reset.current.read.failed'
       try {
         const request = (command, args) => getAPI(command, args, { preserveOnFailure: true, timeout: 15000 })
         const owner = { ...autoScaleOwnerParams(this.resource), ignoreproject: true }
@@ -283,7 +289,13 @@ export default {
         if (!current()) return
         const row = this.isAutoScaleProfile ? result.listautoscalevmprofilesresponse?.autoscalevmprofile?.find(r => r.id === id) : result.listvirtualmachinesresponse?.virtualmachine?.find(r => r.id === id)
         if (!row) throw new Error('Current user data unavailable')
+        this.current = row
+        this.currentText = decodeResetUserData(row.userdata)
+        this.currentKind = row.userdata ? 'label.user.data.text' : 'label.noselect'
+        this.currentLoaded = true
+
         if (!this.isAutoScaleProfile) {
+          readErrorMessage = 'message.userdata.reset.network.read.failed'
           const networks = await Promise.all([...new Set((row.nic || []).map(n => n.networkid))].map(async id => {
             const response = await request('listNetworks', { ...owner, id, listall: true })
             const network = response.listnetworksresponse?.network?.find(n => n.id === id)
@@ -293,12 +305,19 @@ export default {
           if (!current()) return
           this.supportMessage = userDataResetSupport(row, networks)
           this.resetUnsupported = this.supportMessage.startsWith('message.userdata.reset.unsupported.')
+          if (this.resetUnsupported) return
         }
-        const templateId = row.templateid || this.resource.templateid
-        const json = await autoScaleTemplateById(request, { ...owner, id: templateId, zoneid: row.zoneid || this.resource.zoneid, isready: true })
-        if (!current()) return
-        const template = json.listtemplatesresponse?.template?.find(item => item.id === templateId)
-        if (!template) throw new Error('Template unavailable')
+        readErrorMessage = 'message.userdata.reset.template.read.failed'
+        const vmTemplate = this.isAutoScaleProfile ? null : row.userdatatemplate
+        let template = vmTemplate ? { ...vmTemplate, userdataid: vmTemplate.linked === 'true' } : null
+        if (!template) {
+          const templateId = row.templateid || this.resource.templateid
+          const json = await autoScaleTemplateById(request, { ...owner, id: templateId, zoneid: row.zoneid || this.resource.zoneid, isready: true })
+          if (!current()) return
+          template = json.listtemplatesresponse?.template?.find(item => item.id === templateId)
+        }
+        if (!template || template.status === 'UNAVAILABLE') throw new Error('Template policy unavailable')
+        readErrorMessage = 'message.userdata.reset.library.read.failed'
         const find = async id => {
           if (!id || id === '0') return null
           const response = await request('listUserData', { ...owner, id })
@@ -309,13 +328,12 @@ export default {
         // Template metadata carries the declared variables even when its
         // library belongs to another account. Do not require cross-owner reads.
         let templateData = template.userdataid ? { id: template.userdataid, params: template.userdataparams || '' } : null
-        if (template.userdataid && template.account === this.resource.account && template.domainid === this.resource.domainid) templateData = await find(template.userdataid)
-        const selected = row.userdataid === template.userdataid ? templateData : await find(row.userdataid)
+        if (!vmTemplate && template.userdataid && template.account === this.resource.account && template.domainid === this.resource.domainid) templateData = await find(template.userdataid)
+        const sameLibrary = vmTemplate ? vmTemplate.matchesreference === 'true' : row.userdataid === template.userdataid
+        const selected = sameLibrary ? templateData : await find(row.userdataid)
         if (!current()) return
         const keys = [...new Set([...userDataKeys(templateData), ...userDataKeys(selected)])]
         const values = resetUserDataValues(row.userdatadetails, keys)
-        this.currentText = decodeResetUserData(row.userdata)
-        this.current = row
         this.currentValues = values
         this.template = template
         this.userdataDefaultOverridePolicy = template.userdatapolicy
@@ -325,10 +343,11 @@ export default {
         this.userDataValues = Object.fromEntries(userDataKeys(selected).map(key => [key, values[key] ?? '']))
         this.form.userdataid = row.userdataid || undefined
         this.restoringSelectionId = row.userdataid || null
-        const hasCustom = Boolean(row.userdataid || (row.userdata && row.userdata !== templateData?.userdata))
+        const matchesDefault = vmTemplate ? vmTemplate.matchesdefault === 'true' : row.userdata === templateData?.userdata
+        const hasCustom = Boolean(row.userdataid || (row.userdata && !matchesDefault))
         this.currentKind = template.userdataid && (!hasCustom || template.userdatapolicy === 'DENYOVERRIDE')
           ? 'label.userdata.template.default'
-          : (template.userdataid && !templateData?.userdata && !row.userdataid ? 'label.userdata.current.content' : (row.userdata ? 'label.user.data.text' : 'label.noselect'))
+          : (template.userdataid && !matchesDefault && !row.userdataid ? 'label.userdata.current.content' : (row.userdata ? 'label.user.data.text' : 'label.noselect'))
         this.doUserdataOverride = template.userdatapolicy === 'ALLOWOVERRIDE' && hasCustom
         this.doUserdataAppend = template.userdatapolicy === 'APPEND' && hasCustom
         this.appendManualCurrent = Boolean(template.userdatapolicy === 'APPEND' && hasCustom && !row.userdataid)
@@ -337,10 +356,11 @@ export default {
         this.form.userdata = this.appendManualCurrent ? '' : (!row.userdataid ? this.currentText : '')
         this.userdataTabKey = row.userdataid || !hasCustom ? 'userdataregistered' : 'userdatatext'
         this.userDataSelectionReady = false
-        this.submitError = ''
-        this.currentLoaded = true
       } catch (error) {
-        if (current()) this.templateError = true
+        if (current()) {
+          this.readErrorMessage = readErrorMessage
+          this.templateError = true
+        }
       } finally {
         if (current()) this.templateLoading = false
       }
@@ -365,7 +385,8 @@ export default {
       this.restoringSelectionId = null
     },
     handleSubmit () {
-      if (this.loadingData || this.templateLoading || this.templateError || !this.currentLoaded || (this.editCurrent && (this.resetUnsupported || this.userDataSelectionBlocked))) return
+      if (this.loadingData || this.templateLoading || this.templateError || !this.currentLoaded) return
+      if (this.editCurrent && (!this.canEdit || this.userDataSelectionBlocked)) return
       const params = resetUserDataPayload(this, this.$toBase64AndURIEncoded)
       if (!params) { this.closeAction(); return }
       this.loadingData = true

@@ -16,13 +16,8 @@
 // under the License.
 
 <template>
-  <div>
+  <a-spin :spinning="loading">
     <div class="form" v-ctrl-enter="submitData">
-
-      <div v-if="loading" class="loading">
-        <loading-outlined style="color: #1890ff;" />
-      </div>
-
       <a-alert type="warning" style="margin-bottom: 20px">
         <template #message>
           <label v-html="$t('message.assign.instance.another')"></label>
@@ -50,23 +45,20 @@
         </a-select>
       </div>
 
-      <div class="submit-btn">
-        <a-button @click="closeAction">
-          {{ $t('label.cancel') }}
-        </a-button>
-        <a-button type="primary" @click="submitData" ref="submit">
-          {{ $t('label.submit') }}
-        </a-button>
-      </div>
-
     </div>
-
-  </div>
+  </a-spin>
+  <MoldDialogActions :busy="submitting">
+    <a-button @click="closeAction">{{ $t('label.cancel') }}</a-button>
+    <a-button type="primary" :loading="submitting" :disabled="!canSubmit" @click="submitData">
+      {{ $t('label.submit') }}
+    </a-button>
+  </MoldDialogActions>
 </template>
 
 <script>
 import { getAPI, postAPI } from '@/api'
 import ResourceIcon from '@/components/view/ResourceIcon'
+import MoldDialogActions from '@/components/view/MoldDialogActions'
 import OwnershipSelection from '@views/compute/wizard/OwnershipSelection'
 
 export default {
@@ -79,25 +71,30 @@ export default {
   },
   components: {
     ResourceIcon,
+    MoldDialogActions,
     OwnershipSelection
   },
   inject: ['parentFetchData'],
   data () {
     return {
-      domains: [],
-      accounts: [],
-      projects: [],
       networks: [],
       selectedAccountType: 'Account',
       selectedDomain: null,
       selectedAccount: null,
       selectedProject: null,
       selectedNetwork: null,
-      accountError: false,
-      projectError: false,
-      loading: false
+      loading: false,
+      submitting: false,
+      networkRead: 0
     }
   },
+  computed: {
+    canSubmit () {
+      const owner = this.selectedAccountType === 'Project' ? this.selectedProject : this.selectedAccount
+      return Boolean(this.selectedDomain && owner && !this.loading && !this.submitting)
+    }
+  },
+  beforeUnmount () { this.networkRead++ },
   methods: {
     fetchOwnerOptions (selectedOptions) {
       this.selectedAccountType = selectedOptions.selectedAccountType
@@ -107,63 +104,50 @@ export default {
       this.fetchNetworks()
     },
     fetchNetworks () {
+      const read = ++this.networkRead
       this.selectedNetwork = null
-      this.loading = true
-      var params = {
+      this.networks = []
+      const owner = this.selectedAccountType === 'Project' ? this.selectedProject : this.selectedAccount
+      this.loading = Boolean(this.selectedDomain && owner)
+      if (!this.loading) return
+      const params = {
         domainId: this.selectedDomain,
         listAll: true,
         isrecursive: false,
         showicon: true
       }
-      if (this.selectedProject != null) {
+      if (this.selectedAccountType === 'Project') {
         params.projectid = this.selectedProject
       } else {
         params.account = this.selectedAccount
         params.ignoreproject = true
       }
       getAPI('listNetworks', params).then(response => {
-        this.networks = response.listnetworksresponse.network || []
+        if (this.networkRead === read) this.networks = response.listnetworksresponse.network || []
       }).catch(error => {
-        this.$notifyError(error)
+        if (this.networkRead === read) this.$notifyError(error)
       }).finally(() => {
-        this.loading = false
+        if (this.networkRead === read) this.loading = false
       })
     },
     closeAction () {
       this.$emit('close-action')
     },
     submitData () {
-      if (this.loading) return
+      if (!this.canSubmit) return
 
-      let variableKey = ''
-      let variableValue = ''
-
-      if (this.selectedAccountType === 'Account') {
-        if (!this.selectedAccount) {
-          this.accountError = true
-          return
-        }
-        variableKey = 'account'
-        variableValue = this.selectedAccount
-      } else if (this.selectedAccountType === 'Project') {
-        if (!this.selectedProject) {
-          this.projectError = true
-          return
-        }
-        variableKey = 'projectid'
-        variableValue = this.selectedProject
-      }
-
-      this.loading = true
+      const isProject = this.selectedAccountType === 'Project'
+      const owner = isProject ? { projectid: this.selectedProject } : { account: this.selectedAccount }
+      this.submitting = true
       postAPI('assignVirtualMachine', {
         response: 'json',
         virtualmachineid: this.resource.id,
         domainid: this.selectedDomain,
-        [variableKey]: variableValue,
+        ...owner,
         networkids: this.selectedNetwork
-      }).then(response => {
+      }).then(() => {
         this.$notification.success({
-          message: this.$t('label.loadbalancerinstance')
+          message: this.$t('label.success')
         })
         this.$emit('close-action')
         if (this.$store.getters.project?.id) {
@@ -174,7 +158,7 @@ export default {
       }).catch(error => {
         this.$notifyError(error)
       }).finally(() => {
-        this.loading = false
+        this.submitting = false
       })
     }
   }
@@ -183,12 +167,6 @@ export default {
 
 <style scoped lang="scss">
   .form {
-    width: 85vw;
-
-    @media (min-width: 760px) {
-      width: 500px;
-    }
-
     display: flex;
     flex-direction: column;
 
@@ -205,27 +183,5 @@ export default {
       margin-bottom: 5px;
     }
 
-  }
-
-  .submit-btn {
-    margin-top: 10px;
-    align-self: flex-end;
-
-    button {
-      margin-left: 10px;
-    }
-  }
-
-  .loading {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 3rem;
   }
 </style>

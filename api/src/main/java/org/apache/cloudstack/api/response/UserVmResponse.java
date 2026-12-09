@@ -534,6 +534,10 @@ public class UserVmResponse extends BaseResponseWithTagInformation implements Co
     @Param(description = "Base64 string containing the user data", since = "4.18.0.0")
     private String userData;
 
+    @SerializedName("userdatatemplate")
+    @Param(description = "The attached template's user data policy and variable names, returned with an explicit user data read")
+    private Map<String, String> userDataTemplate;
+
     @SerializedName(ApiConstants.USER_DATA_ID) @Param(description = "The ID of userdata used for the Instance", since = "4.18.0")
     private String userDataId;
 
@@ -920,6 +924,10 @@ public class UserVmResponse extends BaseResponseWithTagInformation implements Co
 
     public String getServiceState() {
         return serviceState;
+    }
+
+    public void setUserDataTemplate(Map<String, String> userDataTemplate) {
+        this.userDataTemplate = userDataTemplate;
     }
 
     public String getUserData() {

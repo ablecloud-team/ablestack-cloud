@@ -185,6 +185,11 @@ public class DrTargetResourceOwnershipService {
         claimDao.update(claim.getId(), claim);
     }
 
+    static boolean hasCompletedRelease(DrRunVO run) {
+        return run != null && DrConstants.RUN_TYPE_RELEASE.equals(run.getRunType())
+                && DrConstants.RUN_STATE_SUCCEEDED.equals(run.getState()) && run.getCompleted() != null;
+    }
+
     public void releasePlanClaims(long planId) {
         List<DrTargetResourceClaimVO> claims = claimDao.listActiveByPlanId(planId);
         if (claims == null) {
