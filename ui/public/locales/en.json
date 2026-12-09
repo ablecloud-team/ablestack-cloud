@@ -2923,7 +2923,7 @@
   "label.dashboard.public.ip.pool": "Public IP address pool",
   "label.dashboard.public.ip.pool.occupied": "Occupied",
   "label.dashboard.public.ip.pool.help": "Public IP address pool counting criteria",
-  "message.dashboard.public.ip.pool": "Occupied IP addresses include fully allocated addresses as well as addresses that are reserved, being allocated, or being released. Counts may differ from the Public IP addresses list in the Network menu depending on the scope and refresh time.",
+  "message.dashboard.public.ip.pool": "Occupied IP addresses include fully allocated addresses as well as addresses that are reserved, being allocated, or being released. Counts may differ from the Public IP addresses list in the Network menu depending on the scope and refresh time. Turn on Projects in the Public IP addresses list to include IP addresses assigned to projects.",
   "label.public.lb": "Public LB",
   "label.public.traffic": "Public traffic",
   "label.public.traffic.nsx": "NSX Public traffic",
