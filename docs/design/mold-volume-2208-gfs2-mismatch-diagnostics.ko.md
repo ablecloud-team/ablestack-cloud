@@ -4,6 +4,10 @@
 
 빈 QCOW2 루트 볼륨을 만들 때 KVM Agent는 전체 논리 데이터를 같은 크기의 0 기준 이미지와 비교한다. IM-11의 32GiB 볼륨은 호스트 두 대에서 각각 세 번 비교에 실패했다. 실패 이미지 파일의 보존 한도인 2GiB를 초과했고, 로그에는 첫 불일치 위치가 남지 않았다.
 
+## 빈 디스크의 판정 기준
+
+falloc은 생성 시 공간을 확보한다. 아직 쓰지 않은 논리 영역을 읽을 때는 0이 반환되어야 한다. QCOW2 형식은 호스트 블록을 미리 할당하면서 0을 반환하는 상태도 표현할 수 있다. Mold는 사용자가 읽는 가상 디스크의 내용을 검사한다. 파일시스템이 확보한 블록 수는 별도로 검사한다. qemu-img compare는 엄격 모드 없이 실행하며, 미할당 영역과 읽을 때 0만 반환하는 영역을 동등하게 취급한다. [QEMU 이미지 도구](https://www.qemu.org/docs/master/tools/qemu-img.html) · [QCOW2 형식](https://www.qemu.org/docs/master/interop/qcow2.html) · [Linux fallocate](https://man7.org/linux/man-pages/man2/fallocate.2.html)
+
 ## 비교 결과와 보존 결과
 
 - 새 이미지 검증에서 qemu-img compare가 종료 코드 1을 반환하면 Agent의 시도별 로그 및 최종 오류에 비교 결과를 남긴다. 빈 볼륨은 0, 복사 볼륨은 원본 데이터와 0으로 채워진 여유 영역을 기대값으로 기록한다.
