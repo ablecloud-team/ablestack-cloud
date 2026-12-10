@@ -26,6 +26,8 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import com.cloud.utils.exception.CloudRuntimeException;
 import com.google.gson.JsonObject;
 
@@ -36,7 +38,19 @@ final class Gfs2AllocationFailureEvidence {
     private Gfs2AllocationFailureEvidence() { }
 
     static final class ContentMismatch extends CloudRuntimeException {
-        ContentMismatch(Throwable cause) { super("GFS2_ALLOCATION_CONTENT_MISMATCH", cause); }
+        private static final Pattern MISMATCH_OFFSET = Pattern.compile("^Content mismatch at offset ([0-9]{1,19})!$", Pattern.MULTILINE);
+        private final String firstMismatchOffset;
+
+        ContentMismatch(Gfs2AllocationCommandRunner.CommandFailure cause) {
+            super("GFS2_ALLOCATION_CONTENT_MISMATCH", cause);
+            Matcher match = MISMATCH_OFFSET.matcher(cause.output());
+            firstMismatchOffset = match.find() ? match.group(1) : "unavailable";
+        }
+
+        String comparison(boolean hasSource) {
+            String expected = hasSource ? "source-data-and-zero-tail" : "all-zero";
+            return "comparison=qemu-img compare exit 1 (expected=" + expected + ", first-mismatch-offset-bytes=" + firstMismatchOffset + ")";
+        }
     }
 
     static String preserve(Path work, Path pool, String fingerprint, String volumeUuid, String format,
@@ -45,8 +59,13 @@ final class Gfs2AllocationFailureEvidence {
         boolean claimed = false;
         try {
             Path image = work.resolve("image");
-            if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS) || Files.size(image) > MAX_IMAGE_BYTES) {
-                return "evidence=skipped-image-limit (2 GiB); no existing evidence changed";
+            if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS)) {
+                return "evidence=skipped-invalid-image; no existing evidence changed";
+            }
+            long imageBytes = Files.size(image);
+            if (imageBytes > MAX_IMAGE_BYTES) {
+                return "evidence=skipped-image-limit (diagnostic image retention, image-file-bytes=" + imageBytes +
+                        ", limit-bytes=" + MAX_IMAGE_BYTES + "); no existing evidence changed";
             }
             List<Path> files;
             try (var children = Files.list(work)) { files = children.collect(java.util.stream.Collectors.toList()); }

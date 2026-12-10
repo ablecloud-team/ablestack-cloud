@@ -30,11 +30,16 @@ final class Gfs2AllocationCommandRunner {
 
     static final class CommandFailure extends CloudRuntimeException {
         private final int exitCode;
+        private final String output;
+
         CommandFailure(int exitCode, String output) {
             super("GFS2_ALLOCATION_COMMAND_FAILED: exit=" + exitCode + " " + output);
             this.exitCode = exitCode;
+            this.output = output;
         }
+
         int exitCode() { return exitCode; }
+        String output() { return output; }
     }
 
     static String run(List<String> arguments, long timeout) {

@@ -235,8 +235,10 @@ public class Gfs2VolumeAllocation {
                 } catch (Gfs2AllocationFailureEvidence.ContentMismatch failure) {
                     String evidence = Gfs2AllocationFailureEvidence.preserve(work, directory, fingerprint,
                             volume.getUuid(), format, policy, volume.getSize(), sourceFormat, original, failure);
-                    org.apache.logging.log4j.LogManager.getLogger(Gfs2VolumeAllocation.class).warn("GFS2 allocation content mismatch: volume={}, format={}, policy={}, attempt={}/{}, {}",
-                            volume.getUuid(), format, policy, attempt, attempts, evidence);
+                    String comparison = failure.comparison(original != null);
+                    org.apache.logging.log4j.LogManager.getLogger(Gfs2VolumeAllocation.class).warn(
+                            "GFS2 allocation content mismatch: volume={}, format={}, policy={}, attempt={}/{}, {}; {}",
+                            volume.getUuid(), format, policy, attempt, attempts, comparison, evidence);
                     requireSourceUnchanged(original, sourceBefore);
                     if (attempt < attempts) {
                         // The finally block removes only this attempt's remaining files before the next fresh stage.
@@ -244,7 +246,7 @@ public class Gfs2VolumeAllocation {
                         continue;
                     }
                     throw new CloudRuntimeException("GFS2_ALLOCATION_CONTENT_MISMATCH: image was not published after " + attempt +
-                            " attempt(s); " + evidence, failure);
+                            " attempt(s); " + comparison + "; " + evidence, failure);
                 }
                 requireSourceUnchanged(original, sourceBefore);
                 attributes(stage).write(RECEIPT, ByteBuffer.wrap(fingerprint.getBytes(StandardCharsets.UTF_8)));

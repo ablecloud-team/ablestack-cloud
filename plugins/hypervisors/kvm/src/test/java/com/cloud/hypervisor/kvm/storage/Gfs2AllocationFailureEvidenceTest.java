@@ -49,9 +49,19 @@ public class Gfs2AllocationFailureEvidenceTest {
     @Test public void oversizedImageDoesNotClaimEvidenceSlot() throws Exception {
         Path pool = temporary.newFolder("pool").toPath(); Path work = work();
         try (RandomAccessFile image = new RandomAccessFile(work.resolve("image").toFile(), "rw")) { image.setLength(Gfs2AllocationFailureEvidence.MAX_IMAGE_BYTES + 1); }
-        assertTrue(preserve(work, pool).contains("skipped-image-limit"));
+        String result = preserve(work, pool);
+        assertTrue(result.contains("evidence=skipped-image-limit (diagnostic image retention"));
+        assertTrue(result.contains("image-file-bytes=" + (Gfs2AllocationFailureEvidence.MAX_IMAGE_BYTES + 1)));
+        assertTrue(result.contains("limit-bytes=" + Gfs2AllocationFailureEvidence.MAX_IMAGE_BYTES));
         assertFalse(Files.exists(pool.resolve(Gfs2AllocationFailureEvidence.DIRECTORY))); assertTrue(Files.exists(work.resolve("image")));
     }
+    @Test public void comparisonWithoutAnOffsetDoesNotIncludeCommandOutput() {
+        var cause = new Gfs2AllocationCommandRunner.CommandFailure(1, "Unrecognized comparison output for /private/source");
+        var failure = new Gfs2AllocationFailureEvidence.ContentMismatch(cause);
+        assertEquals("comparison=qemu-img compare exit 1 (expected=source-data-and-zero-tail, first-mismatch-offset-bytes=unavailable)",
+                failure.comparison(true));
+    }
+
     @Test public void concurrentClaimsHaveExactlyOneWinner() throws Exception {
         Path pool = temporary.newFolder("pool").toPath(); Path first = work(), second = work();
         var executor = Executors.newFixedThreadPool(2);

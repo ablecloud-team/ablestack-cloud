@@ -36,7 +36,6 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.fail;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -58,9 +57,14 @@ public class Gfs2VolumeAllocationTest {
     }
     private Path target() { return root.resolve(volume.getUuid()); }
     private void cleanStage() throws Exception { try (var children = Files.list(root)) { assertFalse(children.anyMatch(p -> p.getFileName().toString().contains(".allocation-"))); } }
-    private void reject(Runnable call, String text) {
-        try { call.run(); fail("Expected rejection: "+text); }
-        catch (CloudRuntimeException e) { assertTrue(e.toString(), e.toString().contains(text)); }
+    private CloudRuntimeException reject(Runnable call, String text) {
+        try {
+            call.run();
+        } catch (CloudRuntimeException e) {
+            assertTrue(e.toString(), e.toString().contains(text));
+            return e;
+        }
+        throw new AssertionError("Expected rejection: " + text);
     }
     private KVMPhysicalDisk source() throws Exception {
         Path path = temporary.newFile("source.raw").toPath(); try (RandomAccessFile f = new RandomAccessFile(path.toFile(), "rw")) { f.setLength(65536); }
@@ -187,7 +191,9 @@ public class Gfs2VolumeAllocationTest {
     }
     @Test public void threeFallocMismatchesNeverPublishOrFallbackToFull() throws Exception {
         volume.setAllocation(VolumeAllocationPolicy.request("falloc", "qcow2", null)); runner.mismatches = 100;
-        reject(() -> adapter.create(volume, pool, null, 60000), "after 3 attempt(s)");
+        CloudRuntimeException failure = reject(() -> adapter.create(volume, pool, null, 60000), "after 3 attempt(s)");
+        assertTrue(failure.getMessage().contains("comparison=qemu-img compare exit 1 (expected=all-zero, first-mismatch-offset-bytes=4096)"));
+        assertTrue(failure.getMessage().contains("; evidence=retained:"));
         assertEquals(3, runner.createCount); assertFalse(Files.exists(target()));
         assertTrue(runner.calls.stream().filter(c -> c.size()>1 && "create".equals(c.get(1))).allMatch(c -> c.contains("preallocation=falloc")));
         cleanStage();
