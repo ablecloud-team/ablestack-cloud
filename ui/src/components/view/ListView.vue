@@ -830,12 +830,7 @@
       </template>
       <template v-if="column.key === 'qemuagentversion'">
         <a-badge v-if="text === 'Not Installed'" status="error" :text="$t('label.state.qemuagentversion.notinstalled')" />
-        <keyboard-tooltip v-else-if="isVmMainList && text" :title="text" placement="top">
-          <span tabindex="0">
-            <a-badge status="success" :text="$t('label.state.qemuagentversion.installed')" />
-          </span>
-        </keyboard-tooltip>
-        <a-badge v-else-if="text" status="success" :text="text" />
+        <a-badge v-else-if="text" status="success" :text="isVmMainList ? $t('label.state.qemuagentversion.installed') : text" />
         <span v-else-if="isVmMainList">—</span>
       </template>
       <template v-if="column.key === 'resources'">
