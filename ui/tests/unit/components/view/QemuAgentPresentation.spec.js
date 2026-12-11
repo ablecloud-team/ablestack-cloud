@@ -30,7 +30,7 @@ const vm = compute.children.find(section => section.name === 'vm')
 const mocks = { $t: key => key, $store: { getters: { apis: {}, userInfo: { roletype: 'Admin' } } } }
 const route = { name: 'vm', path: '/vm', meta: { name: 'vm' } }
 
-test('the VM list shows a version tooltip only for installed agents and labels missing versions', () => {
+test('the VM list shows installation status and labels missing versions without a row tooltip', () => {
   const field = vm.columns().find(column => column.field === 'qemuagentversion')
   expect(field.customTitle).toBe('qemuagentstatus')
   const column = { key: field.field, dataIndex: field.field, title: 'label.' + field.customTitle }
@@ -61,7 +61,7 @@ test('the VM list shows a version tooltip only for installed agents and labels m
   })
   const installed = wrapper.get('[data-vm="vm-installed"]')
   expect(installed.get('[data-status="success"]').text()).toBe('label.state.qemuagentversion.installed')
-  expect(installed.find('[title="8.2.0"] [tabindex="0"]').exists()).toBe(true)
+  expect(installed.find('[title]').exists()).toBe(false)
   expect(wrapper.get('[data-vm="vm-uninstalled"] [data-status="error"]').text()).toBe('label.state.qemuagentversion.notinstalled')
   expect(wrapper.get('[data-vm="vm-uninstalled"]').find('[title]').exists()).toBe(false)
   expect(wrapper.get('[data-vm="vm-unreported"]').text()).toBe('label.state.qemuagentversion.noversion')
