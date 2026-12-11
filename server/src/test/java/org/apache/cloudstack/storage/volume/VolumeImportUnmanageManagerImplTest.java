@@ -38,7 +38,9 @@ import com.cloud.storage.Storage;
 import com.cloud.storage.StoragePoolHostVO;
 import com.cloud.storage.StoragePoolStatus;
 import com.cloud.storage.Volume;
+import com.cloud.storage.VolumeAllocationPolicy;
 import com.cloud.storage.VolumeApiService;
+import com.cloud.storage.VolumeDetailVO;
 import com.cloud.storage.VolumeVO;
 import com.cloud.storage.dao.DiskOfferingDao;
 import com.cloud.storage.dao.StoragePoolHostDao;
@@ -186,6 +188,7 @@ public class VolumeImportUnmanageManagerImplTest {
     @Before
     public void setUp() {
         CallContext.unregister();
+        Mockito.lenient().when(volumeVO.getSharedReferenceSourceId()).thenReturn(null);
         account = new AccountVO("admin", 1L, "", Account.Type.ADMIN, "uuid");
         account.setId(accountId);
         UserVO user = new UserVO(1, "admin", "password", "firstname", "lastName", "email", "timezone", UUID.randomUUID().toString(), User.Source.UNKNOWN);
@@ -427,6 +430,25 @@ public class VolumeImportUnmanageManagerImplTest {
         verify(resourceLimitService).decrementResourceCount(volumeVO.getAccountId(), Resource.ResourceType.volume);
         verify(resourceLimitService).decrementResourceCount(volumeVO.getAccountId(), Resource.ResourceType.primary_storage, virtualSize);
         verify(volumeDao).update(eq(volumeId), any());
+    }
+
+    @Test
+    public void testUnmanageExplicitVolumeWithSharedReferenceIsRejected() {
+        when(volumeDetailsDao.findDetail(volumeId, VolumeAllocationPolicy.VERSION)).thenReturn(mock(VolumeDetailVO.class));
+        when(volumeDao.listSharedReferences(volumeId)).thenReturn(List.of(mock(VolumeVO.class)));
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(20)).thenReturn(true);
+
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock("shared-volume-reference-" + volumeId)).thenReturn(lock);
+            InvalidParameterValueException error = Assert.assertThrows(InvalidParameterValueException.class,
+                    () -> volumeImportUnmanageManager.unmanageVolume(volumeId));
+            Assert.assertTrue(error.getMessage().contains("while a shared volume reference exists"));
+        }
+
+        verify(lock).unlock();
+        verify(lock).releaseRef();
+        verify(volumeDao, Mockito.never()).update(eq(volumeId), any());
     }
 
     @Test
