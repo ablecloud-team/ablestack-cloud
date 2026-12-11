@@ -182,15 +182,15 @@
               size="small"
               button-style="solid"
             >
-              <a-radio-button :value="false">{{ $t('label.used') }} {{ $t('label.capacity') }}</a-radio-button>
-              <a-radio-button :value="true">{{ $t('label.allocated') }} {{ $t('label.capacity') }}</a-radio-button>
+              <a-radio-button :value="false">{{ $t('label.dashboard.compute.capacity.used') }}</a-radio-button>
+              <a-radio-button :value="true">{{ $t('label.dashboard.compute.capacity.allocated') }}</a-radio-button>
             </a-radio-group>
             <a-tooltip :trigger="['hover', 'focus']">
               <template #title>
                 <div class="capacity-tooltip">
-                  <span><strong>{{ $t('label.used') }} {{ $t('label.capacity') }}</strong><br>{{ $t('message.dashboard.compute.capacity.used') }}</span>
-                  <span><strong>{{ $t('label.allocated') }} {{ $t('label.capacity') }}</strong><br>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
-                  <span>{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                  <span><strong>{{ $t('label.dashboard.compute.capacity.used') }}</strong><br>{{ $t('message.dashboard.compute.capacity.used') }}</span>
+                  <span><strong>{{ $t('label.dashboard.compute.capacity.allocated') }}</strong><br>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
+                  <span v-if="computeCapacityTypes.includes('GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
                 </div>
               </template>
               <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.compute.capacity.help')">
