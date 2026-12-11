@@ -1,4 +1,7 @@
 {
+  "label.volume.shared.reference.create": "공유 참조 만들기",
+  "label.sharedreferencesourceid": "공유 참조 원본",
+  "message.volume.shared.reference.name": "참조 이름을 255자 이내로 입력하세요.",
   "label.dr.checkpoint.reused": "무변경 · 기존 복구 지점 재사용",
   "label.backup.image.source.job.id": "백업 생성 Job ID",
   "label.backup.image.source.jobs": "이미지별 백업 파일·생성 작업",

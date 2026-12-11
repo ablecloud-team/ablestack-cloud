@@ -65,6 +65,7 @@ import com.cloud.utils.exception.CloudRuntimeException;
 public class VolumeDaoImpl extends GenericDaoBase<VolumeVO, Long> implements VolumeDao {
     protected final SearchBuilder<VolumeVO> DetachedAccountIdSearch;
     protected final SearchBuilder<VolumeVO> TemplateZoneSearch;
+    private final SearchBuilder<VolumeVO> sharedReferenceSearch;
     protected final GenericSearchBuilder<VolumeVO, SumCount> TotalSizeByPoolSearch;
     protected final GenericSearchBuilder<VolumeVO, SumCount> TotalVMSnapshotSizeByPoolSearch;
     protected final GenericSearchBuilder<VolumeVO, Long> ActiveTemplateSearch;
@@ -482,12 +483,17 @@ public class VolumeDaoImpl extends GenericDaoBase<VolumeVO, Long> implements Vol
         diskOfferingSearch.and("diskOfferingId", diskOfferingSearch.entity().getDiskOfferingId(), Op.EQ);
         diskOfferingSearch.done();
 
+        sharedReferenceSearch = createSearchBuilder();
+        sharedReferenceSearch.and("source", sharedReferenceSearch.entity().getSharedReferenceSourceId(), Op.EQ);
+        sharedReferenceSearch.done();
+
         TotalSizeByPoolSearch = createSearchBuilder(SumCount.class);
         TotalSizeByPoolSearch.select("sum", Func.SUM, TotalSizeByPoolSearch.entity().getSize());
         TotalSizeByPoolSearch.select("count", Func.COUNT, (Object[])null);
         TotalSizeByPoolSearch.and("poolId", TotalSizeByPoolSearch.entity().getPoolId(), Op.EQ);
         TotalSizeByPoolSearch.and("removed", TotalSizeByPoolSearch.entity().getRemoved(), Op.NULL);
         TotalSizeByPoolSearch.and("state", TotalSizeByPoolSearch.entity().getState(), Op.NEQ);
+        TotalSizeByPoolSearch.and("owningImage", TotalSizeByPoolSearch.entity().getSharedReferenceSourceId(), Op.NULL);
         TotalSizeByPoolSearch.done();
 
         TotalVMSnapshotSizeByPoolSearch = createSearchBuilder(SumCount.class);
@@ -532,6 +538,7 @@ public class VolumeDaoImpl extends GenericDaoBase<VolumeVO, Long> implements Vol
         primaryStorageSearch.and("isRemoved", primaryStorageSearch.entity().getRemoved(), Op.NULL);
         primaryStorageSearch.and("NotCountStates", primaryStorageSearch.entity().getState(), Op.NIN);
         primaryStorageSearch.and("idNIN", primaryStorageSearch.entity().getId(), Op.NIN);
+        primaryStorageSearch.and("owningImage", primaryStorageSearch.entity().getSharedReferenceSourceId(), Op.NULL);
         primaryStorageSearch.done();
 
         primaryStorageSearch2 = createSearchBuilder(SumCount.class);
@@ -547,6 +554,7 @@ public class VolumeDaoImpl extends GenericDaoBase<VolumeVO, Long> implements Vol
         primaryStorageSearch2.and("isRemoved", primaryStorageSearch2.entity().getRemoved(), Op.NULL);
         primaryStorageSearch2.and("NotCountStates", primaryStorageSearch2.entity().getState(), Op.NIN);
         primaryStorageSearch2.and("idNIN", primaryStorageSearch2.entity().getId(), Op.NIN);
+        primaryStorageSearch2.and("owningImage", primaryStorageSearch2.entity().getSharedReferenceSourceId(), Op.NULL);
         primaryStorageSearch2.done();
 
         secondaryStorageSearch = createSearchBuilder(SumCount.class);
@@ -982,10 +990,21 @@ public class VolumeDaoImpl extends GenericDaoBase<VolumeVO, Long> implements Vol
     }
 
     @Override
+    public List<VolumeVO> listSharedReferences(long sourceId) {
+        SearchCriteria<VolumeVO> criteria = sharedReferenceSearch.create();
+        criteria.setParameters("source", sourceId);
+        return listBy(criteria, null);
+    }
+
+    @Override
     public VolumeVO findByPath(String path) {
-        SearchCriteria<VolumeVO> sc = AllFieldsSearch.create();
-        sc.setParameters("path", path);
-        return findOneBy(sc);
+        SearchBuilder<VolumeVO> builder = createSearchBuilder();
+        builder.and("path", builder.entity().getPath(), Op.EQ);
+        builder.and("owningImage", builder.entity().getSharedReferenceSourceId(), Op.NULL);
+        builder.done();
+        SearchCriteria<VolumeVO> criteria = builder.create();
+        criteria.setParameters("path", path);
+        return findOneBy(criteria);
     }
 
     public List<VolumeVO> listAllocatedVolumesForAccountDiskOfferingIdsAndNotForVms(long accountId, List<Long> diskOfferingIds, List<Long> vmIds) {

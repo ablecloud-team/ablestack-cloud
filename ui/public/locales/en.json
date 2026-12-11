@@ -1,4 +1,7 @@
 {
+  "label.volume.shared.reference.create": "Create shared reference",
+  "label.sharedreferencesourceid": "Shared reference source",
+  "message.volume.shared.reference.name": "Enter a reference name of up to 255 characters.",
   "label.dr.checkpoint.reused": "No change · recovery point reused",
   "label.backup.image.source.job.id": "Backup creation Job ID",
   "label.backup.image.source.jobs": "Backup files and creation jobs by image",

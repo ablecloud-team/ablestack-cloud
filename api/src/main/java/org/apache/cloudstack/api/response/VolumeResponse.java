@@ -33,6 +33,14 @@ import com.google.gson.annotations.SerializedName;
 @EntityReference(value = Volume.class)
 @SuppressWarnings("unused")
 public class VolumeResponse extends BaseResponseWithTagInformation implements ControlledViewEntityResponse {
+    @SerializedName("sharedreferencesourceid")
+    @Param(description = "Canonical source volume UUID of this shared reference")
+    private String sharedReferenceSourceId;
+
+    public void setSharedReferenceSourceId(String sourceId) {
+        sharedReferenceSourceId = sourceId;
+    }
+
 
     @SerializedName("ftctlprotected")
     @Param(description = "whether the source belongs to an active fault protection pair")
