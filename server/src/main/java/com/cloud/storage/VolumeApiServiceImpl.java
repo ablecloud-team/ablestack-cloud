@@ -200,6 +200,7 @@ import com.cloud.storage.dao.StoragePoolTagsDao;
 import com.cloud.storage.dao.VMTemplateDao;
 import com.cloud.storage.dao.VolumeDao;
 import com.cloud.storage.dao.VolumeDetailsDao;
+import org.apache.cloudstack.storage.volume.SharedVolumeReferenceManager;
 import com.cloud.storage.snapshot.SnapshotApiService;
 import com.cloud.storage.snapshot.SnapshotManager;
 import com.cloud.template.TemplateManager;
@@ -269,6 +270,8 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 
 public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiService, VmWorkJobHandler, Configurable {
+    @Inject
+    private SharedVolumeReferenceManager sharedVolumeReferences;
     @Inject private com.cloud.storage.VolumeAllocationService allocationService;
 
     public static final String VM_WORK_JOB_HANDLER = VolumeApiServiceImpl.class.getSimpleName();
@@ -2160,7 +2163,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         if (volume != null) {
             _accountMgr.checkAccess(caller, null, true, volume);
         }
-        try (var drGuard = DrVolumeOperationGuard.enter(volumeId, null, expunge ? Operation.EXPUNGE : Operation.DESTROY)) {
+        try (var drGuard = DrVolumeOperationGuard.enter(volumeId, null, expunge ? Operation.EXPUNGE : Operation.DESTROY);
+                var lease = SharedVolumeReferences.lockIfExplicit(_volsDao, _volsDetailsDao, volumeId)) {
+            SharedVolumeReferences.requireNoReferences(_volsDao, volumeId);
             return destroyVolumeUnderDrGuard(retrieveAndValidateVolume(volumeId, caller), caller, expunge, forceExpunge,
                     enforceResourceLimitOnDisplayFalse);
         }
@@ -2175,7 +2180,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
 
         // check if Shared Disk
         DiskOffering offering = _diskOfferingDao.findById(volume.getDiskOfferingId());
-        if (volume.getVolumeType() == Volume.Type.DATADISK && offering != null && offering.getShareable()) {
+        if (volume.getSharedReferenceSourceId() == null && volume.getVolumeType() == Volume.Type.DATADISK
+                && offering != null && offering.getShareable()
+                && _volsDetailsDao.findDetail(volume.getId(), SharedVolumeReferences.BACKING_IDENTITY) == null) {
             volume.setPath("");
             _volsDao.update(volume.getId(), volume);
         }
@@ -3016,7 +3023,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
     private Volume orchestrateAttachVolumeToVM(Long vmId, Long volumeId, Long deviceId) {
         try (var ft = ftctlLifecyclePolicy.enterVolumeOperation(volumeId, vmId, "attach");
              org.apache.cloudstack.backup.BackupVolumeGuard.Lease guard = backupVolumeGuard.acquire(vmId);
-             var drGuard = DrVolumeOperationGuard.enter(volumeId, vmId, Operation.ATTACH)) {
+             var drGuard = DrVolumeOperationGuard.enter(volumeId, vmId, Operation.ATTACH);
+             var lease = SharedVolumeReferences.lockIfExplicit(_volsDao, _volsDetailsDao, volumeId)) {
             backupVolumeGuard.checkWorker(vmId);
             VolumeInfo volumeToAttach = volFactory.getVolume(volumeId);
 
@@ -3026,12 +3034,20 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
 
             UserVmVO vm = _userVmDao.findById(vmId);
             validateLocalVolumeAttachment(volumeToAttach, vm);
+            VolumeVO shared = _volsDao.findById(volumeId);
+            if (shared != null && (shared.getSharedReferenceSourceId() != null
+                    || SharedVolumeReferences.hasReferences(_volsDao, volumeId))) {
+                sharedVolumeReferences.validateAttach(shared, vm);
+            }
             VolumeVO existingVolumeOfVm = getVmExistingVolumeForVolumeAttach(vm, volumeToAttach);
             VolumeInfo newVolumeOnPrimaryStorage = createVolumeOnPrimaryForAttachIfNeeded(volumeToAttach, vm, existingVolumeOfVm);
 
             // reload the volume from db
             newVolumeOnPrimaryStorage = volFactory.getVolume(newVolumeOnPrimaryStorage.getId());
             boolean moveVolumeNeeded = needMoveVolume(existingVolumeOfVm, newVolumeOnPrimaryStorage);
+            if (moveVolumeNeeded) {
+                SharedVolumeReferences.requireMutable(_volsDao, volumeId);
+            }
             if (logger.isTraceEnabled()) {
                 logger.trace(String.format("is this a new volume: %s == %s ?", volumeToAttach, newVolumeOnPrimaryStorage));
                 logger.trace(String.format("is it needed to move the volume: %b?", moveVolumeNeeded));
@@ -3600,6 +3616,10 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         /* Does the caller have authority to act on this volume? */
         _accountMgr.checkAccess(caller, null, true, volume);
 
+        if (path != null || state != null || storageId != null || chainInfo != null || volumeType != null
+                || displayVolume != null || customId != null) {
+            SharedVolumeReferences.requireMutable(_volsDao, volumeId);
+        }
         validateAllocationIdentityMutation(volumeId, path, state, storageId, chainInfo, volumeType);
         validateVolumePathUpdate(volume, path);
         if (path != null && !Objects.equals(path, volume.getPath())) {
@@ -3610,6 +3630,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             if (offering.getShareable()) {
                 VolumeVO sha_vol = _volsDao.findByPath(path);
                 if (sha_vol != null) {
+                    if (!com.cloud.storage.VolumeAllocationPolicy.validateStored(_volsDetailsDao.listDetailsKeyPairs(sha_vol.getId())).isEmpty()) {
+                        throw new InvalidParameterValueException("Use Create shared reference for an explicit allocation source");
+                    }
                     volume.setPoolId(sha_vol.getPoolId());
                     volume.setFormat(sha_vol.getFormat());
                     volume.setState(Volume.State.Ready);
@@ -4136,6 +4159,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             throw new InvalidParameterValueException("Unable to find volume with ID: " + volumeId);
         }
 
+        _accountMgr.checkAccess(caller, null, true, volume);
+        SharedVolumeReferences.requireMutable(_volsDao, volumeId);
         DiskOfferingVO diskOffering = _diskOfferingDao.findById(volume.getDiskOfferingId());
         // Check that the diskOffering ID is valid
         if (diskOffering == null) {
@@ -4966,6 +4991,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
     private Snapshot takeVolumeSnapshotUnderDrGuard(Long volumeId, Long policyId, Long snapshotId, Account account,
         boolean quiescevm, Snapshot.LocationType locationType, boolean asyncBackup, List<Long> zoneIds, List<Long> poolIds)
             throws ResourceAllocationException {
+        SharedVolumeReferences.requireMutable(_volsDao, volumeId);
 
         VolumeInfo volume = volFactory.getVolume(volumeId);
 
@@ -5014,6 +5040,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
     private Snapshot takeVolumeSnapshotUnderDrGuard(Long volumeId, Long policyId, Long snapshotId, Account account,
         boolean quiescevm, Snapshot.LocationType locationType, boolean asyncBackup, List<Long> zoneIds, List<Long> poolIds, boolean backup)
             throws ResourceAllocationException {
+        SharedVolumeReferences.requireMutable(_volsDao, volumeId);
         VolumeInfo volume = volFactory.getVolume(volumeId);
 
         if (volume == null) {
@@ -5067,6 +5094,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         if (volume == null) {
             throw new InvalidParameterValueException("Creating snapshot failed due to volume:" + volumeId + " doesn't exist");
         }
+        _accountMgr.checkAccess(caller, null, true, volume);
+        SharedVolumeReferences.requireMutable(_volsDao, volumeId);
         DataCenter zone = _dcDao.findById(volume.getDataCenterId());
         if (zone == null) {
             throw new InvalidParameterValueException(String.format("Can't find zone for the volume ID: %s", volume.getUuid()));
@@ -5188,6 +5217,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         if (volume == null) {
             throw new InvalidParameterValueException("Creating snapshot failed due to volume:" + volumeId + " doesn't exist");
         }
+        _accountMgr.checkAccess(caller, null, true, volume);
+        SharedVolumeReferences.requireMutable(_volsDao, volumeId);
         _accountMgr.checkAccess(caller, null, true, volume);
         VirtualMachine attachVM = volume.getAttachedVM();
         if (attachVM == null || attachVM.getId() != vm.getId()) {
@@ -5381,6 +5412,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         _accountMgr.checkAccess(caller, null, true, oldAccount);
         _accountMgr.checkAccess(caller, null, true, newAccount);
 
+        SharedVolumeReferences.requireMutable(_volsDao, volume.getId());
         List<Reserver> reservations = new ArrayList<>();
         try {
         _resourceLimitMgr.checkVolumeResourceLimit(newAccount, true, volume.getSize(), _diskOfferingDao.findById(volume.getDiskOfferingId()), reservations);
@@ -5388,7 +5420,10 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         Transaction.execute(new TransactionCallbackNoReturn() {
             @Override
             public void doInTransactionWithoutResult(TransactionStatus status) {
-                updateVolumeAccount(oldAccount, volume, newAccount);
+                try (var lease = SharedVolumeReferences.lockIfExplicit(_volsDao, _volsDetailsDao, volume.getId())) {
+                    SharedVolumeReferences.requireMutable(_volsDao, volume.getId());
+                    updateVolumeAccount(oldAccount, volume, newAccount);
+                }
             }
         });
 

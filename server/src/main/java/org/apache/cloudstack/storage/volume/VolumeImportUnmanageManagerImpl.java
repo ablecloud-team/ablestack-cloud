@@ -148,6 +148,7 @@ public class VolumeImportUnmanageManagerImpl implements VolumeImportUnmanageServ
         cmdList.add(ImportVolumeCmd.class);
         cmdList.add(UnmanageVolumeCmd.class);
         cmdList.add(org.apache.cloudstack.api.command.admin.volume.VerifyImportedVolumeAllocationCmd.class);
+        cmdList.add(org.apache.cloudstack.api.command.admin.volume.CreateSharedVolumeReferenceCmd.class);
         return cmdList;
     }
 
@@ -556,6 +557,13 @@ public class VolumeImportUnmanageManagerImpl implements VolumeImportUnmanageServ
 
     @Override
     public boolean unmanageVolume(long volumeId) {
+        try (var lease = com.cloud.storage.SharedVolumeReferences.lockIfExplicit(volumeDao, volumeDetailsDao, volumeId)) {
+            com.cloud.storage.SharedVolumeReferences.requireMutable(volumeDao, volumeId);
+            return unmanageOwnedVolume(volumeId);
+        }
+    }
+
+    private boolean unmanageOwnedVolume(long volumeId) {
         VolumeVO selected = checkIfVolumeCanBeUnmanaged(volumeId);
         StoragePoolVO pool = checkIfPoolAvailable(selected.getPoolId());
         GlobalLock sourceLock = getImportSourceLock(pool, selected.getPath());

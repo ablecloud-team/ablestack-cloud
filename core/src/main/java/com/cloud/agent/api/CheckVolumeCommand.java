@@ -24,6 +24,15 @@ import com.cloud.agent.api.to.StorageFilerTO;
 public class CheckVolumeCommand extends Command {
 
     String srcFile;
+    private boolean sharedReferenceProbe;
+
+    public boolean isSharedReferenceProbe() {
+        return sharedReferenceProbe;
+    }
+
+    public void setSharedReferenceProbe(boolean sharedReferenceProbe) {
+        this.sharedReferenceProbe = sharedReferenceProbe;
+    }
 
     StorageFilerTO storageFilerTO;
 

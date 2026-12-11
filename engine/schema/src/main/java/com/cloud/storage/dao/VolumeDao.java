@@ -29,6 +29,10 @@ import com.cloud.utils.db.GenericDao;
 import com.cloud.utils.fsm.StateDao;
 
 public interface VolumeDao extends GenericDao<VolumeVO, Long>, StateDao<Volume.State, Volume.Event, Volume> {
+
+    /** Active references to the canonical storage image volume. */
+    List<VolumeVO> listSharedReferences(long sourceId);
+
     /** Current membership candidates, including managed hidden DATA; caller must enforce service ownership. */
     List<VolumeVO> listCurrentDataByVmIds(java.util.Collection<Long> vmIds);
 

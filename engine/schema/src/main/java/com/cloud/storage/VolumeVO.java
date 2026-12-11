@@ -203,6 +203,17 @@ public class VolumeVO implements Volume {
     @Column(name = "used_physical_size")
     private Long usedPhysicalSize;
 
+    @Column(name = "shared_reference_source_id")
+    private Long sharedReferenceSourceId;
+
+    public Long getSharedReferenceSourceId() {
+        return sharedReferenceSourceId;
+    }
+
+    public void setSharedReferenceSourceId(Long sourceId) {
+        sharedReferenceSourceId = sourceId;
+    }
+
     @Column(name = "delete_protection")
     private boolean deleteProtection;
 
