@@ -557,7 +557,7 @@ public class VolumeImportUnmanageManagerImpl implements VolumeImportUnmanageServ
 
     @Override
     public boolean unmanageVolume(long volumeId) {
-        try (var lease = com.cloud.storage.SharedVolumeReferences.lock(volumeDao, volumeId)) {
+        try (var lease = com.cloud.storage.SharedVolumeReferences.lockIfExplicit(volumeDao, volumeDetailsDao, volumeId)) {
             com.cloud.storage.SharedVolumeReferences.requireMutable(volumeDao, volumeId);
             return unmanageOwnedVolume(volumeId);
         }
