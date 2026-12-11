@@ -51,7 +51,7 @@ public class ApiServiceConfiguration implements Configurable {
     public static final ConfigKey<Integer> CubePortalPort = new ConfigKey<Integer>("Advanced", Integer.class, "cube.portal.port",
             "9090", "Cube Portal port used by the host action link.", true, ConfigKey.Scope.Global);
     public static final ConfigKey<Integer> GlueApiPort = new ConfigKey<Integer>("Advanced", Integer.class, "glue.api.port",
-            "8080", "Glue API port used for host license, user, and disaster recovery API calls.", true, ConfigKey.Scope.Global);
+            "18080", "Glue API port used for host license, user, and disaster recovery API calls.", true, ConfigKey.Scope.Global);
     public static final ConfigKey<Boolean> EventDeleteEnabled = new ConfigKey<>("Advanced", Boolean.class, "event.delete.enabled",
             "false", "Whether active events may be deleted via the API and UI", false);
 
@@ -69,7 +69,7 @@ public class ApiServiceConfiguration implements Configurable {
 
     public static int getGlueApiPort() {
         Integer port = GlueApiPort.value();
-        return (port != null && port > 0 && port <= 65535) ? port : 8080;
+        return (port != null && port > 0 && port <= 65535) ? port : 18080;
     }
     @Override
     public String getConfigComponentName() {

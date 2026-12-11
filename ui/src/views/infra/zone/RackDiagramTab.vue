@@ -17,121 +17,123 @@
 
 <template>
   <div ref="rackDiagramRootRef" class="p-2 rack-diagram-root" :class="{ 'is-dark': isDarkMode }">
-    <div class="toolbar-container" :class="{ 'toolbar-detail': !showRackList }">
+    <div ref="rackControlsRef" class="rack-diagram-controls">
+      <slot name="heading" />
+      <div class="toolbar-container" :class="{ 'toolbar-detail': !showRackList }">
 
-      <div class="toolbar-view-controls">
-        <div class="toolbar-left">
-          <a-space :wrap="false" size="small">
-            <a-input-search
-              v-model:value="searchQuery"
-              :placeholder="t('rackDiagram.searchPlaceholder')"
-              :style="{ width: showRackList ? '320px' : '240px' }"
-              allow-clear
-            />
-          </a-space>
-          <input type="file" ref="fileInput" accept=".json" style="display: none" @change="handleImport" />
-        </div>
+        <div class="toolbar-view-controls">
+          <div class="toolbar-left" :style="{ width: showRackList ? '320px' : '240px' }">
+            <a-space :wrap="false" size="small">
+              <a-input-search
+                v-model:value="searchQuery"
+                :placeholder="t('rackDiagram.searchPlaceholder')"
+                allow-clear
+              />
+            </a-space>
+            <input type="file" ref="fileInput" accept=".json" style="display: none" @change="handleImport" />
+          </div>
 
-        <div v-if="!showRackList" class="toolbar-zoom">
-          <a-input-number
-            :value="zoomPercentUi"
-            @change="onZoomInputChange"
-            @pressEnter="commitZoomUi"
-            @blur="commitZoomUi"
-            :min="40"
-            :max="150"
-            :formatter="value => `${value}%`"
-            :parser="value => value.replace('%', '')"
-            size="small"
-            class="zoom-input"
-          />
-
-          <div class="zoom-slider-wrap">
-            <a-slider
+          <div v-if="!showRackList" class="toolbar-zoom">
+            <a-input-number
               :value="zoomPercentUi"
-              @change="onZoomSliderChange"
-              @afterChange="commitZoomUi"
+              @change="onZoomInputChange"
+              @pressEnter="commitZoomUi"
+              @blur="commitZoomUi"
               :min="40"
               :max="150"
-              :tip-formatter="null"
+              :formatter="value => `${value}%`"
+              :parser="value => value.replace('%', '')"
+              size="small"
+              class="zoom-input"
             />
+
+            <div class="zoom-slider-wrap">
+              <a-slider
+                :value="zoomPercentUi"
+                @change="onZoomSliderChange"
+                @afterChange="commitZoomUi"
+                :min="40"
+                :max="150"
+                :tip-formatter="null"
+              />
+            </div>
           </div>
         </div>
-      </div>
-      <div class="toolbar-actions">
-        <a-space :wrap="false" size="small">
-          <a-tooltip :title="!isDirty ? t('rackDiagram.msg.noChangesToSave') : ''">
-            <span class="rack-save-tooltip-wrap">
-              <a-button type="primary" @click="saveRackData" :loading="saving" :disabled="!isDirty">
-                <SaveOutlined /> {{ t('rackDiagram.save') }}
-              </a-button>
-            </span>
-          </a-tooltip>
-          <a-dropdown
-            :trigger="['click']"
-            placement="bottomRight"
-            overlayClassName="autogen-action-dropdown"
-            class="autogen-action-dropdown__trigger rack-toolbar-action-dropdown">
-            <template #overlay>
-              <div class="autogen-action-dropdown__content rack-toolbar-action-dropdown__content">
-                <div class="row-action-button row-action-button--dataview rack-toolbar-action-list">
-                  <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.addRack')">
-                    <a-button class="action-button-item action-button-item--dataview" type="text" @click="openRackModal('add')">
-                      <PlusOutlined class="action-button-item__icon" />
-                      <span class="action-button-item__label">{{ t('rackDiagram.addRack') }}</span>
-                    </a-button>
-                  </a-tooltip>
-                  <div class="rack-toolbar-action-divider"></div>
-                  <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.backup')">
-                    <a-button class="action-button-item action-button-item--dataview" type="text" @click="exportToJson">
-                      <FileTextOutlined class="action-button-item__icon" />
-                      <span class="action-button-item__label">{{ t('rackDiagram.backup') }}</span>
-                    </a-button>
-                  </a-tooltip>
-                  <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.restore')">
-                    <a-button class="action-button-item action-button-item--dataview" type="text" @click="triggerImport">
-                      <UploadOutlined class="action-button-item__icon" />
-                      <span class="action-button-item__label">{{ t('rackDiagram.restore') }}</span>
-                    </a-button>
-                  </a-tooltip>
-                  <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.capture')">
-                    <a-button
-                      class="action-button-item action-button-item--dataview"
-                      type="text"
-                      :disabled="showRackList"
-                      @click="exportToImage">
-                      <CameraOutlined class="action-button-item__icon" />
-                      <span class="action-button-item__label">{{ t('rackDiagram.capture') }}</span>
-                    </a-button>
-                  </a-tooltip>
+        <div class="toolbar-actions">
+          <a-space :wrap="false" size="small">
+            <a-tooltip :title="!isDirty ? t('rackDiagram.msg.noChangesToSave') : ''">
+              <span class="rack-save-tooltip-wrap">
+                <a-button type="primary" @click="saveRackData" :loading="saving" :disabled="!isDirty">
+                  <SaveOutlined /> {{ t('rackDiagram.save') }}
+                </a-button>
+              </span>
+            </a-tooltip>
+            <a-dropdown
+              :trigger="['click']"
+              placement="bottomRight"
+              overlayClassName="autogen-action-dropdown"
+              class="autogen-action-dropdown__trigger rack-toolbar-action-dropdown">
+              <template #overlay>
+                <div class="autogen-action-dropdown__content rack-toolbar-action-dropdown__content">
+                  <div class="row-action-button row-action-button--dataview rack-toolbar-action-list">
+                    <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.addRack')">
+                      <a-button class="action-button-item action-button-item--dataview" type="text" @click="openRackModal('add')">
+                        <PlusOutlined class="action-button-item__icon" />
+                        <span class="action-button-item__label">{{ t('rackDiagram.addRack') }}</span>
+                      </a-button>
+                    </a-tooltip>
+                    <div class="rack-toolbar-action-divider"></div>
+                    <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.backup')">
+                      <a-button class="action-button-item action-button-item--dataview" type="text" @click="exportToJson">
+                        <FileTextOutlined class="action-button-item__icon" />
+                        <span class="action-button-item__label">{{ t('rackDiagram.backup') }}</span>
+                      </a-button>
+                    </a-tooltip>
+                    <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.restore')">
+                      <a-button class="action-button-item action-button-item--dataview" type="text" @click="triggerImport">
+                        <UploadOutlined class="action-button-item__icon" />
+                        <span class="action-button-item__label">{{ t('rackDiagram.restore') }}</span>
+                      </a-button>
+                    </a-tooltip>
+                    <a-tooltip arrowPointAtCenter placement="bottomRight" :title="t('rackDiagram.capture')">
+                      <a-button
+                        class="action-button-item action-button-item--dataview"
+                        type="text"
+                        :disabled="showRackList"
+                        @click="exportToImage">
+                        <CameraOutlined class="action-button-item__icon" />
+                        <span class="action-button-item__label">{{ t('rackDiagram.capture') }}</span>
+                      </a-button>
+                    </a-tooltip>
+                  </div>
                 </div>
-              </div>
-            </template>
-            <a-button type="primary" class="autogen-action-dropdown__button">
-              <template #icon><DownOutlined /></template>
-              {{ t('label.actions') }}
-            </a-button>
-          </a-dropdown>
-          <span class="toolbar-expand-divider" aria-hidden="true"></span>
-          <a-tooltip :title="t(isExpanded ? 'rackDiagram.restoreSplitView' : 'rackDiagram.expandView')">
-            <a-button
-              type="default"
-              class="toolbar-expand-btn"
-              :aria-label="t(isExpanded ? 'rackDiagram.restoreSplitView' : 'rackDiagram.expandView')"
-              :aria-pressed="isExpanded"
-              @click="toggleExpandedView"
-            >
-              <template #icon>
-                <CompressOutlined v-if="isExpanded" />
-                <FullscreenOutlined v-else />
               </template>
-            </a-button>
-          </a-tooltip>
-        </a-space>
-      </div>
+              <a-button type="primary" class="autogen-action-dropdown__button">
+                <template #icon><DownOutlined /></template>
+                {{ t('label.actions') }}
+              </a-button>
+            </a-dropdown>
+            <span class="toolbar-expand-divider" aria-hidden="true"></span>
+            <a-tooltip :title="t(isExpanded ? 'rackDiagram.restoreSplitView' : 'rackDiagram.expandView')">
+              <a-button
+                type="default"
+                class="toolbar-expand-btn"
+                :aria-label="t(isExpanded ? 'rackDiagram.restoreSplitView' : 'rackDiagram.expandView')"
+                :aria-pressed="isExpanded"
+                @click="toggleExpandedView"
+              >
+                <template #icon>
+                  <CompressOutlined v-if="isExpanded" />
+                  <FullscreenOutlined v-else />
+                </template>
+              </a-button>
+            </a-tooltip>
+          </a-space>
+        </div>
 
+      </div>
     </div>
-    <a-spin :spinning="loading || saving">
+    <a-spin class="rack-diagram-content" :spinning="loading || saving">
       <div v-if="showRackList" class="rack-list-view">
         <div v-if="!parsedRacks.length" class="rack-list-grid rack-list-grid--empty">
           <button type="button" class="rack-list-add-card" @click="openRackModal('add')">
@@ -1464,6 +1466,7 @@ const isAutoZoomEnabled = ref(true)
 const rackMainPaneRef = ref(null)
 const rackDetailLayoutRef = ref(null)
 const rackDiagramRootRef = ref(null)
+const rackControlsRef = ref(null)
 const rackSidePaneSlotRef = ref(null)
 const sidePaneAvailableHeight = ref(0)
 let resizeDebounceTimer = null
@@ -4309,16 +4312,31 @@ onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   window.addEventListener('resize', handleResponsiveResize)
   nextTick(() => {
-    rackScrollContainer = rackDiagramRootRef.value?.closest('.workspace-panel, .layout-content') || null
-    if (rackScrollContainer) {
-      rackScrollContainer.addEventListener('scroll', scheduleSidePaneHeightUpdate, { passive: true })
+    const root = rackDiagramRootRef.value
+    const controls = rackControlsRef.value
+    const pane = root?.closest('.rack-visualization-pane')
+    const workspace = root?.closest('.workspace-panel, .layout-content')
+    const syncRackViewport = () => {
+      // The rack owns scrolling only while the summary layout has two columns.
+      const scroller = pane && getComputedStyle(pane).overflowY === 'auto' ? pane : workspace
+      if (rackScrollContainer !== scroller) {
+        if (rackScrollContainer) rackScrollContainer.removeEventListener('scroll', scheduleSidePaneHeightUpdate)
+        rackScrollContainer = scroller
+        if (rackScrollContainer) rackScrollContainer.addEventListener('scroll', scheduleSidePaneHeightUpdate, { passive: true })
+      }
+      if (root && controls) {
+        root.style.setProperty('--rack-controls-height', `${controls.offsetHeight}px`)
+      }
+      scheduleSidePaneHeightUpdate()
     }
-    if (rackScrollContainer && typeof ResizeObserver !== 'undefined') {
-      sidePaneViewportResizeObserver = new ResizeObserver(() => scheduleSidePaneHeightUpdate())
-      sidePaneViewportResizeObserver.observe(rackScrollContainer)
+    syncRackViewport()
+    if (typeof ResizeObserver !== 'undefined' && controls) {
+      sidePaneViewportResizeObserver = new ResizeObserver(syncRackViewport)
+      sidePaneViewportResizeObserver.observe(controls)
+      if (pane) sidePaneViewportResizeObserver.observe(pane)
+      if (workspace) sidePaneViewportResizeObserver.observe(workspace)
     }
     applyResponsiveZoom(true)
-    scheduleSidePaneHeightUpdate()
     syncRackMainPaneResizeObserver()
   })
 })
@@ -4343,9 +4361,24 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .rack-diagram-root {
+  container: rack-diagram / inline-size;
   --rack-brand-primary: #1890ff;
   --rack-brand-primary-bg: rgba(24, 144, 255, 0.08);
   --rack-brand-primary-bg-strong: rgba(24, 144, 255, 0.18);
+}
+
+.rack-diagram-controls {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flow-root;
+  padding-bottom: 16px;
+  background: var(--rack-content-background);
+  border-radius: 12px 12px 0 0;
+}
+
+.rack-diagram-content {
+  padding: 0 var(--rack-content-inset, 0px) var(--rack-content-bottom, 0px);
 }
 
 /* 툴바 전체 컨테이너 (좌우 양끝 정렬) */
@@ -4364,7 +4397,7 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   border: 1px solid #e8e8e8;
   box-shadow: 0 1px 2px rgba(0,0,0,0.06);
-  margin-bottom: 16px;
+  margin: var(--rack-toolbar-top, 0px) var(--rack-content-inset, 0px) 0;
 }
 
 .toolbar-view-controls,
@@ -4439,11 +4472,16 @@ onBeforeUnmount(() => {
   height: 32px;
 }
 
+.toolbar-left {
+  min-width: 0;
+}
+
 .toolbar-left :deep(.ant-space),
 .toolbar-left :deep(.ant-space-item) {
   display: flex;
   align-items: center;
   min-width: 0;
+  width: 100%;
   height: 20px;
 }
 
@@ -4665,6 +4703,22 @@ onBeforeUnmount(() => {
 .zoom-slider-wrap :deep(.ant-slider) {
   width: 100%;
   margin: 0;
+}
+
+@container rack-diagram (max-width: 780px) {
+  .toolbar-detail {
+    flex-wrap: wrap !important;
+  }
+
+  .toolbar-detail .toolbar-view-controls {
+    flex-basis: 100%;
+  }
+}
+
+@container rack-diagram (max-width: 440px) {
+  .zoom-slider-wrap {
+    width: clamp(36px, 18cqi, 80px);
+  }
 }
 
 /* 랙 캔버스 배경 */
@@ -5300,7 +5354,7 @@ onBeforeUnmount(() => {
   flex: 0 0 clamp(320px, 42%, 460px);
   margin-left: 12px;
   position: sticky;
-  top: 64px;
+  top: var(--rack-controls-height, 64px);
   align-self: flex-start;
   height: calc(100vh - 80px);
   max-height: calc(100vh - 80px);
@@ -6663,7 +6717,6 @@ onBeforeUnmount(() => {
 }
 
 .device-content .panel-server ~ .device-name-tag .tag-content {
-  width: 100%;
   min-width: 0;
   box-sizing: border-box;
   padding-inline: 8px;

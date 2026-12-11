@@ -415,3 +415,15 @@ test('copy protection outcomes replace the legacy combined retention warning wit
   expect(w.text()).not.toContain(ko['message.backup.retention.pending'])
   w.unmount()
 })
+
+test('an extension warning does not describe a completed Commvault backup as unverified data', async () => {
+  const w = await mount({
+    retentionstate: 'WARNING', retentionreason: 'COMMVAULT_RETENTION_EXTENSION_FAILED: HTTP 500',
+    hoststate: 'COMPLETED', cleanupstate: 'COMPLETED'
+  }, 'BACKUP', { provider: 'ablestack-commvault', status: 'BackedUp' }, ko, { readOnly: true })
+  expect(w.vm.displaySituation.title).toBe('label.backup.retention.warning')
+  expect(w.text()).toContain(ko['label.backup.retention.warning'])
+  expect(w.text()).toContain(ko['message.backup.retention.warning'])
+  expect(w.text()).not.toContain(ko['message.backup.retention.pending'])
+  w.unmount()
+})

@@ -56,6 +56,22 @@ public class BackupScheduleResponse extends BaseResponse {
     @Param(description = "maximum number of backups retained")
     private Integer maxBackups;
 
+    @SerializedName("retentionmanagedexternally")
+    @Param(description = "Whether retention is managed by the external backup solution instead of the schedule count")
+    private boolean retentionManagedExternally;
+
+    public void setRetentionManagedExternally(boolean value) {
+        retentionManagedExternally = value;
+    }
+
+    @SerializedName("veeamfullretentiondays")
+    @Param(description = "Mold-managed Full Veeam backup retention in days")
+    private Integer veeamFullRetentionDays;
+
+    @SerializedName("veeamincrementalretentiondays")
+    @Param(description = "Mold-managed incremental Veeam backup retention in days")
+    private Integer veeamIncrementalRetentionDays;
+
     @SerializedName(ApiConstants.ISOLATED)
     @Param(description = ApiConstants.PARAMETER_DESCRIPTION_ISOLATED_BACKUPS)
     private boolean isolated;
@@ -110,6 +126,14 @@ public class BackupScheduleResponse extends BaseResponse {
 
     public void setMaxBackups(Integer maxBackups) {
         this.maxBackups = maxBackups;
+    }
+
+    public void setVeeamFullRetentionDays(Integer days) {
+        veeamFullRetentionDays = days;
+    }
+
+    public void setVeeamIncrementalRetentionDays(Integer days) {
+        veeamIncrementalRetentionDays = days;
     }
 
     public void setQuiesceVM(Boolean quiesceVM) {

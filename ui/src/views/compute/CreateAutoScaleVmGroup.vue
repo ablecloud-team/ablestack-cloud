@@ -24,6 +24,7 @@
     return-route="/autoscalevmgroup"
     :validate-step="validateWizardStep"
     split-scroll
+    grouped
     summary-title-key="label.vm.wizard.summary"
     :busy="loading.deploy || submitting || creationBusy"
     :blocked="!hasRequiredCreationApis">
@@ -45,20 +46,21 @@
       @finish="handleWizardEnter"
       layout="vertical"
     >
-      <section v-show="wizardStep === 0" class="resource-create-section" data-wizard-step="0">
-        <h3 class="resource-create-section-title">{{ $t('label.select.a.zone') }}</h3>
+      <section v-show="activeWizardSectionIds.has(0)" class="resource-create-section" data-wizard-step="0">
+        <h3 class="network-form-group-label">{{ $t('label.select.a.zone') }}</h3>
         <div style="margin-top: 15px">
           <span>{{ $t('message.select.a.zone') }}</span><br/>
           <a-form-item :label="$t('label.zoneid')" name="zoneid" ref="zoneid">
             <zone-block-radio-group-select
+              block-size="medium"
               :items="zones"
               :selectedValue="form.zoneid"
               @change="onSelectZoneId" />
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 13" class="resource-create-section" data-wizard-step="13">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.basic') }}</h3>
+      <section v-show="activeWizardSectionIds.has(13)" class="resource-create-section" data-wizard-step="13">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.basic') }}</h3>
         <template v-if="zoneSelected">
           <div style="margin-top: 15px">
             <a-form-item name="name" ref="name">
@@ -94,8 +96,8 @@
           </div>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(1)" v-show="wizardStep === 1" class="resource-create-section" data-wizard-step="1">
-        <h3 class="resource-create-section-title">{{ $t('label.arch') }}</h3>
+      <section v-if="wizardStepIds.has(1)" v-show="activeWizardSectionIds.has(1)" class="resource-create-section" data-wizard-step="1">
+        <h3 class="network-form-group-label">{{ $t('label.arch') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           {{ $t('message.instance.architecture') }}
           <block-radio-group-select
@@ -112,8 +114,8 @@
           </block-radio-group-select>
         </div>
       </section>
-      <section v-show="wizardStep === 2" class="resource-create-section" data-wizard-step="2">
-        <h3 class="resource-create-section-title">{{ $t('label.template.select') }}</h3>
+      <section v-show="activeWizardSectionIds.has(2)" class="resource-create-section" data-wizard-step="2">
+        <h3 class="network-form-group-label">{{ $t('label.template.select') }}</h3>
         <div v-if="zoneSelected" style="margin-top: 15px">
           <os-based-image-selection
             v-if="isModernImageSelection"
@@ -154,8 +156,8 @@
           </a-form-item>
         </div>
       </section>
-      <section v-show="wizardStep === 3" class="resource-create-section" data-wizard-step="3">
-        <h3 class="resource-create-section-title">{{ $t('label.serviceofferingid') }}</h3>
+      <section v-show="activeWizardSectionIds.has(3)" class="resource-create-section" data-wizard-step="3">
+        <h3 class="network-form-group-label">{{ $t('label.serviceofferingid') }}</h3>
         <div v-if="zoneSelected">
           <a-form-item v-if="zoneSelected && templateConfigurationExists" name="templateConfiguration" ref="templateConfiguration">
             <template #label>
@@ -231,8 +233,8 @@
           </span>
         </div>
       </section>
-      <section v-show="wizardStep === 15" class="resource-create-section" data-wizard-step="15">
-        <h3 class="resource-create-section-title">{{ $t('label.rootdisk') }}</h3>
+      <section v-show="activeWizardSectionIds.has(15)" class="resource-create-section" data-wizard-step="15">
+        <h3 class="network-form-group-label">{{ $t('label.rootdisk') }}</h3>
         <div v-if="serviceOffering?.id">
           <section class="disk-step-section root-offering-section">
             <h4 class="disk-step-heading"><span>1</span>{{ $t('label.vm.root.offering') }}</h4>
@@ -299,8 +301,8 @@
           </section>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(4)" v-show="wizardStep === 4" class="resource-create-section" data-wizard-step="4">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(4)" v-show="activeWizardSectionIds.has(4)" class="resource-create-section" data-wizard-step="4">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <div v-if="zoneSelected">
           <multi-disk-selection
             :items="template.childtemplates"
@@ -309,8 +311,8 @@
             @select-multi-disk-offering="updateMultiDiskOffering($event)" />
         </div>
       </section>
-      <section v-if="wizardStepIds.has(5)" v-show="wizardStep === 5" class="resource-create-section" data-wizard-step="5">
-        <h3 class="resource-create-section-title">{{ $t('label.data.disk') }}</h3>
+      <section v-if="wizardStepIds.has(5)" v-show="activeWizardSectionIds.has(5)" class="resource-create-section" data-wizard-step="5">
+        <h3 class="network-form-group-label">{{ $t('label.data.disk') }}</h3>
         <div v-if="zoneSelected">
           <section class="disk-step-section data-offering-section">
             <h4 class="disk-step-heading"><span>1</span>{{ $t('label.autoscale.data.disk.offering') }}</h4>
@@ -355,8 +357,8 @@
           </template>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(6)" v-show="wizardStep === 6" class="resource-create-section" data-wizard-step="6">
-        <h3 class="resource-create-section-title">{{ $t('label.select.network') }}</h3>
+      <section v-if="wizardStepIds.has(6)" v-show="activeWizardSectionIds.has(6)" class="resource-create-section" data-wizard-step="6">
+        <h3 class="network-form-group-label">{{ $t('label.select.network') }}</h3>
         <label>{{ $t('message.autoscale.vm.networks') }}</label>
         <div v-if="zoneSelected">
           <div v-if="vm.templateid && templateNics && templateNics.length > 0">
@@ -388,8 +390,8 @@
           </div>
         </div>
       </section>
-      <section v-if="wizardStepIds.has(7)" v-show="wizardStep === 7" class="resource-create-section" data-wizard-step="7">
-        <h3 class="resource-create-section-title">{{ $t('label.loadbalancing') }}</h3>
+      <section v-if="wizardStepIds.has(7)" v-show="activeWizardSectionIds.has(7)" class="resource-create-section" data-wizard-step="7">
+        <h3 class="network-form-group-label">{{ $t('label.loadbalancing') }}</h3>
         <load-balancer-selection
           :items="options.loadbalancers"
           :rowCount="rowCount.loadbalancers"
@@ -422,8 +424,8 @@
           </a-select>
         </a-form-item>
       </section>
-      <section v-if="wizardStepIds.has(8)" v-show="wizardStep === 8" class="resource-create-section" data-wizard-step="8">
-        <h3 class="resource-create-section-title">{{ $t('label.security.groups') }}</h3>
+      <section v-if="wizardStepIds.has(8)" v-show="activeWizardSectionIds.has(8)" class="resource-create-section" data-wizard-step="8">
+        <h3 class="network-form-group-label">{{ $t('label.security.groups') }}</h3>
         <security-group-selection
           :zoneId="zoneId"
           :value="securitygroupids"
@@ -431,8 +433,8 @@
           :preFillContent="dataPreFill"
           @select-security-group-item="($event) => updateSecurityGroups($event)"></security-group-selection>
       </section>
-      <section v-if="wizardStepIds.has(9)" v-show="wizardStep === 9" class="resource-create-section" data-wizard-step="9">
-        <h3 class="resource-create-section-title">{{ $t('label.ovf.properties') }}</h3>
+      <section v-if="wizardStepIds.has(9)" v-show="activeWizardSectionIds.has(9)" class="resource-create-section" data-wizard-step="9">
+        <h3 class="network-form-group-label">{{ $t('label.ovf.properties') }}</h3>
         <div v-for="(props, category) in templateProperties" :key="category">
           <a-alert :message="'Category: ' + category + ' (' + props.length + ' properties)'" type="info" />
           <div style="margin-left: 15px; margin-top: 10px">
@@ -486,14 +488,14 @@
           </div>
         </div>
       </section>
-      <section v-show="wizardStep === 10" class="resource-create-section" data-wizard-step="10">
-        <h3 class="resource-create-section-title">{{ $t('label.scaleup.policies') }}</h3>
+      <section v-show="activeWizardSectionIds.has(10)" class="resource-create-section" data-wizard-step="10">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.stage.scale.out') }}</h3>
         <label>{{ $t('message.scaleup.policies') }}</label>
         <a-divider/>
-        <div class="form">
+        <div class="form autoscale-policy-toolbar">
           <strong>{{ $t('label.scaleup.policy') }} &nbsp;&nbsp;&nbsp;</strong>
           <a-select
-            style="width: 320px"
+            class="autoscale-policy-select"
             v-model:value="selectedScaleUpPolicyId"
             @change="fetchScaleUpConditions()"
             :placeholder="$t('label.scaleup.policy')"
@@ -509,11 +511,11 @@
               {{ policy.name }}
             </a-select-option>
           </a-select>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="addNewScaleUpPolicy">
+          <a-button ref="submit" type="primary" @click="addNewScaleUpPolicy">
             <template #icon><plus-outlined /></template>
             {{ $t('label.add.policy') }}
           </a-button>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="removeScaleUpPolicy" :danger="true" >
+          <a-button ref="submit" type="primary" @click="removeScaleUpPolicy" :danger="true" >
             <template #icon><delete-outlined /></template>
             {{ $t('label.remove.policy') }}
           </a-button>
@@ -627,14 +629,14 @@
           </a-table>
         </div>
       </section>
-      <section v-show="wizardStep === 11" class="resource-create-section" data-wizard-step="11">
-        <h3 class="resource-create-section-title">{{ $t('label.scaledown.policies') }}</h3>
+      <section v-show="activeWizardSectionIds.has(11)" class="resource-create-section" data-wizard-step="11">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.stage.scale.in') }}</h3>
         <label>{{ $t('message.scaledown.policies') }}</label>
         <a-divider/>
-        <div class="form">
+        <div class="form autoscale-policy-toolbar">
           <strong>{{ $t('label.scaledown.policy') }} &nbsp;&nbsp;&nbsp;</strong>
           <a-select
-            style="width: 320px"
+            class="autoscale-policy-select"
             v-model:value="selectedScaleDownPolicyId"
             @change="fetchScaleDownConditions()"
             :placeholder="$t('label.scaledown.policy')"
@@ -650,11 +652,11 @@
               {{ policy.name }}
             </a-select-option>
           </a-select>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="addNewScaleDownPolicy">
+          <a-button ref="submit" type="primary" @click="addNewScaleDownPolicy">
             <template #icon><plus-outlined /></template>
             {{ $t('label.add.policy') }}
           </a-button>
-          <a-button style="margin-left: 10px" ref="submit" type="primary" @click="removeScaleDownPolicy" :danger="true" >
+          <a-button ref="submit" type="primary" @click="removeScaleDownPolicy" :danger="true" >
             <template #icon><delete-outlined /></template>
             {{ $t('label.remove.policy') }}
           </a-button>
@@ -768,8 +770,8 @@
           </a-table>
         </div>
       </section>
-      <section v-show="wizardStep === 12" class="resource-create-section" data-wizard-step="12">
-        <h3 class="resource-create-section-title">{{ $t('label.vm.wizard.advanced') }}</h3>
+      <section v-show="activeWizardSectionIds.has(12)" class="resource-create-section" data-wizard-step="12">
+        <h3 class="network-form-group-label">{{ $t('label.vm.wizard.advanced') }}</h3>
         <template v-if="zoneSelected">
           <span>
             {{ $t('label.isadvanced') }}
@@ -902,8 +904,9 @@
             </a-form-item>
         </template>
       </section>
-      <section v-if="wizardStepIds.has(14)" v-show="wizardStep === 14" class="resource-create-section" data-wizard-step="14">
-        <h3 class="resource-create-section-title">{{ $t('label.license.agreements') }}</h3>
+      <KubernetesCreateReview v-if="wizardStep === 14" :name="form.name" :items="wizardReviewItems" />
+      <section v-if="wizardStepIds.has(14)" v-show="activeWizardSectionIds.has(14)" class="resource-create-section" data-wizard-step="14">
+        <h3 class="network-form-group-label">{{ $t('label.license.agreements') }}</h3>
         <div style="margin-top: 10px">
           {{ $t('message.read.accept.license.agreements') }}
           <a-form-item
@@ -928,7 +931,7 @@
       </section>
     </a-form>
     <template #summary>
-      <resource-create-summary-fields tabindex="0" title-key="label.vm.wizard.summary" icon="deployment-unit-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary">
+      <resource-create-summary-fields title-key="label.vm.wizard.summary" icon="deployment-unit-outlined" :name="form.name" :architecture="selectedArchitecture" :resource="vmSummary">
         <div v-if="storageSelectionEnabled && rootStorageSelection.id" class="kubernetes-summary-item">
           <strong>{{ $t('label.vm.storage.root') }}</strong>{{ rootStorageSelection.name }}
         </div>
@@ -961,6 +964,8 @@
 
 <script>
 import ResourceCreateWizard from './wizard/ResourceCreateWizard.vue'
+import { groupResourceCreateStages, resourceCreateReview } from './wizard/resourceCreateStages'
+import KubernetesCreateReview from '@/components/view/KubernetesCreateReview.vue'
 import ResourceCreateSummaryFields from './wizard/ResourceCreateSummaryFields.vue'
 import '@/style/components/view/autoscale.less'
 import AutoScaleCreationSummary from '@/views/compute/AutoScaleCreationSummary'
@@ -1010,6 +1015,7 @@ export default {
   name: 'Wizard',
   components: {
     ResourceCreateWizard,
+    KubernetesCreateReview,
     ResourceCreateSummaryFields,
     AutoScaleCreationSummary,
     AutoScaleCreationProgress,
@@ -1252,6 +1258,35 @@ export default {
   },
   computed: {
     wizardStages () {
+      return groupResourceCreateStages('autoscale', this.wizardSections)
+    },
+    activeWizardSectionIds () {
+      return new Set(this.wizardStages.find(stage => stage.id === this.wizardStep)?.sections)
+    },
+    wizardReviewItems () {
+      return resourceCreateReview({
+        resource: this.vmSummary,
+        architecture: this.selectedArchitecture,
+        networkGroup: 'label.vm.wizard.stage.network.lb',
+        location: [
+          ['label.minmembers', this.form.minmembers],
+          ['label.maxmembers', this.form.maxmembers],
+          ['label.interval', this.form.interval],
+          ['label.expungevmgraceperiod', this.form.expungevmgraceperiod]
+        ],
+        pools: this.storageSelectionEnabled ? [
+          ['label.vm.storage.root', this.rootStorageSelection.name || this.$t('label.vm.storage.auto')],
+          ['label.vm.storage.data', this.diskOffering?.id ? this.dataStorageSelection.name || this.$t('label.vm.storage.auto') : undefined]
+        ] : [],
+        network: [['label.loadbalancing', this.loadbalancer?.name]],
+        policies: [
+          ['label.vm.wizard.stage.scale.out', [['label.name', this.scaleUpPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]],
+          ['label.vm.wizard.stage.scale.in', [['label.name', this.scaleDownPolicies.map(policy => policy.name).filter(Boolean).join(', ')]]]
+        ],
+        advanced: [['label.sshkeypairs', (this.sshKeyPairs || []).join(', ')]]
+      })
+    },
+    wizardSections () {
       const hasChildTemplates = this.template && !this.template.deployasis && this.template.childtemplates?.length > 0
       const hasTemplateProperties = this.vm.templateid && this.templateProperties && Object.keys(this.templateProperties).length > 0
       const hasTemplateLicenses = this.vm.templateid && this.templateLicenses?.length > 0
@@ -1268,14 +1303,14 @@ export default {
         { id: 7, label: 'label.loadbalancing', available: this.networks.length > 0 },
         { id: 8, label: 'label.security.groups', available: this.showSecurityGroupSection },
         { id: 9, label: 'label.ovf.properties', available: hasTemplateProperties },
-        { id: 10, label: 'label.scaleup.policies' },
-        { id: 11, label: 'label.scaledown.policies' },
+        { id: 10, label: 'label.vm.wizard.stage.scale.out' },
+        { id: 11, label: 'label.vm.wizard.stage.scale.in' },
         { id: 12, label: 'label.vm.wizard.advanced' },
         { id: 14, label: 'label.license.agreements', available: hasTemplateLicenses }
       ].filter(stage => !('available' in stage) || stage.available)
     },
     wizardStepIds () {
-      return new Set(this.wizardStages.map(stage => stage.id))
+      return new Set(this.wizardSections.map(section => section.id))
     },
     creationScope () { return autoScaleCreationScope(window.location.origin, this.$store.getters.userInfo, this.$store.getters.project) },
     canQueryCreation () { return Boolean(this.$store.getters.apis.queryAutoScaleCreationRequest && this.$store.getters.apis.queryAsyncJobResult) },
@@ -2772,7 +2807,7 @@ export default {
         }
 
         // advanced settings
-        createVmGroupData.keypairs = this.sshKeyPairs.join(',')
+        createVmGroupData.keypairs = (this.sshKeyPairs || []).join(',')
         createVmGroupData.affinitygroupids = (values.affinitygroupids || []).join(',')
         const isUserdataAllowed = !this.userdataDefaultOverridePolicy || (this.userdataDefaultOverridePolicy === 'ALLOWOVERRIDE' && this.doUserdataOverride) || (this.userdataDefaultOverridePolicy === 'APPEND' && this.doUserdataAppend)
         if (isUserdataAllowed && values.userdata && values.userdata.length > 0) {
@@ -3339,33 +3374,44 @@ export default {
     display: none;
   }
 
+  .form.autoscale-policy-toolbar {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .autoscale-policy-select { flex: 1 1 200px; min-width: 0; max-width: 100%; }
+
   .form {
     display: flex;
-    margin-right: -20px;
+    flex-wrap: wrap;
+    gap: 12px;
     margin-bottom: 20px;
     flex-direction: column;
-    align-items: flex-start;
 
     @media (min-width: 760px) {
       flex-direction: row;
+      align-items: flex-start;
+    }
+
+    > .ant-form-item {
+      min-width: 0;
+      max-width: 100%;
     }
 
     &__item {
       display: flex;
       flex-direction: column;
-      flex: 1;
-      padding-right: 20px;
-      margin-bottom: 20px;
+      min-width: 0;
 
       @media (min-width: 760px) {
-        margin-bottom: 0;
+        flex: 1 1 124px;
       }
 
       input,
       .ant-select {
         margin-top: auto;
       }
-
     }
 
     &__label {

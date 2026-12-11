@@ -77,8 +77,9 @@ public class StaticConsoleProxyManager extends AgentBasedConsoleProxyManager imp
             _sslEnabled = true;
         }
         int defaultPort = 8088;
-        if (_sslEnabled)
-            defaultPort = 8443;
+        if (_sslEnabled) {
+            defaultPort = NumbersUtil.parseInt(_configDao.getValue(ConsoleProxyWssPort.key()), ConsoleProxyManager.DEFAULT_PROXY_WSS_PORT);
+        }
         _consoleProxyUrlPort = NumbersUtil.parseInt(_configDao.getValue("consoleproxy.static.port"), defaultPort);
 
         _resourceMgr.registerResourceStateAdapter(this.getClass().getSimpleName(), this);

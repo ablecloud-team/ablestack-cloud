@@ -3821,6 +3821,34 @@
       }
     ]
   },
+  "consoleproxy.http.port": {
+    "description": [
+      {
+        "enSource": "HTTP port used by console proxy VM viewer",
+        "ko": "콘솔 프록시 가상머신 뷰어에서 사용할 HTTP 포트입니다."
+      }
+    ],
+    "displaytext": [
+      {
+        "enSource": "Console proxy HTTP port",
+        "ko": "콘솔 프록시 HTTP 포트"
+      }
+    ]
+  },
+  "consoleproxy.https.port": {
+    "description": [
+      {
+        "enSource": "HTTPS port used by console proxy VM viewer when SSL is enabled",
+        "ko": "TLS가 활성화된 경우 콘솔 프록시 가상머신 뷰어에서 사용할 HTTPS 포트입니다."
+      }
+    ],
+    "displaytext": [
+      {
+        "enSource": "Console proxy HTTPS port",
+        "ko": "콘솔 프록시 HTTPS 포트"
+      }
+    ]
+  },
   "consoleproxy.launch.max": {
     "description": [
       {
@@ -3944,6 +3972,34 @@
       {
         "enSource": "Consoleproxy url domain",
         "ko": "콘솔 프록시 URL 도메인"
+      }
+    ]
+  },
+  "consoleproxy.ws.port": {
+    "description": [
+      {
+        "enSource": "WebSocket (WS) port used by console proxy VM noVNC server",
+        "ko": "콘솔 프록시 가상머신 noVNC 서버에서 사용할 WebSocket(WS) 포트입니다."
+      }
+    ],
+    "displaytext": [
+      {
+        "enSource": "Console proxy WebSocket port",
+        "ko": "콘솔 프록시 WebSocket 포트"
+      }
+    ]
+  },
+  "consoleproxy.wss.port": {
+    "description": [
+      {
+        "enSource": "Secure WebSocket (WSS) port used by console proxy VM noVNC server when SSL is enabled",
+        "ko": "TLS가 활성화된 경우 콘솔 프록시 가상머신 noVNC 서버에서 사용할 보안 WebSocket(WSS) 포트입니다."
+      }
+    ],
+    "displaytext": [
+      {
+        "enSource": "Console proxy WSS port",
+        "ko": "콘솔 프록시 WSS 포트"
       }
     ]
   },

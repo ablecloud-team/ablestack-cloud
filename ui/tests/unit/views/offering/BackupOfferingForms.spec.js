@@ -143,6 +143,27 @@ test.each(['ablestack-netbackup', 'ablestack-veeam'])('%s imports its external I
   expect(postAPI).toHaveBeenCalledWith('importBackupOffering', expect.objectContaining({ provider, zoneid: 'zone-a', externalid, allowuserdrivenbackups: false }))
 })
 
+test('Commvault import leaves Plan retention to its Web UI', async () => {
+  const ctx = context(ImportOffering, 'ablestack-commvault')
+  mockLists(['plan-1'])
+  await ctx.fetchExternal('zone-a', 'ablestack-commvault')
+  ctx.form.externalid = 'plan-1'
+  postAPI.mockResolvedValue({ importbackupofferingresponse: { jobid: 'job' } })
+  await ctx.handleSubmit()
+  expect(postAPI).toHaveBeenCalledWith('importBackupOffering', expect.objectContaining({ provider: 'ablestack-commvault', externalid: 'plan-1' }))
+  expect(postAPI.mock.calls[0][1]).not.toHaveProperty('retentionperiod')
+})
+
+test('editing an existing Commvault offering does not resubmit its old Mold retention', async () => {
+  const ctx = context(UpdateOffering, 'ablestack-commvault', { $notification: { success: jest.fn() } })
+  ctx.resource.retentionperiod = '7'
+  getAPI.mockResolvedValue({ updatebackupofferingresponse: {} })
+  ctx.handleSubmit({ preventDefault: jest.fn() })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(getAPI).toHaveBeenCalledWith('updateBackupOffering', expect.objectContaining({ id: 'source' }))
+  expect(getAPI.mock.calls[0][1]).not.toHaveProperty('retentionperiod')
+})
+
 test('NetBackup can be cloned to an unregistered destination Zone with the same fixed ID', async () => {
   const ctx = context(CloneOffering, 'ablestack-netbackup', { selectedZoneId: 'zone-b' })
   ctx.zones.opts = [{ name: 'Zone B', id: 'zone-b' }]
@@ -168,6 +189,7 @@ test.each(['ablestack-veeam', 'ablestack-netbackup', 'ablestack-commvault', 'vee
     global: { mocks: { $t: key => key, $getApiParams: () => new Proxy({}, { get: () => ({ description: '' }) }) }, stubs: { TooltipLabel: true } }
   })
   expect(wrapper.find('button[role="switch"]').exists()).toBe(['veeam', 'ablestack-nas'].includes(provider))
+  expect(wrapper.find('input[type="number"]').exists()).toBe(false)
   wrapper.unmount()
 })
 
@@ -179,4 +201,8 @@ test('every new message has English and Korean text and Commvault messages stay 
   }
   expect(ko['message.error.import.backup.offering']).toContain('Commvault')
   expect(context(ImportOffering, 'ablestack-nas').existingOfferingMessage).not.toContain('Commvault')
+})
+
+test('backup offering details do not display a Mold retention policy', () => {
+  expect(offerings.children.find(section => section.name === 'backupoffering').details).not.toContain('retentionperiod')
 })

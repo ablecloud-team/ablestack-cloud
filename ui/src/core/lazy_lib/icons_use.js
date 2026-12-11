@@ -93,6 +93,7 @@ import {
   FilterOutlined,
   FilterTwoTone,
   FileAddOutlined,
+  FileSearchOutlined,
   FireOutlined,
   FlagOutlined,
   FolderAddOutlined,
@@ -276,6 +277,7 @@ export default {
     app.component('EyeInvisibleOutlined', EyeInvisibleOutlined)
     app.component('EyeOutlined', EyeOutlined)
     app.component('FileAddOutlined', FileAddOutlined)
+    app.component('FileSearchOutlined', FileSearchOutlined)
     app.component('FieldTimeOutlined', FieldTimeOutlined)
     app.component('FileDoneOutlined', FileDoneOutlined)
     app.component('FileProtectOutlined', FileProtectOutlined)

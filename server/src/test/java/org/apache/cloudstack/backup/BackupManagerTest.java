@@ -3045,6 +3045,24 @@ public class BackupManagerTest {
     }
 
     @Test
+    public void testConfirmedMissingFullReportsPartialCatalogDespiteAnotherQueryError() {
+        Map<String, String> details = new HashMap<>();
+        details.put(ThirdPartyBackupManifest.MODE_KEY, ThirdPartyBackupManifest.VOLUME_MODE);
+        details.put(ThirdPartyBackupManifest.CATALOG_KEY, gson.toJson(Map.of(
+                "state", "PARTIAL", "missing", List.of("/staging/full.qcow2"),
+                "error", "Another artifact query is unavailable")));
+        details.put(ThirdPartyBackupManifest.CATALOG_FAILURE_KEY, "Required Full image is missing");
+        BackupVO backup = cleanedFailedVolumeBackup(details);
+
+        BackupResponse response = backupManager.createBackupResponse(backup, false);
+
+        com.google.gson.JsonObject json = gson.toJsonTree(response).getAsJsonObject();
+        assertEquals("Failed", json.get("status").getAsString());
+        assertEquals("PARTIAL", json.get("catalogstate").getAsString());
+        assertFalse(json.get("restoreavailable").getAsBoolean());
+    }
+
+    @Test
     public void testLegacySyncCannotRemoveExpiredVolumeBackupBeforeCoordinatorCleanup() {
         Map<String, String> details = Map.of(ThirdPartyBackupManifest.MODE_KEY, ThirdPartyBackupManifest.VOLUME_MODE);
         BackupVO backup = cleanedFailedVolumeBackup(details);

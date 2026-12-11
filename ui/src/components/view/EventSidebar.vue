@@ -23,7 +23,7 @@
     :style="{ height: currentHeight + 'px' }"
     aria-label="Activity panel">
     <div
-      class="bottom-activity-panel__resize-handle"
+      class="bottom-activity-panel__resize-handle workspace-resize-handle"
       role="separator"
       aria-orientation="horizontal"
       :aria-valuemin="minHeight"
@@ -33,7 +33,7 @@
       @dblclick="resetHeight"
       @keydown="onResizeKeydown"
       @pointerdown="startResize">
-      <span aria-hidden="true"></span>
+      <span class="workspace-resize-grip" aria-hidden="true"></span>
     </div>
 
     <header class="bottom-activity-panel__header">
@@ -442,24 +442,6 @@ export default {
     left: 0;
     height: 6px;
     cursor: ns-resize;
-    display: flex;
-    justify-content: center;
-    align-items: center;
-
-    span {
-      width: 42px;
-      height: 2px;
-      border-radius: 1px;
-      background: var(--ui-border);
-      opacity: 0;
-      transition: opacity 0.15s ease;
-    }
-
-    &:hover span,
-    &:focus span {
-      opacity: 1;
-      background: var(--ui-focus);
-    }
   }
 
   &__header {

@@ -19,15 +19,23 @@ package com.cloud.consoleproxy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.apache.cloudstack.framework.config.ConfigKey;
+import org.apache.cloudstack.framework.config.impl.ConfigDepotImpl;
+import org.apache.cloudstack.framework.security.keystore.KeystoreDao;
+import org.apache.cloudstack.framework.security.keystore.KeystoreVO;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.cloud.hypervisor.Hypervisor;
 import com.cloud.offering.ServiceOffering;
@@ -45,6 +53,9 @@ public class ConsoleProxyManagerImplTest {
 
     @Mock
     private ConsoleProxyDao consoleProxyDao;
+
+    @Mock
+    private KeystoreDao keystoreDao;
 
     @Mock
     private AccountManager accountManager;
@@ -103,5 +114,60 @@ public class ConsoleProxyManagerImplTest {
         assertEquals(template.getHypervisorType(), result.getHypervisorType());
         assertEquals(template.getGuestOSId(), result.getGuestOSId());
         assertEquals(template.isDynamicallyScalable(), result.isDynamicallyScalable());
+    }
+
+    @Test
+    public void testCustomConsoleProxyPorts() {
+        assertEquals(10088, ConsoleProxyManager.DEFAULT_PROXY_URL_PORT);
+        assertEquals(10443, ConsoleProxyManager.DEFAULT_PROXY_HTTPS_PORT);
+        assertEquals(18080, ConsoleProxyManager.DEFAULT_PROXY_WS_PORT);
+        assertEquals(18443, ConsoleProxyManager.DEFAULT_PROXY_WSS_PORT);
+
+        ReflectionTestUtils.setField(consoleProxyManager, "_ksDao", keystoreDao);
+        ConfigDepotImpl originalDepot = (ConfigDepotImpl) ReflectionTestUtils.getField(ConsoleProxyManager.ConsoleProxySslEnabled, "s_depot");
+        ConfigDepotImpl depot = mock(ConfigDepotImpl.class);
+        ConfigKey.init(depot);
+        try {
+            // Fresh install defaults
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyHttpPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("10088");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyHttpsPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("10443");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyWsPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("18080");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyWssPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("18443");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxySslEnabled.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("false", "true", "false", "true");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyUrlDomain.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("console.example.com");
+            when(keystoreDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME)).thenReturn(mock(KeystoreVO.class));
+
+            assertEquals(10088, consoleProxyManager.getHttpPort(1L));
+            assertEquals(10443, consoleProxyManager.getHttpsPort(1L));
+            assertEquals(18080, consoleProxyManager.getWsPort(1L));
+            assertEquals(18443, consoleProxyManager.getWssPort(1L));
+            assertEquals(18080, consoleProxyManager.getVncPort(1L));
+            assertEquals(18443, consoleProxyManager.getVncPort(1L));
+
+            // Preserved legacy values for upgraded installations
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyHttpPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("80");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyHttpsPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("443");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyWsPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("8080");
+            when(depot.getConfigStringValue(eq(ConsoleProxyManager.ConsoleProxyWssPort.key()), eq(ConfigKey.Scope.Zone), anyLong()))
+                    .thenReturn("8443");
+
+            assertEquals(80, consoleProxyManager.getHttpPort(1L));
+            assertEquals(443, consoleProxyManager.getHttpsPort(1L));
+            assertEquals(8080, consoleProxyManager.getWsPort(1L));
+            assertEquals(8443, consoleProxyManager.getWssPort(1L));
+            assertEquals(8080, consoleProxyManager.getVncPort(1L));
+            assertEquals(8443, consoleProxyManager.getVncPort(1L));
+        } finally {
+            ConfigKey.init(originalDepot);
+        }
     }
 }

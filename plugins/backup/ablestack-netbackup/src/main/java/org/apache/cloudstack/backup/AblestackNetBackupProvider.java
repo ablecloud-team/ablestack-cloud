@@ -2698,10 +2698,10 @@ public class AblestackNetBackupProvider extends AdapterBase implements BackupPro
     private void protectVolumeRetention(Backup backup, int preparationSeconds, boolean finalizing) {
         NetBackupChainRetention retention = new NetBackupChainRetention(getClient(backup.getZoneId()), backupDao, backupDetailsDao);
         ThirdPartyBackupCopies.State copies = ThirdPartyBackupCopies.read(backup);
-        retention.protectRecovery(backup, preparationSeconds, finalizing, copies == null ? null : copies.restoreScope);
+        retention.protectAvailableRecovery(backup, preparationSeconds, finalizing, copies == null ? null : copies.restoreScope);
         if (ThirdPartyBackupManifest.fromJson(backup.getDetail(ThirdPartyBackupManifest.DETAIL_KEY)).isComplete()
                 && StringUtils.isNotBlank(backup.getDetail(ThirdPartyBackupRestore.PLAN_KEY))) {
-            retention.protectRestoreDefaults(backup, preparationSeconds);
+            retention.protectAvailableRestoreDefaults(backup, preparationSeconds);
         }
         if (backup.getStatus() == Backup.Status.BackingUp && !finalizing) {
             try { retention.protect(backup, preparationSeconds, false); }

@@ -66,8 +66,7 @@ import com.cloud.vm.dao.VMInstanceDao;
 public class BackupScheduleRetentionTest {
     @Parameterized.Parameters(name = "{0}")
     public static Collection<Object[]> providers() {
-        return Arrays.asList(new Object[][] {{"ablestack-netbackup"}, {"ablestack-veeam"},
-                {"ablestack-commvault"}, {"ablestack-nas"}, {"another-provider"}});
+        return Arrays.asList(new Object[][] {{"ablestack-nas"}, {"another-provider"}});
     }
 
     private final String provider;

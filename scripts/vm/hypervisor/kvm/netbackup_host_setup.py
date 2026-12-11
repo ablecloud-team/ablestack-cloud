@@ -34,7 +34,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
@@ -164,8 +164,12 @@ def invoke_mold_api(method: str, command_name: str, params: dict[str, str], mold
         "Accept": "application/json",
         "Content-type": "application/x-www-form-urlencoded",
     })
+    request_options = {"timeout": 300}
+    if urlsplit(mold_url).scheme == "https":
+        # Temporary Host-to-Mold API transport until these calls move to Agent commands.
+        request_options["context"] = ssl._create_unverified_context()
     try:
-        with urlopen(request, timeout=300) as response:
+        with urlopen(request, **request_options) as response:
             raw = response.read().decode("utf-8")
     except HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")

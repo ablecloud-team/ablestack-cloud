@@ -227,9 +227,12 @@ class VeeamScriptDeploymentTest(unittest.TestCase):
             self.assertNotIn(self.args.veeam_script_dir, arguments[-1])
             encoded = arguments[-1].split()[-1]
             bootstrap = base64.b64decode(encoded).decode("utf-16-le")
-            self.assertIn("[Console]::In.ReadToEnd()", bootstrap)
+            self.assertNotIn("ReadToEnd()", bootstrap)
+            self.assertIn("$reader.ReadLine()", bootstrap)
             self.assertIn("[scriptblock]::Create($p.program)", bootstrap)
-            payload = json.loads(options["input"])
+            length, body = options["input"].split("\n", 1)
+            self.assertEqual(int(length), len(body))
+            payload = json.loads(body)
             self.assertEqual(deploy.WINDOWS_PROGRAM, payload["program"])
             files = [dict(name=entry["name"], sha256=entry["sha256"], changed=True) for entry in reversed(payload["files"])]
             return subprocess.CompletedProcess(arguments, 0, deploy.RESULT_PREFIX + json.dumps(dict(platform="windows", directory=payload["directory"], files=files)), "")
@@ -242,11 +245,13 @@ class VeeamScriptDeploymentTest(unittest.TestCase):
     def test_powershell_installer_round_trip(self):
         # PowerShell's filesystem APIs can also run on a developer/CI Linux or macOS host.
         def powershell(arguments, **options):
-            payload = json.loads(options["input"])
+            length, body = options["input"].split("\n", 1)
+            self.assertEqual(int(length), len(body))
+            payload = json.loads(body)
             payload["program"] = deploy.WINDOWS_PROGRAM.replace("[Environment]::OSVersion.Platform", "[PlatformID]::Win32NT")
-            bootstrap = "$ErrorActionPreference='Stop';try{$p=[Console]::In.ReadToEnd()|ConvertFrom-Json;& ([scriptblock]::Create($p.program))}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}"
             return RUN([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                        base64.b64encode(bootstrap.encode("utf-16-le")).decode()], input=json.dumps(payload), text=True, capture_output=True, timeout=15)
+                        base64.b64encode(deploy.windows_bootstrap().encode("utf-16-le")).decode()],
+                       input=deploy.windows_payload(payload), text=True, capture_output=True, timeout=15)
         with patch.object(deploy.subprocess, "run", side_effect=powershell), \
                 patch.object(deploy, "deployment_directory", return_value=("windows", str(self.server))):
             first = deploy.deploy_hooks(self.args, self.etc, self.host)
@@ -307,8 +312,9 @@ class VeeamDeploymentConfigurationTest(unittest.TestCase):
         with patch.object(deploy.subprocess, "run", side_effect=transport):
             status, output = self.run_config()
         self.assertEqual(0, status, output)
-        self.assertIn("Veeam UI Pre-job: " + str(self.server / "veeam-ablecube1-pre-notify.sh"), output)
-        self.assertIn("Veeam UI Post-job: " + str(self.server / "veeam-ablecube1-post-notify.sh"), output)
+        self.assertIn("Veeam Pre-job: " + str(self.server / "veeam-ablecube1-pre-notify.sh"), output)
+        self.assertIn("Veeam Post-job: " + str(self.server / "veeam-ablecube1-post-notify.sh"), output)
+        self.assertIn("Select both scripts under Guest Processing", output)
         for hook in ("pre", "post"):
             wrapper = self.server / ("veeam-ablecube1-" + hook + "-notify.sh")
             self.assertEqual((self.locations["etc"] / wrapper.name).read_bytes(), wrapper.read_bytes())
@@ -344,6 +350,119 @@ class VeeamDeploymentConfigurationTest(unittest.TestCase):
         self.assertIn("--veeam-ssh-key", output)
         self.assertFalse(self.api.calls)
         self.assertFalse(self.locations["etc"].exists())
+
+    def test_windows_configuration_enables_agent_hooks_after_copy(self):
+        options = self.options[:-1] + ["C:/ablestack/veeam/veeam-ablecube1"]
+        files = [dict(path="C:\\ablestack\\veeam\\veeam-ablecube1\\veeam-ablecube1-" + hook + "-notify.sh", changed=True)
+                 for hook in ("pre", "post")]
+        with patch.object(config, "deploy_hooks", return_value=files), \
+                patch.object(config, "configure_agent_hooks", return_value=True) as configure:
+            status, output = self.run_config(options=options)
+        self.assertEqual(0, status, output)
+        configure.assert_called_once()
+        self.assertIn("enabled and verified", output)
+
+    def test_windows_configuration_failure_does_not_claim_success(self):
+        options = self.options[:-1] + ["C:/ablestack/veeam/veeam-ablecube1"]
+        files = [dict(path="C:\\ablestack\\veeam\\veeam-ablecube1\\veeam-ablecube1-" + hook + "-notify.sh", changed=True)
+                 for hook in ("pre", "post")]
+        with patch.object(config, "deploy_hooks", return_value=files), \
+                patch.object(config, "configure_agent_hooks", side_effect=deploy.ScriptDeploymentError("wrong Agent settings")):
+            status, output = self.run_config(options=options)
+        self.assertEqual(1, status)
+        self.assertIn("FAILED at configure Veeam Agent Pre/Post scripts", output)
+        self.assertNotIn("DONE:", output)
+
+
+class VeeamAgentHookConfigTest(unittest.TestCase):
+    def setUp(self):
+        self.args = SimpleNamespace(veeam_script_dir="C:/ablestack/veeam/Job", veeam_host="veeam.test",
+                                    veeam_ssh_user="administrator", veeam_ssh_key="", veeam_password="synthetic-password",
+                                    job_name="veeam-ablecube1", admin_apikey="synthetic-api-key",
+                                    admin_secretkey="synthetic-api-secret")
+        self.host = {"name": "ablecube1"}
+        self.files = [dict(path="C:\\ablestack\\veeam\\Job\\veeam-ablecube1-" + hook + "-notify.sh", changed=True)
+                      for hook in ("pre", "post")]
+
+    def test_ssh_payload_configures_guest_scripts_not_server_scripts(self):
+        def transport(arguments, **options):
+            self.assertLess(len(arguments[-1]), 2000)
+            self.assertTrue(arguments[-1].startswith('"C:\\Program Files\\PowerShell\\7\\pwsh.exe"'))
+            self.assertNotIn(self.args.veeam_password, " ".join(arguments) + options["input"])
+            length, body = options["input"].split("\n", 1)
+            self.assertEqual(int(length), len(body))
+            payload = json.loads(body)
+            self.assertEqual(deploy.WINDOWS_JOB_PROGRAM, payload["program"])
+            self.assertEqual(self.files[0]["path"], payload["pre"])
+            self.assertEqual(self.files[1]["path"], payload["post"])
+            return subprocess.CompletedProcess(arguments, 0, deploy.JOB_RESULT_PREFIX + json.dumps(
+                dict(job=payload["job"], host=payload["host"], configured=True)), "")
+        with patch.object(deploy.subprocess, "run", side_effect=transport):
+            self.assertTrue(deploy.configure_agent_hooks(self.args, self.host, self.files))
+        self.assertIn("Set-VBRApplicationProcessingOptions", deploy.WINDOWS_JOB_PROGRAM)
+        self.assertIn("Set-VBRScriptProcessingOptions", deploy.WINDOWS_JOB_PROGRAM)
+        self.assertNotIn("Set-VBRJobScriptOptions", deploy.WINDOWS_JOB_PROGRAM)
+
+    def test_missing_or_false_receipt_cannot_confirm_configuration(self):
+        for output in ("", deploy.JOB_RESULT_PREFIX + '{"job":"veeam-ablecube1","host":"ablecube1","configured":false}'):
+            with self.subTest(output=output), patch.object(deploy.subprocess, "run",
+                                                      return_value=subprocess.CompletedProcess([], 0, output, "")):
+                with self.assertRaisesRegex(deploy.ScriptDeploymentError, "Cannot verify"):
+                    deploy.configure_agent_hooks(self.args, self.host, self.files)
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is not installed")
+    def test_guest_processing_replaces_previous_hooks_and_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            paths = [str(Path(temporary) / ("hook-" + hook + ".sh")) for hook in ("pre", "post")]
+            for path in paths:
+                Path(path).write_text("hook")
+            harness = r'''
+function Import-Module { param($Name) }
+$script:updates = 0
+$script:job = [pscustomobject]@{
+  Name='veeam-ablecube1'; Id='job-id'; ApplicationProcessingEnabled=$false
+  ApplicationProcessingOptions=@([pscustomobject]@{
+    BackupObject=[pscustomobject]@{Name='ablecube1'}; Enabled=$false; ScriptProcessingOptions=$null
+  })
+}
+function Get-VBRComputerBackupJob { $script:job }
+function Get-VBRComputerBackupJobSession { @() }
+function New-VBRScriptProcessingOptions {
+  param($ProcessingAction,$ScriptPreJobCommand,$ScriptPostJobCommand)
+  [pscustomobject]@{ProcessingAction=$ProcessingAction; ScriptPreJobCommand=$ScriptPreJobCommand; ScriptPostJobCommand=$ScriptPostJobCommand}
+}
+function Set-VBRScriptProcessingOptions {
+  param($Options,$ProcessingAction,$ScriptPreJobCommand,$ScriptPostJobCommand)
+  $Options.ProcessingAction=$ProcessingAction
+  $Options.ScriptPreJobCommand=$ScriptPreJobCommand
+  $Options.ScriptPostJobCommand=$ScriptPostJobCommand
+  $Options
+}
+function Set-VBRApplicationProcessingOptions {
+  param($Options,$ScriptProcessingOptions,[switch]$Enable)
+  $Options.ScriptProcessingOptions=$ScriptProcessingOptions; $Options.Enabled=$true; $Options
+}
+function Set-VBRComputerBackupJob {
+  param($Job,$ApplicationProcessingOptions,[switch]$EnableApplicationProcessing)
+  $script:updates++; $Job.ApplicationProcessingOptions=@($ApplicationProcessingOptions); $Job.ApplicationProcessingEnabled=$true
+}
+'''
+            previous = "[pscustomobject]@{ProcessingAction='IgnoreErrors'; ScriptPreJobCommand='old-pre'; ScriptPostJobCommand='old-post'; ScriptPrefreezeCommand='keep-freeze'}"
+            for old_scripts in ("$null", previous):
+                with self.subTest(old_scripts=old_scripts):
+                    setup = harness.replace("ScriptProcessingOptions=$null", "ScriptProcessingOptions=" + old_scripts)
+                    payload = dict(job=self.args.job_name, host=self.host["name"], pre=paths[0], post=paths[1],
+                                   program=setup + deploy.WINDOWS_JOB_PROGRAM + deploy.WINDOWS_JOB_PROGRAM +
+                                   "[Console]::Out.WriteLine('UPDATES=' + $script:updates);" +
+                                   "[Console]::Out.WriteLine('FREEZE=' + $script:job.ApplicationProcessingOptions[0].ScriptProcessingOptions.ScriptPrefreezeCommand)")
+                    result = RUN([shutil.which("pwsh"), "-NoProfile", "-NonInteractive", "-EncodedCommand",
+                                  base64.b64encode(deploy.windows_bootstrap().encode("utf-16-le")).decode()],
+                                 input=deploy.windows_payload(payload), text=True, capture_output=True, timeout=30)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(2, result.stdout.count(deploy.JOB_RESULT_PREFIX))
+                    self.assertIn("UPDATES=1", result.stdout)
+                    if old_scripts != "$null":
+                        self.assertIn("FREEZE=keep-freeze", result.stdout)
 
 
 if __name__ == "__main__":

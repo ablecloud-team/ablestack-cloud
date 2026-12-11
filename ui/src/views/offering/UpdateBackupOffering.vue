@@ -44,29 +44,6 @@
         </template>
         <a-switch v-model:checked="form.allowuserdrivenbackups"/>
       </a-form-item>
-      <a-form-item name="retentionperiod" ref="retentionperiod" v-if="resource.provider==='ablestack-commvault'">
-        <template #label>
-          <tooltip-label :title="$t('label.retentionperiod')" :tooltip="apiParams.retentionperiod.description"/>
-        </template>
-        <a-input-group compact>
-          <a-input
-            ref="retentionInput"
-            v-if="form.retentionPeriodUnit !== 'Infinite'"
-            v-model:value="form.retentionPeriodValue"
-            style="width: 50%"
-            type="number"
-            min="1"/>
-          <a-select
-            v-model:value="form.retentionPeriodUnit"
-            :style="form.retentionPeriodUnit === 'Infinite' ? 'width: 100%' : 'width: 50%'">
-            <a-select-option value="Day">{{ $t('label.day') }}</a-select-option>
-            <a-select-option value="Week">{{ $t('label.week') }}</a-select-option>
-            <a-select-option value="Month">{{ $t('label.month') }}</a-select-option>
-            <a-select-option value="Years">{{ $t('label.years') }}</a-select-option>
-            <a-select-option value="Infinite">{{ $t('label.infinite') }}</a-select-option>
-          </a-select>
-        </a-input-group>
-      </a-form-item>
       <div :span="24" class="action-button">
         <a-button @click="closeAction">{{ this.$t('label.cancel') }}</a-button>
         <a-button :loading="loading" ref="submit" type="primary" @click="handleSubmit">{{ this.$t('label.ok') }}</a-button>
@@ -108,23 +85,6 @@ export default {
     showUserDrivenBackupsField () {
       const provider = (this.resource.provider || '').toLowerCase()
       return !['ablestack-commvault', 'ablestack-netbackup', 'ablestack-veeam'].includes(provider)
-    },
-    retentionPeriodInDays () {
-      const value = parseInt(this.form.retentionPeriodValue)
-      switch (this.form.retentionPeriodUnit) {
-        case 'Day':
-          return value
-        case 'Week':
-          return value * 7
-        case 'Month':
-          return value * 30
-        case 'Years':
-          return value * 365
-        case 'Infinite':
-          return -1
-        default:
-          return value
-      }
     }
   },
   methods: {
@@ -133,29 +93,9 @@ export default {
       this.form = reactive({
         name: this.resource.name,
         description: this.resource.description,
-        allowuserdrivenbackups: this.resource.allowuserdrivenbackups,
-        retentionPeriodValue: this.resource.retentionperiod,
-        retentionPeriodUnit: 'Day'
+        allowuserdrivenbackups: this.resource.allowuserdrivenbackups
       })
-      this.rules = reactive({
-        retentionperiod: [{
-          validator: (rule, value) => {
-            if (this.form.retentionPeriodUnit === 'Infinite') {
-              return Promise.resolve()
-            }
-            if (!this.form.retentionPeriodValue || this.form.retentionPeriodValue === '') {
-              return Promise.reject(this.$t('message.error.required.input'))
-            }
-            return Promise.resolve()
-          }
-        }]
-      })
-    },
-    forceUpdateRetentionValue () {
-      if (this.$refs.retentionInput) {
-        const inputValue = this.$refs.retentionInput.$el.querySelector('input').value
-        this.form.retentionPeriodValue = inputValue
-      }
+      this.rules = reactive({})
     },
     handleSubmit (e) {
       e.preventDefault()
@@ -166,9 +106,6 @@ export default {
         for (const key in values) {
           const input = values[key]
           params[key] = input
-        }
-        if (this.resource.provider === 'ablestack-commvault') {
-          params.retentionperiod = this.retentionPeriodInDays
         }
         params.id = this.resource.id
         if (this.showUserDrivenBackupsField) {

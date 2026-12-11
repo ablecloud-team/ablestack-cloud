@@ -50,4 +50,9 @@ public final class BackupProviderNameUtils {
     public static boolean isVeeamFamily(final String providerName) {
         return ABLESTACK_VEEAM.equalsIgnoreCase(providerName);
     }
+
+    /** These providers own physical retention; Mold must never prune by schedule count. */
+    public static boolean isExternalRetentionManaged(final String providerName) {
+        return isNetBackupFamily(providerName) || isVeeamFamily(providerName) || isCommvaultFamily(providerName);
+    }
 }

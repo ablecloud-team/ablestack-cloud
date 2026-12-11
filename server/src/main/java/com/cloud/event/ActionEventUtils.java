@@ -100,8 +100,12 @@ public class ActionEventUtils {
     }
 
     public static Long onActionEvent(Long userId, Long accountId, Long domainId, String type, String description, Long resourceId, String resourceType) {
+        return onActionEvent(userId, accountId, domainId, null, type, description, resourceId, resourceType);
+    }
+
+    public static Long onActionEvent(Long userId, Long accountId, Long domainId, String level, String type, String description, Long resourceId, String resourceType) {
         Ternary<Long, String, String> resourceDetails = getResourceDetails(resourceId, resourceType, type);
-        Event event = persistActionEvent(userId, accountId, domainId, null, type, Event.State.Completed,
+        Event event = persistActionEvent(userId, accountId, domainId, level, type, Event.State.Completed,
                 true, description, resourceDetails.first(), resourceDetails.third(), null);
         publishOnEventBus(event, userId, accountId, domainId, EventCategory.ACTION_EVENT.getName(), type,
                 com.cloud.event.Event.State.Completed, description, resourceDetails.second(), resourceDetails.third());

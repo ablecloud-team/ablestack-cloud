@@ -28,12 +28,12 @@ jest.mock('@/api', () => ({ getAPI: jest.fn(), postAPI: jest.fn() }))
 const response = (cmd, value) => ({ [cmd.toLowerCase() + 'response']: value })
 const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }
 const id = 'vm-1173'
-const catalog = { status: 'MATCHED', isoId: 'tools', zoneId: 'zone', name: 'Tools', isoFamily: 'ubuntu', arch: 'x86_64' }
+const catalog = { status: 'MATCHED', isoId: 'tools', zoneId: 'zone', name: 'Tools', isoFamily: 'ubuntu', arch: 'x86_64', revision: 'revision' }
 let vm, cap, selected, media, snapshot, poll
 const wrappers = []
-function mount (props = {}, apis = { attachIso: {} }) {
+function mount (props = {}, apis = { attachVmProcessToolsIso: {} }) {
   const wrapper = shallowMount(Dialog, {
-    props: { visible: true, resource: { id, name: 'Test VM' }, catalog: selected, ...props },
+    props: { visible: true, resource: { id, name: 'Test VM' }, ...props },
     global: { mocks: { $t: key => key, $route: { path: '/vm/' + id }, $pollJob: (...args) => poll(...args), $store: { getters: { apis, userInfo: { id: 'admin' }, project: {} }, state: { user: { token: 'token' } } } } }
   })
   wrappers.push(wrapper)
@@ -55,10 +55,10 @@ beforeEach(() => {
 })
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()); jest.useRealTimers() })
 
-test('reuses attachIso jobs, preserves the existing ISO and waits for guest installation', async () => {
+test('uses a revision-bound attach job, preserves the existing ISO and waits for guest installation', async () => {
   const wrapper = mount(); await wrapper.vm.open(); await wrapper.vm.attach()
   expect(postAPI).toHaveBeenCalledTimes(1)
-  expect(postAPI).toHaveBeenCalledWith('attachIso', { virtualmachineid: id, id: 'tools' })
+  expect(postAPI).toHaveBeenCalledWith('attachVmProcessToolsIso', { virtualmachineid: id, id: 'tools', revision: 'revision', osconfirmed: false })
   expect(vm.isos.map(iso => iso.id)).toEqual(['original', 'tools'])
   expect(wrapper.vm.stage).toBe('INSTALL_PENDING')
   expect(wrapper.emitted('verified')).toBeUndefined()
@@ -77,10 +77,21 @@ test.each([
   expect(postAPI).not.toHaveBeenCalled()
 })
 
-test('denies missing API permission before media access', async () => {
+test('denies missing API permission before looking up an executable ISO', async () => {
   const wrapper = mount({}, {}); await wrapper.vm.open(); await wrapper.vm.attach()
   expect(wrapper.vm.error).toBe('message.vmprocess.tools.permission')
-  expect(getAPI).not.toHaveBeenCalled(); expect(postAPI).not.toHaveBeenCalled()
+  expect(getAPI.mock.calls.some(([command]) => command === 'listIsos')).toBe(false)
+  expect(postAPI).not.toHaveBeenCalled()
+})
+
+test('checks the latest catalog after a deleted ISO is replaced', async () => {
+  selected = { status: 'DELETED', zoneName: 'Test zone', isoFamily: 'ubuntu' }
+  const wrapper = mount(); await wrapper.vm.open()
+  expect(wrapper.vm.error).toBe('message.vmprocess.tools.catalog.deleted')
+  selected = { ...catalog }
+  await wrapper.vm.open()
+  expect(wrapper.vm.stage).toBe('SELECT')
+  expect(wrapper.vm.catalog.revision).toBe('revision')
 })
 
 test('requires actual OS confirmation for a registered Windows installation hint', async () => {

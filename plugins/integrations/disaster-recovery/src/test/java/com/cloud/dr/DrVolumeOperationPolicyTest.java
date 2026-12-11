@@ -153,6 +153,24 @@ public class DrVolumeOperationPolicyTest {
     }
 
     @Test
+    public void archivedVolumeClaimRequiresCompletedRelease() {
+        protectDetachedReplica();
+        when(planDao.findById(PLAN)).thenReturn(null);
+        when(planDao.findByIdIncludingRemoved(PLAN)).thenReturn(plan);
+        when(plan.getRemoved()).thenReturn(new Date());
+        when(plan.getState()).thenReturn(DrConstants.PLAN_STATE_UNPROTECTED);
+        when(plan.getAdminState()).thenReturn(DrConstants.ADMIN_STATE_DISABLED);
+        assertBlocked(Operation.MIGRATE, null, "REMOVED_PLAN_OWNERSHIP_HELD");
+
+        DrRunVO run = releaseRun();
+        when(run.getState()).thenReturn(DrConstants.RUN_STATE_SUCCEEDED);
+        when(run.getCompleted()).thenReturn(new Date());
+        when(runDao.findLatestByPlanId(PLAN)).thenReturn(run);
+        assertTrue(policy.restrictions(VOLUME).isEmpty());
+        policy.check(VOLUME, null, Operation.MIGRATE, null);
+    }
+
+    @Test
     public void aRemoteDiskRemainsProtectedWithoutACurrentAttachment() {
         String key = DrVolumeOperationGuard.SOURCE_PROTECTION_DETAIL_PREFIX + PLAN_UUID;
         when(volumeDetailsDao.listDetailsKeyPairs(VOLUME)).thenReturn(Map.of(key, DrVolumeOperationGuard.SOURCE_PROTECTION_HELD));

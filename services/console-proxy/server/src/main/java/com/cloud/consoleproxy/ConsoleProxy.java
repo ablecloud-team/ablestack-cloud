@@ -72,6 +72,8 @@ public class ConsoleProxy {
     static Hashtable<String, ConsoleProxyClient> connectionMap = new Hashtable<String, ConsoleProxyClient>();
     static Set<String> removedSessionsSet = ConcurrentHashMap.newKeySet();
     static int httpListenPort = 80;
+    static Integer configuredVncPort = null;
+    static Boolean vncSslEnabled = null;
     static int httpCmdListenPort = 8001;
     static int reconnectMaxRetry = 5;
     static int readTimeoutSeconds = 90;
@@ -118,8 +120,11 @@ public class ConsoleProxy {
         }
     }
 
-    private static void configProxy(Properties conf) {
+    static void configProxy(Properties conf) {
         LOGGER.info("Configure console proxy...");
+        httpListenPort = 80;
+        configuredVncPort = null;
+        vncSslEnabled = null;
         for (Object key : conf.keySet()) {
             LOGGER.info("Property " + (String)key + ": " + conf.getProperty((String)key));
             if (!ArrayUtils.contains(skipProperties, key)) {
@@ -128,18 +133,37 @@ public class ConsoleProxy {
         }
 
         String s = conf.getProperty("consoleproxy.httpListenPort");
-        if (s != null) {
-            httpListenPort = Integer.parseInt(s);
-            LOGGER.info("Setting httpListenPort=" + s);
+        if (StringUtils.isNotBlank(s)) {
+            httpListenPort = Integer.parseInt(s.trim());
+            LOGGER.info("Setting httpListenPort=" + httpListenPort);
+        }
+
+        s = conf.getProperty("httpport");
+        if (StringUtils.isNotBlank(s)) {
+            httpListenPort = Integer.parseInt(s.trim());
+            LOGGER.info("Setting httpListenPort from httpport=" + httpListenPort);
         }
 
         s = conf.getProperty("premium");
         if (s != null && s.equalsIgnoreCase("true")) {
-            LOGGER.info("Premium setting will override settings from consoleproxy.properties, listen at port 443");
-            httpListenPort = 443;
+            String httpsPortStr = conf.getProperty("httpsport");
+            httpListenPort = StringUtils.isNotBlank(httpsPortStr) ? Integer.parseInt(httpsPortStr.trim()) : 443;
+            LOGGER.info("Premium setting will override settings from consoleproxy.properties, listen at port " + httpListenPort);
             factoryClzName = "com.cloud.consoleproxy.ConsoleProxySecureServerFactoryImpl";
         } else {
             factoryClzName = ConsoleProxyBaseServerFactoryImpl.class.getName();
+        }
+
+        s = conf.getProperty("vncport");
+        if (StringUtils.isNotBlank(s)) {
+            configuredVncPort = Integer.parseInt(s.trim());
+            LOGGER.info("Setting configuredVncPort=" + configuredVncPort);
+        }
+
+        s = conf.getProperty("vncssl");
+        if (StringUtils.isNotBlank(s)) {
+            vncSslEnabled = Boolean.parseBoolean(s.trim());
+            LOGGER.info("Setting vncSslEnabled=" + vncSslEnabled);
         }
 
         s = conf.getProperty("consoleproxy.httpCmdListenPort");
@@ -409,11 +433,18 @@ public class ConsoleProxy {
         }
     }
 
-    private static ConsoleProxyNoVNCServer getNoVNCServer() {
-        int vncPort = ConsoleProxyNoVNCServer.getVNCPort();
-        return vncPort == ConsoleProxyNoVNCServer.WSS_PORT ?
-                new ConsoleProxyNoVNCServer(ksBits, ksPassword) :
-                new ConsoleProxyNoVNCServer();
+    static ConsoleProxyNoVNCServer getNoVNCServer() {
+        int vncPort = configuredVncPort != null ? configuredVncPort : ConsoleProxyNoVNCServer.getVNCPort();
+        boolean useSsl;
+        if (vncSslEnabled != null) {
+            useSsl = vncSslEnabled;
+        } else {
+            useSsl = (vncPort == ConsoleProxyNoVNCServer.WSS_PORT || vncPort == ConsoleProxyNoVNCServer.DEFAULT_WSS_PORT);
+        }
+        if (useSsl && ksBits != null) {
+            return new ConsoleProxyNoVNCServer(vncPort, ksBits, ksPassword);
+        }
+        return new ConsoleProxyNoVNCServer(vncPort);
     }
 
     private static void startupHttpCmdPort() {

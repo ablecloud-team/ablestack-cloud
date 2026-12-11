@@ -66,6 +66,20 @@ update_checksum() {
   echo ${newchecksum} > ${checksumfile}
 }
 
+resolve_consoleproxy_port() {
+  local key="$1"
+  local file="$2"
+  local default_val="$3"
+  local val=""
+  if [ -f "$file" ]; then
+    val=$(tr -d '[:space:]' < "$file")
+  fi
+  if [ -z "$val" ] && [ -f "$CMDLINE" ]; then
+    val=$(grep -Po "(?:^|[[:space:]])${key}=\K[0-9]+" "$CMDLINE" 2>/dev/null | tail -n 1)
+  fi
+  echo "${val:-$default_val}"
+}
+
 restart_services() {
   systemctl daemon-reload
   while IFS= read -r line
@@ -90,13 +104,30 @@ restart_services() {
       fi
     done < "$svcfile"
     if [ "$TYPE" == "consoleproxy" ]; then
-      vncport=8080
-      if [ -f /root/vncport ]
-      then
-        vncport=`cat /root/vncport`
-        log_it "vncport read: ${vncport}"
+      local vncport httpport httpsport
+      vncport=$(resolve_consoleproxy_port "vncport" /root/vncport 8080)
+      httpport=$(resolve_consoleproxy_port "httpport" /root/httpport 80)
+      httpsport=$(resolve_consoleproxy_port "httpsport" /root/httpsport 443)
+      echo "${vncport}" > /root/vncport
+      echo "${httpport}" > /root/httpport
+      echo "${httpsport}" > /root/httpsport
+      echo "consoleproxy ports resolved: http=${httpport}, https=${httpsport}, vnc=${vncport}" >> $logfile 2>&1
+
+      if [ -f /etc/iptables/rules.v4 ]; then
+        sed -i -E "s/--dport (8080|18080)([[:space:]])/--dport ${vncport}\2/; t; s/--dport 80([[:space:]])/--dport ${httpport}\1/; t; s/--dport 443([[:space:]])/--dport ${httpsport}\1/" /etc/iptables/rules.v4
       fi
-      iptables -A INPUT -i eth2 -p tcp -m state --state NEW -m tcp --dport $vncport -j ACCEPT
+
+      for port in "$httpport" "$httpsport" "$vncport"; do
+        if [ -f /etc/iptables/rules.v4 ] && ! grep -Eq -- "--dport ${port}([[:space:]]|$)" /etc/iptables/rules.v4; then
+          awk -v rule="-A INPUT -i eth2 -p tcp -m state --state NEW -m tcp --dport ${port} -j ACCEPT" '
+            /^\*filter$/ { in_filter = 1 }
+            in_filter && /^COMMIT$/ { print rule; in_filter = 0 }
+            { print }
+          ' /etc/iptables/rules.v4 > /etc/iptables/rules.v4.tmp && mv /etc/iptables/rules.v4.tmp /etc/iptables/rules.v4
+        fi
+        iptables -C INPUT -i eth2 -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT 2>/dev/null \
+          || iptables -A INPUT -i eth2 -p tcp -m state --state NEW -m tcp --dport "$port" -j ACCEPT
+      done
     fi
 }
 

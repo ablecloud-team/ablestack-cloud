@@ -31,7 +31,9 @@ import java.util.function.Supplier;
 import com.cloud.agent.api.Command;
 import com.cloud.utils.exception.CloudRuntimeException;
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.common.collect.MapMaker;
 import org.apache.cloudstack.backup.AblestackBackupFrameworkUtils;
 import org.apache.cloudstack.backup.BackupAnswer;
@@ -132,7 +134,36 @@ final class LibvirtAblestackBackupStartHelper {
         }
     }
 
+    // Older Agents omitted retentionDays from a PREPARED receipt. Accept only that additive difference for control.
+    static boolean legacyPreparedReceipt(JsonObject stored, ThirdPartyBackupStart.Plan plan) {
+        if (stored == null || !stored.has("state") || !"PREPARED".equals(stored.get("state").getAsString())
+                || !stored.has("plan") || !stored.get("plan").isJsonObject()) { return false; }
+        JsonObject expected = new Gson().toJsonTree(plan).getAsJsonObject();
+        if (!expected.has("manifest") || !expected.get("manifest").isJsonObject()) { return false; }
+        JsonObject manifest = expected.getAsJsonObject("manifest");
+        if (!manifest.has("volumes") || !manifest.get("volumes").isJsonArray()) { return false; }
+        JsonArray volumes = manifest.getAsJsonArray("volumes");
+        boolean omitted = false;
+        for (int i = 0; i < volumes.size(); i++) {
+            JsonObject volume = volumes.get(i).getAsJsonObject();
+            if (!volume.has("chain") || !volume.get("chain").isJsonArray()) { return false; }
+            JsonArray chain = volume.getAsJsonArray("chain");
+            for (int j = 0; j < chain.size(); j++) {
+                JsonObject artifact = chain.get(j).getAsJsonObject();
+                omitted |= artifact.remove("retentionDays") != null;
+            }
+        }
+        if (manifest.has("metadata") && manifest.get("metadata").isJsonObject()) {
+            omitted |= manifest.getAsJsonObject("metadata").remove("retentionDays") != null;
+        }
+        return omitted && expected.equals(stored.getAsJsonObject("plan"));
+    }
+
     private static ThirdPartyBackupStart.Receipt read(ThirdPartyBackupStart.Plan plan) throws IOException {
+        return read(plan, false);
+    }
+
+    private static ThirdPartyBackupStart.Receipt read(ThirdPartyBackupStart.Plan plan, boolean allowLegacyPrepared) throws IOException {
         Path file = ROOT.resolve(plan.jobId + ".json");
         JsonObject history = LibvirtAblestackJobHistory.read(plan.jobId);
         String json;
@@ -146,9 +177,14 @@ final class LibvirtAblestackBackupStartHelper {
         }
         ThirdPartyBackupStart.Receipt receipt = new Gson().fromJson(json, ThirdPartyBackupStart.Receipt.class);
         if (receipt == null || receipt.version != ThirdPartyBackupStart.VERSION || receipt.plan == null
-                || !new Gson().toJsonTree(plan).equals(new Gson().toJsonTree(receipt.plan))
                 || !Set.of("PREPARED", "DISPATCHED", "STARTED", "START_FAILED").contains(receipt.state)) {
             throw new CloudRuntimeException("Backup start receipt differs from the exact dispatch plan");
+        }
+        if (!new Gson().toJsonTree(plan).equals(new Gson().toJsonTree(receipt.plan))) {
+            if (!allowLegacyPrepared || !legacyPreparedReceipt(JsonParser.parseString(json).getAsJsonObject(), plan)) {
+                throw new CloudRuntimeException("Backup start receipt differs from the exact dispatch plan");
+            }
+            receipt.plan = plan;
         }
         return receipt;
     }
@@ -207,7 +243,7 @@ final class LibvirtAblestackBackupStartHelper {
             try (FileChannel channel = FileChannel.open(ROOT.resolve(plan.jobId + ".lock"),
                     StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock lock = channel.tryLock()) {
                 if (lock == null) { throw new CloudRuntimeException("Backup launch is being reconciled; retry shortly"); }
-                ThirdPartyBackupStart.Receipt receipt = read(plan);
+                ThirdPartyBackupStart.Receipt receipt = read(plan, true);
                 if (LibvirtAblestackJobHistory.closed(plan.jobId)) {
                     if (receipt == null) { throw new CloudRuntimeException("Retired backup cannot be prepared again"); }
                     return receipt;

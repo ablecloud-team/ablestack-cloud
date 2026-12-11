@@ -62,8 +62,6 @@ public class UpdateBackupOfferingCmd extends BaseCmd implements DomainAndZoneIdR
     @Parameter(name = ApiConstants.ALLOW_USER_DRIVEN_BACKUPS, type = CommandType.BOOLEAN, description = "Whether to allow user driven backups or not")
     private Boolean allowUserDrivenBackups;
 
-    @Parameter(name = ApiConstants.RETENTION_PERIOD, type = CommandType.STRING, required = false, description = "Retention period of backup data")
-    private String retentionPeriod;
 
     @Parameter(name = ApiConstants.DOMAIN_ID,
             type = CommandType.STRING,
@@ -91,10 +89,6 @@ public class UpdateBackupOfferingCmd extends BaseCmd implements DomainAndZoneIdR
         return allowUserDrivenBackups;
     }
 
-    public String getRetentionPeriod() {
-        return retentionPeriod;
-    }
-
     /////////////////////////////////////////////////////
     /////////////// API Implementation///////////////////
     /////////////////////////////////////////////////////
@@ -110,7 +104,7 @@ public class UpdateBackupOfferingCmd extends BaseCmd implements DomainAndZoneIdR
 
             if (result == null) {
                 throw new ServerApiException(ApiErrorCode.INTERNAL_ERROR, String.format("Failed to update backup offering %s.",
-                        ReflectionToStringBuilderUtils.reflectOnlySelectedFields(this, "id", "name", "description", "allowUserDrivenBackups", "retentionPeriod")));
+                        ReflectionToStringBuilderUtils.reflectOnlySelectedFields(this, "id", "name", "description", "allowUserDrivenBackups")));
             }
             BackupOfferingResponse response = _responseGenerator.createBackupOfferingResponse(result);
             response.setResponseName(getCommandName());

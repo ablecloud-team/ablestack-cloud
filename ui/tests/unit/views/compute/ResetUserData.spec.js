@@ -55,6 +55,41 @@ test('unsupported VM remains readable and keep is a no-op even if change is forc
   w.vm.editCurrent = true; w.vm.handleSubmit(); expect(postAPI).not.toHaveBeenCalled()
   w.vm.editCurrent = false; w.vm.handleSubmit(); expect(w.emitted('close-action')).toBeTruthy(); w.unmount()
 })
+test('a VM without UserData support can read saved data without querying a Ready template', async () => {
+  const w = mount({ userdata: encode('saved'), nic: [], userdatatemplate: { status: 'UNAVAILABLE' } })
+  await flush()
+  expect(w.vm.currentText).toBe('saved')
+  expect(w.vm.supportMessage).toBe('message.userdata.reset.unsupported.network')
+  expect(w.vm.canEdit).toBe(false)
+  expect(getAPI.mock.calls.some(([command]) => command === 'listTemplates')).toBe(false)
+  w.unmount()
+})
+
+test('a supported imported VM loads the policy of its attached template independently of the image list', async () => {
+  const w = mount({ userdata: encode('saved'), userdatatemplate: { status: 'AVAILABLE', name: 'import placeholder' } })
+  await flush()
+  expect(w.vm.canEdit).toBe(true)
+  expect(getAPI.mock.calls.some(([command]) => command === 'listTemplates')).toBe(false)
+  w.vm.editCurrent = true
+  w.vm.form.userdata = 'changed'
+  await w.vm.handleSubmit()
+  expect(postAPI).toHaveBeenLastCalledWith('resetUserDataForVirtualMachine', { id: 'vm', userdata: encode('changed') }, { preserveOnFailure: true })
+  w.unmount()
+})
+
+test('when policy is unavailable, established current data stays visible and submit is blocked', async () => {
+  const w = mount({ userdata: encode('saved'), userdatatemplate: { status: 'UNAVAILABLE' } })
+  await flush()
+  expect(w.vm.currentLoaded).toBe(true)
+  expect(w.vm.currentText).toBe('saved')
+  expect(w.vm.canEdit).toBe(false)
+  expect(w.vm.readErrorMessage).toBe('message.userdata.reset.template.read.failed')
+  w.vm.editCurrent = true
+  w.vm.handleSubmit()
+  expect(postAPI).not.toHaveBeenCalled()
+  w.unmount()
+})
+
 test('real command-shaped 530 response preserves the provider recovery reason', async () => {
   const w = mount({ userdata: encode('current') }); await flush(); w.vm.editCurrent = true
   postAPI.mockRejectedValueOnce({ message: 'Request failed with status code 530', response: { data: { resetuserdataforvirtualmachineresponse: { errorcode: 530, errortext: 'Cloud data unchanged; provider restoration unconfirmed' } } } })

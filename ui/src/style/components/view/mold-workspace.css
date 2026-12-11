@@ -320,7 +320,7 @@
 }
 
 /* Match the themed workbench selectors so this region owns both scrollbar colors. */
-.layout-content .workspace-scroll-region {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region {
   --workspace-scroll-thumb: transparent;
   scrollbar-width: thin;
   scrollbar-color: var(--workspace-scroll-thumb) transparent;
@@ -331,21 +331,54 @@
   --workspace-scroll-thumb: var(--ui-scroll-thumb);
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar-track,
-.layout-content .workspace-scroll-region::-webkit-scrollbar-corner {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-track,
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-corner {
   background: transparent;
 }
 
-.layout-content .workspace-scroll-region::-webkit-scrollbar-thumb,
-.layout-content .workspace-scroll-region::-webkit-scrollbar-thumb:hover {
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-thumb,
+:is(.layout-content, .mold-dialog) .workspace-scroll-region::-webkit-scrollbar-thumb:hover {
   background: var(--workspace-scroll-thumb);
   border-color: transparent;
   background-clip: padding-box;
+}
+
+.workspace-resize-handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.workspace-resize-grip {
+  width: 42px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ui-border);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.workspace-resize-handle[aria-orientation="vertical"] > .workspace-resize-grip {
+  width: 2px;
+  height: 42px;
+  background: var(--ui-text-disabled);
+  opacity: 1;
+}
+
+.workspace-resize-handle:is(:hover, :focus, :active) > .workspace-resize-grip {
+  background: var(--ui-focus);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-resize-grip {
+    transition: none;
+  }
 }
 
 .workspace-scroll-region:focus-visible {

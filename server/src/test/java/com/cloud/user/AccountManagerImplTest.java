@@ -1187,7 +1187,7 @@ public class AccountManagerImplTest extends AccountManagentImplTestBase {
         Mockito.doNothing().when(accountManagerImpl).updateLoginAttempts(Mockito.eq(accountId), Mockito.eq(allowedAttempts), Mockito.eq(true));
         try (MockedStatic<ActionEventUtils> eventUtils = Mockito.mockStatic(ActionEventUtils.class)) {
             eventUtils.when(() -> ActionEventUtils.onActionEvent(Mockito.anyLong(), Mockito.anyLong(),
-                    Mockito.anyLong(), Mockito.anyString(), Mockito.anyString(), Mockito.anyLong(), Mockito.anyString())).thenReturn(null);
+                    Mockito.anyLong(), Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.anyLong(), Mockito.anyString())).thenReturn(null);
             Assert.assertThrows(com.cloud.exception.CloudAuthenticationException.class,
                     () -> accountManagerImpl.updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(userAccountVO, true, allowedAttempts));
         }

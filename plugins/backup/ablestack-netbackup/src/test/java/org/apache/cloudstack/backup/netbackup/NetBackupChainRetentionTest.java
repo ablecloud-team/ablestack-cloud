@@ -1241,4 +1241,88 @@ public class NetBackupChainRetentionTest {
     private NetBackupChainRetention.State state(Backup backup) {
         return new Gson().fromJson(backup.getDetail(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY), NetBackupChainRetention.State.class);
     }
+    @Test public void aFailedExtensionDoesNotBlockAnAvailableRecoveryPointAndRetriesOnlyOnTheNextSync() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        doThrow(new CloudRuntimeException("HTTP 500")).when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now).protectAvailableRecovery(child,0,true,null);
+        assertEquals("WARNING",state(child).state);
+        assertEquals(early.toString(),state(child).verifiedUntil);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now.plusSeconds(30)).protectAvailableRecovery(child,0,true,null);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now.plusSeconds(301)).protectAvailableRecovery(child,0,true,null);
+        verify(client,times(2)).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
+    @Test public void anMpaTicketIsObservedWithoutAnotherExtensionSubmission() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        doReturn(new AblestackNetBackupClient.ExpireImageResult(false,"approval-1"))
+                .when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now).protectAvailableRecovery(child,0,true,null);
+        at(now.plusSeconds(301)).protectAvailableRecovery(child,0,true,null);
+        assertEquals("WARNING",state(child).state);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
+    @Test public void anUnconfirmedCatalogCannotBeReportedAsAnAvailableWarning() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        expirations.remove(manifest(full).getOwnedArtifacts().get(0).externalId);
+        assertThrows(CloudRuntimeException.class,()->at(now).protectAvailableRecovery(child,0,true,null));
+        assertEquals("WAITING",state(child).state);
+        verify(client,never()).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
+    @Test public void copyAvailabilityRemainsTrueWithAnExtensionWarning() {
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        removeCopy(full,2);removeCopy(child,2);
+        mockCopyInspections(false,"UNAVAILABLE",true);
+        doThrow(new CloudRuntimeException("HTTP 500")).when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        ThirdPartyBackupCopies.State result=copies(child);
+        assertTrue(result.restoreAvailable);
+        assertEquals("UNPROTECTED",result.primaryState);
+        assertTrue(result.primaryReason.contains("HTTP 500"));
+        assertEquals(early.toString(),result.verifiedUntil);
+        assertTrue(result.nextCheckAt>0);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
+    @Test public void rejectedExtensionsAlsoWaitUntilTheNextSynchronization() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        doThrow(new AblestackNetBackupClient.RetentionUpdateRejected("HTTP 403"))
+                .when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now).protectAvailableRecovery(child,0,true,null);
+        at(now.plusSeconds(30)).protectAvailableRecovery(child,0,true,null);
+        assertEquals("WARNING",state(child).state);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now.plusSeconds(301)).protectAvailableRecovery(child,0,true,null);
+        verify(client,times(2)).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
+    @Test public void aNewIncrementalCanRequestItsLaterTargetWithoutRepeatingTheOldDate() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,early), child=point(2,full,later);
+        doThrow(new CloudRuntimeException("HTTP 500")).when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now).protectAvailableRecovery(child,0,true,null);
+        BackupVO next=point(3,child,later.plusSeconds(86400));
+        at(now.plusSeconds(30)).protectAvailableRecovery(next,0,true,null);
+        assertEquals("WARNING",state(next).state);
+        verify(client,times(2)).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        assertTrue(state(child).pending.values().stream().anyMatch(p->p.target.equals(later.plusSeconds(86400).toString())));
+    }
+
+    @Test public void finalizingTheSameBackupDoesNotRetryItsFailedPreparationExtension() {
+        Instant now=early.minusSeconds(86400);
+        BackupVO full=point(1,null,now.plusSeconds(300)), child=point(2,full,later);
+        child.setStatus(Backup.Status.BackingUp);
+        doThrow(new CloudRuntimeException("HTTP 500")).when(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+        at(now).protectAvailableRecovery(child,43200,false,null);
+        at(now.plusSeconds(30)).protectAvailableRecovery(child,0,true,null);
+        assertEquals("WARNING",state(child).state);
+        verify(client).extendImageRetention(any(),anyBoolean(),anyString(),anyInt(),any());
+    }
+
 }

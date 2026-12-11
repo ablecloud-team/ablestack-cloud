@@ -26,12 +26,12 @@
           </a-button>
           <template #overlay>
             <a-menu @click="({ key }) => exportAclList(key)">
-              <a-menu-item key="all" :disabled="!exportTotals.all">
+              <MoldMenuItem key="all" :disabled="!exportTotals.all" :disabled-reason="$t('message.action.menu.export.empty')">
                 {{ $t('label.acl.csv.export.all', { count: exportTotals.all ?? '…' }) }}
-              </a-menu-item>
-              <a-menu-item key="search" :disabled="!exportTotals.search" v-if="hasRuleSearch">
+              </MoldMenuItem>
+              <MoldMenuItem key="search" :disabled="!exportTotals.search" v-if="hasRuleSearch" :disabled-reason="$t('message.action.menu.export.empty')">
                 {{ $t('label.acl.csv.export.search', { count: exportTotals.search ?? '…' }) }}
-              </a-menu-item>
+              </MoldMenuItem>
             </a-menu>
           </template>
         </a-dropdown>
@@ -405,6 +405,7 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { Empty } from 'ant-design-vue'
 import NetworkRulesToolbar from '@/components/view/NetworkRulesToolbar'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -433,7 +434,7 @@ const messages = {
 
 export default {
   name: 'AclListRulesTab',
-  components: { AEmpty: Empty, NetworkRulesToolbar, MoldDialog, draggable, TooltipButton, ImportNetworkACL },
+  components: { MoldMenuItem, AEmpty: Empty, NetworkRulesToolbar, MoldDialog, draggable, TooltipButton, ImportNetworkACL },
   props: {
     resource: { type: Object, required: true },
     loading: { type: Boolean, default: false }

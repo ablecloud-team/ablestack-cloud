@@ -33,6 +33,8 @@ public interface BackupSchedule extends ControlledEntity, InternalIdentity {
     Long getAsyncJobId();
     Boolean getQuiesceVM();
     int getMaxBackups();
+    Integer getVeeamFullRetentionDays();
+    Integer getVeeamIncrementalRetentionDays();
     String getUuid();
     boolean isIsolated();
 }

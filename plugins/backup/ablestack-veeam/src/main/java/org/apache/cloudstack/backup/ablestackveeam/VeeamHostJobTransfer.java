@@ -117,6 +117,7 @@ final class VeeamHostJobTransfer {
         result.externalBackupId = response.optString("backupId", null);
         result.externalJobId = response.getString("hostJobId");
         result.backupTime = response.optString("backupTime", null);
+        result.setProviderNumber("retentionDays", response.optInt("retentionDays", 0));
         result.completed = response.getBoolean("completed");
         result.externalTerminal = response.optBoolean("terminal", false);
         result.externalFailure = response.optString("failure", null);

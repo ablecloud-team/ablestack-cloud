@@ -158,6 +158,27 @@ public class DrVmOperationPolicyTest {
     }
 
     @Test
+    public void removedPlanRetainsOwnershipUntilReleaseIsVerified() {
+        DrPlanVO archived = new DrPlanVO("Archived plan", 1L, 2L, DrConstants.DIRECTION_KVM_TO_KVM);
+        archived.markRemoved();
+        when(planDao.findByIdIncludingRemoved(PLAN_ID)).thenReturn(archived);
+        DrTargetResourceClaimVO claim = new DrTargetResourceClaimVO(PLAN_ID, 4L, null, null, "VM", VM_ID, null,
+                null, 1L, "VM:" + VM_ID, "target");
+        when(claimDao.findActiveByResourceKey("VM:" + VM_ID)).thenReturn(claim);
+
+        assertDenied(Operation.START, "REMOVED_PLAN_OWNERSHIP_HELD");
+        assertEquals("REMOVED_PLAN_OWNERSHIP_HELD", policy.ordinaryRestrictions(VM_ID).get("start"));
+
+        when(volumePolicy.isReleased(archived)).thenReturn(true);
+        assertTrue(policy.ordinaryRestrictions(VM_ID).isEmpty());
+        policy.check(VM_ID, Operation.START, null);
+
+        when(testSessionDao.findActiveByPlanId(PLAN_ID))
+                .thenReturn(new DrTestSessionVO(PLAN_ID, RUN_ID, DrTestSessionState.ACTIVE));
+        assertDenied(Operation.START, "REMOVED_PLAN_OWNERSHIP_HELD");
+    }
+
+    @Test
     public void testGrantRequiresTheExactRunVmAndOperationAfterQueueSerialization() {
         plan(DrConstants.AUTHORITY_SIDE_SOURCE);
         when(testSessionDao.listActiveByTargetVmId(VM_ID)).thenReturn(List.of(new DrTestSessionVO(PLAN_ID, RUN_ID, DrTestSessionState.ACTIVE)));

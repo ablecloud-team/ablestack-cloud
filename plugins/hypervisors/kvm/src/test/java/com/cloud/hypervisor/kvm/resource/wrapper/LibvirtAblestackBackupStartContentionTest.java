@@ -43,8 +43,33 @@ import org.mockito.MockedStatic;
 import com.cloud.storage.Volume;
 import com.cloud.utils.exception.CloudRuntimeException;
 import com.google.gson.Gson;
+import com.google.gson.JsonObject;
 
 public class LibvirtAblestackBackupStartContentionTest {
+    @Test
+    public void legacyPreparedReceiptAllowsOnlyMissingRetentionDays() {
+        ThirdPartyBackupStart.Plan plan = new ThirdPartyBackupStart.Plan();
+        plan.jobId = "backup-legacy";
+        plan.hostId = 4L;
+        plan.backupPath = "/staging/ablestack-veeam/vm/2026.12.08.12.00.00";
+        plan.manifest = ThirdPartyBackupManifest.create("ablestack-veeam", plan.jobId, "vm", "2026.12.08.12.00.00", "FULL",
+                "host-4", plan.backupPath, "RBD_DIFF", Collections.singletonList(new Backup.VolumeInfo("volume-1", "root.rbdiff",
+                        Volume.Type.ROOT, 1073741824L, 0L, null, null, null)), null, null);
+        plan.manifest.getVolumes().get(0).chain.get(0).setProviderNumber("retentionDays", 1);
+        JsonObject receipt = new JsonObject();
+        receipt.addProperty("state", "PREPARED");
+        receipt.add("plan", new Gson().toJsonTree(plan));
+        receipt.getAsJsonObject("plan").getAsJsonObject("manifest").getAsJsonArray("volumes")
+                .get(0).getAsJsonObject().getAsJsonArray("chain").get(0).getAsJsonObject().remove("retentionDays");
+        assertTrue(LibvirtAblestackBackupStartHelper.legacyPreparedReceipt(receipt, plan));
+
+        receipt.addProperty("state", "STARTED");
+        assertFalse(LibvirtAblestackBackupStartHelper.legacyPreparedReceipt(receipt, plan));
+        receipt.addProperty("state", "PREPARED");
+        receipt.getAsJsonObject("plan").addProperty("backupPath", "/different");
+        assertFalse(LibvirtAblestackBackupStartHelper.legacyPreparedReceipt(receipt, plan));
+    }
+
     @Test
     public void stalledLaunchDoesNotParkStatusAbortOrDuplicateStartThreads() throws Exception {
         ThirdPartyBackupStart.Plan plan = new ThirdPartyBackupStart.Plan();

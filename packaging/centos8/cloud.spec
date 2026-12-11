@@ -581,7 +581,8 @@ if /usr/bin/systemctl is-active --quiet mold-agent; then
 else
     /usr/bin/systemctl start mold-agent || true
 fi
-/usr/bin/systemctl enable cloudstack-rolling-maintenance@p > /dev/null 2>&1 || true
+# Disable the legacy boot instance; the agent starts maintenance jobs on demand.
+/usr/bin/systemctl disable cloudstack-rolling-maintenance@p.service > /dev/null 2>&1 || true
 /usr/bin/systemctl enable --now rngd > /dev/null 2>&1 || true
 
 # VHBA 복원 서비스 활성화

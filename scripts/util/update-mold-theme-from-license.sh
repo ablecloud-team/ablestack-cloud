@@ -115,7 +115,7 @@ else
   replace_json_line "banner" "assets/login-logo-ablestack.png"       # 로그인 배너 변경
   replace_json_line "miniLogo" "assets/mini-logo-ablestack.png"      # 미니 로고 변경
   replace_json_line "whiteLogo" "assets/white-logo-ablestack.png"    # 화이트 로고 변경
-  replace_json_line "footer" "ⓒ 2021-2025 ABLECLOUD Inc. All Rights Reserved." # 저작권 표시 변경
+  replace_json_line "footer" "ⓒ 2021-2027 ABLECLOUD Inc. All Rights Reserved." # 저작권 표시 변경
   replace_json_line "appTitle" "ABLESTACK-Mold"                     # 앱 타이틀 변경
   replace_json_line "loginTitle" "ABLESTACK"                        # 로그인 타이틀 변경
   replace_json_line "@primary-color" "#1890ff"                      # 기본 색상

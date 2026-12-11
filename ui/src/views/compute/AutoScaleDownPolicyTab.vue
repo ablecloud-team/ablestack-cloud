@@ -39,9 +39,9 @@
           <template v-if="column.key === 'name'"><a-button type="link" @click="selectPolicy(record)">{{ record.name || record.id }}</a-button><a-tag v-if="record.id === selectedPolicyId">{{ $t('label.autoscale.policy.selected') }}</a-tag></template>
           <template v-else-if="column.key === 'actions'"><div class="autoscale-row-actions">
             <a-dropdown :trigger="['click']" placement="bottomRight" overlay-class-name="autoscale-row-menu"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu>
-              <a-menu-item key="edit" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('updateAutoScalePolicy' in $store.getters.apis)" @click="selectPolicy(record); openPolicyModal()">{{ $t('label.autoscale.policy.edit') }}</a-menu-item>
-              <a-menu-item key="add-condition" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('createCondition' in $store.getters.apis)" @click="selectPolicy(record); openAddConditionModal()">{{ $t('label.autoscale.condition.add') }}</a-menu-item>
-              <a-menu-item key="delete" danger :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || policies.length < 2 || !('updateAutoScaleVmGroup' in $store.getters.apis)" @click="selectPolicy(record); preparePolicyRemoval()">{{ $t('label.autoscale.policy.remove') }}</a-menu-item>
+              <MoldMenuItem key="edit" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('updateAutoScalePolicy' in $store.getters.apis)" @click="selectPolicy(record); openPolicyModal()" :disabled-reason="policyMenuReason()">{{ $t('label.autoscale.policy.edit') }}</MoldMenuItem>
+              <MoldMenuItem key="add-condition" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('createCondition' in $store.getters.apis)" @click="selectPolicy(record); openAddConditionModal()" :disabled-reason="policyMenuReason()">{{ $t('label.autoscale.condition.add') }}</MoldMenuItem>
+              <MoldMenuItem key="delete" danger :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || policies.length < 2 || !('updateAutoScaleVmGroup' in $store.getters.apis)" @click="selectPolicy(record); preparePolicyRemoval()" :disabled-reason="policyMenuReason(policies.length < 2 ? 'message.action.menu.autoscale.last.policy' : '')">{{ $t('label.autoscale.policy.remove') }}</MoldMenuItem>
             </a-menu></template></a-dropdown>
           </div></template>
         </template>
@@ -70,8 +70,8 @@
         </template>
         <template v-if="column.key === 'actions'"><div class="autoscale-row-actions">
           <a-dropdown :trigger="['click']" placement="bottomRight" overlay-class-name="autoscale-row-menu"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu>
-            <a-menu-item key="edit" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('updateCondition' in $store.getters.apis)" @click="openUpdateConditionModal(record)">{{ $t('label.autoscale.condition.edit') }}</a-menu-item>
-            <a-menu-item key="delete" danger :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || (policy.conditions || []).length < 2 || !('updateAutoScalePolicy' in $store.getters.apis)" @click="prepareConditionRemoval(record)">{{ $t('label.autoscale.condition.remove') }}</a-menu-item>
+            <MoldMenuItem key="edit" :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || !('updateCondition' in $store.getters.apis)" @click="openUpdateConditionModal(record)" :disabled-reason="policyMenuReason()">{{ $t('label.autoscale.condition.edit') }}</MoldMenuItem>
+            <MoldMenuItem key="delete" danger :disabled="saving || loading || resource.state !== 'DISABLED' || resource.operationinprogress || (policy.conditions || []).length < 2 || !('updateAutoScalePolicy' in $store.getters.apis)" @click="prepareConditionRemoval(record)" :disabled-reason="policyMenuReason((policy.conditions || []).length < 2 ? 'message.action.menu.autoscale.last.condition' : '')">{{ $t('label.autoscale.condition.remove') }}</MoldMenuItem>
           </a-menu></template></a-dropdown>
         </div></template>
 
@@ -345,6 +345,7 @@ centered
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import '@/style/components/view/autoscale.less'
 import { autoScaleResourceScope } from '@/utils/autoScaleUi'
 import { autoScaleOperators, validAutoScalePolicyTiming, autoScaleCounterLabel } from '@/utils/autoScalePolicyEvaluation'
@@ -360,6 +361,7 @@ export default {
   mixins: [listRefreshMixin(['fetchData'])],
   name: 'conditionsTab',
   components: {
+    MoldMenuItem,
     Status,
     TooltipLabel
   },
@@ -472,6 +474,11 @@ export default {
   },
   inject: ['parentFetchData'],
   methods: {
+    policyMenuReason (minimum = '') {
+      if (this.saving || this.loading || this.resource.operationinprogress) return this.$t('message.action.menu.wait')
+      if (this.resource.state !== 'DISABLED') return this.$t('message.action.menu.autoscale.disable')
+      return this.$t(minimum || 'message.action.menu.permission')
+    },
     selectPolicy (record) { this.selectedPolicyId = record.id; this.switchPolicy() },
     openPolicyModal () {
       this.policyDraft = { name: this.policy.name, duration: this.policy.duration, quiettime: this.policy.quiettime }

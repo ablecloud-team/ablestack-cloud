@@ -1,21 +1,20 @@
-<!--
-Licensed to the Apache Software Foundation (ASF) under one
-or more contributor license agreements. See the NOTICE file
-distributed with this work for additional information
-regarding copyright ownership. The ASF licenses this file
-to you under the Apache License, Version 2.0 (the
-"License"); you may not use this file except in compliance
-with the License. You may obtain a copy of the License at
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-  http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing,
-software distributed under the License is distributed on an
-"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-KIND, either express or implied. See the License for the
-specific language governing permissions and limitations
-under the License.
--->
 <template>
   <div class="vm-processes">
     <div class="process-toolbar">
@@ -74,10 +73,10 @@ size="small"
           <a-dropdown v-if="canAdminAction" :trigger="['click']" placement="bottomRight">
             <a-button size="small" :disabled="actionBusy" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button>
             <template #overlay><a-menu>
-              <a-menu-item v-for="service in record.services || []" :key="'service:' + service.name" :disabled="!actionAvailable('service.restart', record, service)" @click="openAction('service.restart', record, service)">{{ $t('label.vmprocess.restart') }} · {{ service.name }}</a-menu-item>
-              <a-menu-item v-for="profile in rowProfiles(record)" :key="'profile:' + profile.id" :disabled="!actionAvailable('process.restart', record, profile)" @click="openAction('process.restart', record, profile)">{{ $t('label.vmprocess.profile.restart') }} · {{ profile.displayName }}</a-menu-item>
-              <a-menu-item v-if="isLinux" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)">{{ $t('label.vmprocess.terminate') }}</a-menu-item>
-              <a-menu-item key="kill" danger :disabled="!actionAvailable('process.kill', record)" @click="openAction('process.kill', record)">{{ $t('label.vmprocess.kill') }}</a-menu-item>
+              <MoldMenuItem v-for="service in record.services || []" :key="'service:' + service.name" :disabled="!actionAvailable('service.restart', record, service)" @click="openAction('service.restart', record, service)" :disabled-reason="processMenuReason('service.restart')">{{ $t('label.vmprocess.restart') }} · {{ service.name }}</MoldMenuItem>
+              <MoldMenuItem v-for="profile in rowProfiles(record)" :key="'profile:' + profile.id" :disabled="!actionAvailable('process.restart', record, profile)" @click="openAction('process.restart', record, profile)" :disabled-reason="processMenuReason('process.restart')">{{ $t('label.vmprocess.profile.restart') }} · {{ profile.displayName }}</MoldMenuItem>
+              <MoldMenuItem v-if="isLinux" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)" :disabled-reason="processMenuReason('process.terminate')">{{ $t('label.vmprocess.terminate') }}</MoldMenuItem>
+              <MoldMenuItem key="kill" danger :disabled="!actionAvailable('process.kill', record)" @click="openAction('process.kill', record)" :disabled-reason="processMenuReason('process.kill')">{{ $t('label.vmprocess.kill') }}</MoldMenuItem>
             </a-menu></template>
           </a-dropdown>
         </template>
@@ -113,11 +112,12 @@ v-if="confirm"
       </template>
     </a-modal>
     <VmProcessProfilesDialog :visible="profilesDialog" :resource="resource" :platform="capability?.os?.family" @close="profilesDialog = false" @updated="profilesUpdated" />
-    <VmProcessToolsDialog :visible="toolsDialog" :resource="resource" :catalog="toolsDialogCatalog" :capability="toolsDialogCapability" @close="toolsDialog = false" @verified="refreshAll" />
+    <VmProcessToolsDialog :visible="toolsDialog" :resource="resource" @close="toolsDialog = false" @verified="refreshAll" />
   </div>
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { requiredRpcs, processOsLabel, processDiagnostic } from './vmProcessDisplay'
 import VmProcessProfilesDialog from './VmProcessProfilesDialog.vue'
@@ -142,11 +142,11 @@ function errorMessage (error) {
 
 export default {
   name: 'VmProcessesTab',
-  components: { VmProcessToolsDialog, VmProcessProfilesDialog },
+  components: { MoldMenuItem, VmProcessToolsDialog, VmProcessProfilesDialog },
   props: { resource: { type: Object, required: true }, active: { type: Boolean, default: false } },
   emits: ['open-iso'],
   data () {
-    return { profiles: [], profilesDialog: false, profilesAvailable: false, capability: null, toolsIso: null, toolsDialog: false, toolsDialogCatalog: null, toolsDialogCapability: null, capabilityLoading: false, refreshing: false, profilesLoading: false, initializing: this.active, disabled: false, rows: [], snapshotId: null, collectionStatus: null, observedAt: null, receivedAt: 0, ageSeconds: 0, total: 0, page: 1, pageSize: 10, search: '', keyword: '', sortBy: 'pid', descending: false, loading: false, errorText: '', snapshotFailure: null, selected: null, confirm: null, ack: false, submitting: false, operation: null, operationChecking: false, generation: 0, disposed: false }
+    return { profiles: [], profilesDialog: false, profilesAvailable: false, capability: null, toolsDialog: false, capabilityLoading: false, refreshing: false, profilesLoading: false, initializing: this.active, disabled: false, rows: [], snapshotId: null, collectionStatus: null, observedAt: null, receivedAt: 0, ageSeconds: 0, total: 0, page: 1, pageSize: 10, search: '', keyword: '', sortBy: 'pid', descending: false, loading: false, errorText: '', snapshotFailure: null, selected: null, confirm: null, ack: false, submitting: false, operation: null, operationChecking: false, generation: 0, disposed: false }
   },
   computed: {
     scopeKey () { return JSON.stringify([this.resource.id, this.$store.getters.userInfo?.id, this.$store.getters.project?.id, this.$store.state?.user?.token]) },
@@ -180,6 +180,13 @@ export default {
   mounted () { if (this.active) this.activate() },
   beforeUnmount () { this.disposed = true; this.deactivate() },
   methods: {
+    processMenuReason (action) {
+      if (!this.canAdminAction || !(actionApis[action] in this.apiSet)) return this.$t('message.action.menu.permission')
+      if (this.actionBusy) return this.$t('message.action.menu.wait')
+      if (this.resource.state !== 'Running') return this.$t('message.action.menu.process.running')
+      if (this.disabled || !this.rpcsReady) return this.$t('message.action.menu.process.agent')
+      return this.$t('message.action.menu.process.target')
+    },
     profilesUpdated (profiles) { this.profiles = profiles; this.profilesAvailable = true },
     rowProfiles (row) { return this.profiles.filter(p => p.registrationState === 'APPROVED' && p.identity?.vmUuid === this.resource.id && p.identity?.pid === row?.identity?.pid && p.identity?.bootId === row?.identity?.bootId && p.identity?.startTicks === row?.identity?.startTicks) },
     async fetchProfiles (token = this.generation) {
@@ -199,11 +206,9 @@ export default {
     storageKey () { return `vm-process-operation:${this.scopeKey}` },
     saveOperation () { try { if (this.operation && ['PENDING', 'UNKNOWN'].includes(this.operation.state)) sessionStorage.setItem(this.storageKey(), JSON.stringify(this.operation)); else sessionStorage.removeItem(this.storageKey()) } catch (_) {} },
     openToolsDialog () {
-      this.toolsDialogCatalog = this.toolsIso ? { ...this.toolsIso } : null
-      this.toolsDialogCapability = this.capability ? { ...this.capability } : null
       this.toolsDialog = true
     },
-    reset () { this.profiles = []; this.profilesAvailable = false; this.profilesDialog = false; this.capability = null; this.toolsIso = null; this.toolsDialog = false; this.initializing = false; this.disabled = false; this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.observedAt = null; this.receivedAt = 0; this.ageSeconds = 0; this.total = 0; this.selected = null; this.confirm = null; this.operation = null; this.errorText = ''; this.snapshotFailure = null; this.page = 1; this.keyword = ''; this.search = '' },
+    reset () { this.profiles = []; this.profilesAvailable = false; this.profilesDialog = false; this.capability = null; this.toolsDialog = false; this.initializing = false; this.disabled = false; this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.observedAt = null; this.receivedAt = 0; this.ageSeconds = 0; this.total = 0; this.selected = null; this.confirm = null; this.operation = null; this.errorText = ''; this.snapshotFailure = null; this.page = 1; this.keyword = ''; this.search = '' },
     deactivate () { this.profilesDialog = false; this.toolsDialog = false; this.generation++; clearInterval(this.tickTimer); clearInterval(this.refreshTimer); this.tickTimer = null; this.refreshTimer = null; this.confirm = null; this.loading = false; this.initializing = false; this.capabilityLoading = false; this.refreshing = false; this.profilesLoading = false; this.operationChecking = false; this.submitting = false },
     async activate () {
       if (this.disposed || !this.active) return
@@ -229,7 +234,6 @@ export default {
         if (!this.current(token)) return
         const response = result(json, 'getVirtualMachineProcessCapabilities')?.processcapability
         this.capability = response?.processstate || null
-        this.toolsIso = response?.toolsiso || null
         this.disabled = false
         this.errorText = ''
         if (refresh && this.rpcsReady) await this.refreshSnapshot(token)
@@ -238,7 +242,7 @@ export default {
         const message = errorMessage(error)
         this.disabled = /disabled/i.test(message)
         this.errorText = this.disabled ? '' : message
-        this.capability = null; this.toolsIso = null
+        this.capability = null
         const denied = [401, 403, 432, 531].includes(Number(error?.response?.data?.errorresponse?.errorcode || error?.response?.status))
         if (this.disabled || denied) { this.rows = []; this.snapshotId = null; this.collectionStatus = null; this.snapshotFailure = null; this.total = 0; this.selected = null }
       } finally { if (this.current(token)) this.capabilityLoading = false }

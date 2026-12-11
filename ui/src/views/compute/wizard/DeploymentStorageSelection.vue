@@ -22,40 +22,42 @@
       <a-button @click="fetchPools" :loading="loading"><template #icon><ReloadOutlined /></template>{{ $t('label.refresh') }}</a-button>
       <a-input-search v-model:value="keyword" :placeholder="$t('label.search')" allow-clear style="max-width: 240px" />
     </div>
-    <a-radio :checked="!value.id" @change="select(null)">{{ $t('label.vm.storage.auto') }}</a-radio>
-    <a-table
-      :columns="columns"
-      :data-source="filteredPools"
-      row-key="id"
-      size="small"
-      :pagination="false"
-      :loading="loading"
-      :scroll="{ x: 760 }"
-      :row-selection="rowSelection">
-      <template #bodyCell="{ column, record }">
-        <template v-if="column.key === 'name'">
-          {{ record.name }}
-          <div class="storage-meta">{{ record.type }} · {{ record.scope }}</div>
-          <div v-if="record.localhostname" class="storage-meta">{{ $t('label.offering.storage.local.owner') }} · {{ record.localhostname }}</div>
-          <div v-if="record.scope === 'HOST' && record.diskoffering?.allocation?.contractversion === '1'" class="storage-meta">
-            {{ allocationLabel(record.diskoffering, $t) }}
+    <a-radio-group class="storage-options" :value="value.id || ''" :aria-label="title" @change="selectPool">
+      <a-radio value="">{{ $t('label.vm.storage.auto') }}</a-radio>
+      <div v-if="filteredPools.length" class="storage-pool-list">
+        <div class="storage-pool-row storage-pool-header" aria-hidden="true">
+          <span>{{ $t('label.storage') }}</span>
+          <span v-for="metric in capacityFields" :key="metric.key">{{ $t(metric.title) }}</span>
+        </div>
+        <div v-for="pool in filteredPools" :key="pool.id" class="storage-pool-row" :class="{ 'storage-pool-selected': value.id === pool.id }">
+          <div class="storage-pool-name">
+            <a-radio :value="pool.id" :disabled="pool.unsuitablereason === 'allocation' || (pool.requiredbytes != null && !pool.suitable)">
+              {{ pool.name }}
+            </a-radio>
+            <div class="storage-meta">{{ pool.type }} · {{ pool.scope }}</div>
+            <div v-if="pool.localhostname" class="storage-meta">{{ $t('label.offering.storage.local.owner') }} · {{ pool.localhostname }}</div>
+            <div v-if="pool.scope === 'HOST' && pool.diskoffering?.allocation?.contractversion === '1'" class="storage-meta">
+              {{ allocationLabel(pool.diskoffering, $t) }}
+            </div>
+            <div v-if="pool.unsuitablereason === 'allocation'" class="storage-meta storage-warning">{{ $t('message.volume.storage.local.capability') }}</div>
+            <div v-else-if="pool.unsuitablereason === 'physical'" class="storage-meta storage-warning">{{ $t('message.vm.storage.local.root.physical') }}</div>
+            <div v-else-if="pool.requiredbytes == null" class="storage-meta">{{ $t('message.vm.storage.size.pending') }}</div>
+            <div v-else-if="!pool.suitable" class="storage-meta storage-warning">
+              {{ $t(pool.unsuitablereason === 'iops' ? 'message.vm.storage.iops.insufficient' : 'message.vm.storage.insufficient') }}
+            </div>
           </div>
-        </template>
-        <template v-else-if="column.key === 'requiredbytes'">
-          {{ bytes(record.requiredbytes) }}
-          <div v-if="record.unsuitablereason === 'allocation'" class="storage-meta storage-warning">{{ $t('message.volume.storage.local.capability') }}</div>
-          <div v-else-if="record.unsuitablereason === 'physical'" class="storage-meta storage-warning">{{ $t('message.vm.storage.local.root.physical') }}</div>
-          <div v-else-if="record.requiredbytes == null" class="storage-meta">{{ $t('message.vm.storage.size.pending') }}</div>
-          <div v-else-if="!record.suitable" class="storage-meta storage-warning">{{ $t(record.unsuitablereason === 'iops' ? 'message.vm.storage.iops.insufficient' : 'message.vm.storage.insufficient') }}</div>
-        </template>
-        <template v-else>{{ bytes(record[column.key]) }}</template>
-      </template>
-      <template #emptyText>{{ verified ? $t('message.vm.storage.empty') : $t('message.vm.storage.wait') }}</template>
-    </a-table>
+          <div v-for="metric in capacityFields" :key="metric.key" class="storage-pool-capacity">
+            <span class="storage-pool-label">{{ $t(metric.title) }}</span>
+            <span>{{ bytes(pool[metric.key]) }}</span>
+          </div>
+        </div>
+      </div>
+      <a-empty v-else-if="!loading" :description="$t(verified ? 'message.vm.storage.empty' : 'message.vm.storage.wait')" />
+    </a-radio-group>
     <a-alert v-if="error" type="error" show-icon :message="$t('message.vm.storage.fetch.failed')" />
     <a-alert v-else-if="automaticUnavailable" type="warning" show-icon :message="$t('message.vm.storage.auto.unavailable')" />
     <a-alert v-else-if="value.id && verified && !valid && !selectedSizePending" type="warning" show-icon :message="$t('message.vm.storage.reselect')" />
-    <p class="storage-meta">{{ $t('message.vm.storage.capacity') }}<span v-if="updatedAt"> · {{ updatedAt }}</span></p>
+    <p class="storage-meta">{{ $t('message.vm.storage.remaining') }}<span v-if="updatedAt"> · {{ updatedAt }}</span></p>
   </div>
 </template>
 
@@ -86,25 +88,14 @@ export default {
       return !this.value.id && this.verified && !this.error && !this.valid && this.pools.every(pool => pool.requiredbytes != null)
     },
     selectedSizePending () { return this.pools.some(pool => pool.id === this.value.id && pool.requiredbytes == null) },
-    columns () {
+    capacityFields () {
       return [
-        { key: 'name', title: this.$t('label.storage'), width: 150 },
-        { key: 'disksizetotal', title: this.$t('label.vm.storage.total') },
-        { key: 'disksizeallocated', title: this.$t('label.vm.storage.allocated') },
-        { key: 'physicalavailable', title: this.$t('label.vm.storage.physical') },
-        { key: 'allocationavailable', title: this.$t('label.vm.storage.allocatable') },
-        { key: 'requiredbytes', title: this.$t('label.vm.storage.required') }
+        { key: 'disksizetotal', title: 'label.vm.storage.total' },
+        { key: 'disksizeallocated', title: 'label.vm.storage.allocated' },
+        { key: 'allocationavailable', title: 'label.vm.storage.remaining' }
       ]
     },
-    filteredPools () { return this.pools.filter(pool => pool.name.toLowerCase().includes(this.keyword.toLowerCase())) },
-    rowSelection () {
-      return {
-        type: 'radio',
-        selectedRowKeys: this.value.id ? [this.value.id] : [],
-        onChange: (keys, rows) => this.select(rows[0]),
-        getCheckboxProps: record => ({ disabled: record.unsuitablereason === 'allocation' || (record.requiredbytes != null && !record.suitable) })
-      }
-    }
+    filteredPools () { return this.pools.filter(pool => pool.name.toLowerCase().includes(this.keyword.toLowerCase())) }
   },
   watch: {
     queryKey: {
@@ -128,6 +119,10 @@ export default {
       const number = Number(value)
       if (number < 1024 ** 4) return (number / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' GiB'
       return (number / 1024 ** 4).toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' TiB'
+    },
+    selectPool (event) {
+      const id = event.target.value
+      this.select(id ? this.pools.find(pool => pool.id === id) : null)
     },
     select (pool) {
       this.valid = pool ? pool.suitable === true : this.verified && !this.loading && !this.error && this.pools.some(candidate => candidate.suitable === true)
@@ -170,12 +165,34 @@ export default {
 .deployment-storage-selection { margin: 16px 0; }
 .storage-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .storage-toolbar strong { margin-right: auto; }
-.storage-meta { font-size: 12px; opacity: .75; margin-top: 4px; }
+.storage-meta { font-size: 12px; color: var(--ui-text-secondary); margin-top: 4px; }
 .storage-warning { color: var(--warning-color, #d48806); opacity: 1; }
-.deployment-storage-selection :deep(.ant-table-thead > tr > th) {
-  color: var(--ui-text-secondary) !important;
-  background: var(--ui-bg-elevated) !important;
-  border-color: var(--ui-border);
+.storage-options { display: block; }
+.storage-pool-list { font-size: 14px; margin-top: 10px; border: 1px solid var(--ui-border); border-radius: 4px; }
+.storage-pool-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1.25fr) repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ui-border);
+}
+.storage-pool-row:last-child { border-bottom: 0; }
+.storage-pool-header { background: var(--ui-bg-elevated); color: var(--ui-text-primary); font-weight: 600; }
+.storage-pool-header > span:not(:first-child),.storage-pool-capacity { text-align: end; }
+.storage-pool-selected { background: var(--ui-bg-selected); }
+.storage-pool-name { min-width: 0; overflow-wrap: anywhere; }
+.storage-pool-name :deep(.ant-radio-wrapper) { align-items: baseline; margin: 0; }
+.storage-pool-capacity { position: relative; font-variant-numeric: tabular-nums; color: var(--ui-text-primary); }
+.storage-pool-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 765px) {
+  .storage-toolbar strong { flex-basis: 100%; }
+  .storage-toolbar :deep(.ant-input-search) { min-width: 0; flex: 1 1 140px; }
+  .storage-pool-header { display: none; }
+  .storage-pool-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .storage-pool-name { grid-column: ~"1 / -1"; }
+  .storage-pool-capacity { display: grid; text-align: start; }
+  .storage-pool-label { position: static; width: auto; height: auto; clip-path: none; color: var(--ui-text-secondary); font-size: 12px; }
 }
 .ant-alert { margin-top: 10px; }
 </style>

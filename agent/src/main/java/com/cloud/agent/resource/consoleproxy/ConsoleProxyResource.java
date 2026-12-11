@@ -242,11 +242,14 @@ public class ConsoleProxyResource extends ServerResourceBase implements ServerRe
         }
 
         String value = (String)params.get("premium");
-        if (value != null && value.equals("premium"))
-            proxyPort = 443;
-        else {
-            value = (String)params.get("consoleproxy.httpListenPort");
-            proxyPort = NumbersUtil.parseInt(value, 80);
+        if (value != null && (value.equalsIgnoreCase("true") || value.equals("premium"))) {
+            proxyPort = NumbersUtil.parseInt((String)params.get("httpsport"), 443);
+        } else {
+            String httpPortValue = (String)params.get("httpport");
+            if (httpPortValue == null) {
+                httpPortValue = (String)params.get("consoleproxy.httpListenPort");
+            }
+            proxyPort = NumbersUtil.parseInt(httpPortValue, 80);
         }
 
         value = (String)params.get("proxy_vm");

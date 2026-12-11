@@ -93,9 +93,6 @@ public class BackupOfferingDaoImpl extends GenericDaoBase<BackupOfferingVO, Long
         if (crossZoneInstanceCreation) {
             response.setCrossZoneInstanceCreation(true);
         }
-        if (offering.getRetentionPeriod() != null) {
-            response.setRetentionPeriod(offering.getRetentionPeriod());
-        }
         details.removeIf(backupOfferingDetailsVO -> ApiConstants.DOMAIN_ID.equals(backupOfferingDetailsVO.getName()));
         Map<String, String> detailString = new HashMap<>();
         for (BackupOfferingDetailsVO detail : details) {

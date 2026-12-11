@@ -26,11 +26,14 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -139,6 +142,7 @@ public class ExternalBackupScheduleTest {
         when(host.getDataCenterId()).thenReturn(1L);
         final com.cloud.host.dao.HostDao hosts = mock(com.cloud.host.dao.HostDao.class);
         when(hosts.findByName("host-test")).thenReturn(host);
+        when(hosts.findById(14L)).thenReturn(host);
         ReflectionTestUtils.setField(manager, "hostDao", hosts);
         cmd = mock(ListExternalBackupCandidatesCmd.class);
         when(cmd.getProvider()).thenReturn(provider);
@@ -716,6 +720,8 @@ public class ExternalBackupScheduleTest {
         ReflectionTestUtils.setField(manager, "accountManager", mock(AccountManager.class));
         ReflectionTestUtils.setField(manager, "ablestackBackupOperationGuard", mock(AblestackBackupOperationGuard.class));
         when(schedules.persist(any(BackupScheduleVO.class))).thenAnswer(call -> call.getArgument(0));
+        final BackupProvider scheduledProvider = mock(BackupProvider.class);
+        doReturn(scheduledProvider).when(manager).getBackupProvider(provider);
         CallContext.register(mock(User.class), mock(Account.class));
         try {
             for (boolean quiesce : new boolean[] {true, false}) {
@@ -724,15 +730,118 @@ public class ExternalBackupScheduleTest {
                 when(request.getIntervalType()).thenReturn(DateUtil.IntervalType.DAILY);
                 when(request.getSchedule()).thenReturn("00:01");
                 when(request.getTimezone()).thenReturn("UTC");
-                when(request.getMaxBackups()).thenReturn(null);
+                when(request.getMaxBackups()).thenReturn(provider.endsWith("veeam") ? 2 : null);
+                when(request.getVeeamFullRetentionDays()).thenReturn(null);
+                when(request.getVeeamIncrementalRetentionDays()).thenReturn(null);
+                if (provider.endsWith("veeam")) {
+                    doReturn(2).when(manager).validateAndGetDefaultBackupRetentionIfRequired(eq(2), eq(offering), eq(vm));
+                }
                 when(request.getQuiesceVM()).thenReturn(quiesce);
                 final BackupSchedule saved = manager.configureBackupSchedule(request);
                 assertNotNull(saved);
                 assertEquals(Boolean.valueOf(quiesce), saved.getQuiesceVM());
+                assertEquals(provider.endsWith("veeam") ? 2 : 0, saved.getMaxBackups());
+                assertEquals(null, saved.getVeeamFullRetentionDays());
+                assertEquals(null, saved.getVeeamIncrementalRetentionDays());
+            }
+            if (provider.endsWith("veeam")) {
+                verify(scheduledProvider, times(2)).ensureVmScheduleParentJob(host, offering, 1);
             }
         } finally {
             CallContext.unregister();
         }
+    }
+
+    @Test
+    public void veeamScheduleFailureDoesNotPersistTheMoldSchedule() {
+        if (!provider.endsWith("veeam")) {
+            return;
+        }
+        ReflectionTestUtils.setField(manager, "backupVolumeGuard", mock(BackupVolumeGuard.class));
+        ReflectionTestUtils.setField(manager, "backupSnapshotGuard", mock(BackupSnapshotGuard.class));
+        ReflectionTestUtils.setField(manager, "accountManager", mock(AccountManager.class));
+        ReflectionTestUtils.setField(manager, "ablestackBackupOperationGuard", mock(AblestackBackupOperationGuard.class));
+        final BackupProvider scheduledProvider = mock(BackupProvider.class);
+        doReturn(scheduledProvider).when(manager).getBackupProvider(provider);
+        doThrow(new CloudRuntimeException("Veeam Job unavailable"))
+                .when(scheduledProvider).ensureVmScheduleParentJob(host, offering, 19);
+        final CreateBackupScheduleCmd request = mock(CreateBackupScheduleCmd.class);
+        when(request.getVmId()).thenReturn(1L);
+        when(request.getIntervalType()).thenReturn(DateUtil.IntervalType.HOURLY);
+        when(request.getSchedule()).thenReturn("18");
+        when(request.getTimezone()).thenReturn("UTC");
+        when(request.getMaxBackups()).thenReturn(2);
+        when(request.getVeeamFullRetentionDays()).thenReturn(null);
+        when(request.getVeeamIncrementalRetentionDays()).thenReturn(null);
+        doReturn(2).when(manager).validateAndGetDefaultBackupRetentionIfRequired(eq(2), eq(offering), eq(vm));
+        CallContext.register(mock(User.class), mock(Account.class));
+        try {
+            assertEquals("Veeam Job unavailable", assertThrows(CloudRuntimeException.class,
+                    () -> manager.configureBackupSchedule(request)).getMessage());
+            verify(schedules, never()).persist(any(BackupScheduleVO.class));
+        } finally {
+            CallContext.unregister();
+        }
+    }
+
+    @Test
+    public void veeamParentMinuteIgnoresAnotherOfferingOnTheSameHost() {
+        if (!provider.endsWith("veeam")) {
+            return;
+        }
+        ReflectionTestUtils.setField(manager, "backupVolumeGuard", mock(BackupVolumeGuard.class));
+        ReflectionTestUtils.setField(manager, "backupSnapshotGuard", mock(BackupSnapshotGuard.class));
+        ReflectionTestUtils.setField(manager, "accountManager", mock(AccountManager.class));
+        ReflectionTestUtils.setField(manager, "ablestackBackupOperationGuard", mock(AblestackBackupOperationGuard.class));
+        when(offering.getExternalId()).thenReturn("custom-job");
+        final BackupOfferingVO defaultOffering = mock(BackupOfferingVO.class);
+        when(defaultOffering.getProvider()).thenReturn(provider);
+        when(defaultOffering.getExternalId()).thenReturn("veeam");
+        when(offerings.findById(3L)).thenReturn(defaultOffering);
+        final VMInstanceVO otherVm = mock(VMInstanceVO.class);
+        when(otherVm.getType()).thenReturn(VirtualMachine.Type.User);
+        when(otherVm.getState()).thenReturn(VirtualMachine.State.Running);
+        when(otherVm.getHostId()).thenReturn(14L);
+        when(otherVm.getBackupOfferingId()).thenReturn(3L);
+        when(vms.findById(2L)).thenReturn(otherVm);
+        final BackupScheduleVO otherSchedule = new BackupScheduleVO();
+        ReflectionTestUtils.setField(otherSchedule, "vmId", 2L);
+        otherSchedule.setScheduleType((short) DateUtil.IntervalType.HOURLY.ordinal());
+        otherSchedule.setSchedule("59");
+        scheduleRows.add(otherSchedule);
+        when(schedules.persist(any(BackupScheduleVO.class))).thenAnswer(call -> call.getArgument(0));
+        final BackupProvider scheduledProvider = mock(BackupProvider.class);
+        doReturn(scheduledProvider).when(manager).getBackupProvider(provider);
+        final CreateBackupScheduleCmd request = mock(CreateBackupScheduleCmd.class);
+        when(request.getVmId()).thenReturn(1L);
+        when(request.getIntervalType()).thenReturn(DateUtil.IntervalType.HOURLY);
+        when(request.getSchedule()).thenReturn("18");
+        when(request.getTimezone()).thenReturn("UTC");
+        when(request.getMaxBackups()).thenReturn(2);
+        when(request.getVeeamFullRetentionDays()).thenReturn(null);
+        when(request.getVeeamIncrementalRetentionDays()).thenReturn(null);
+        doReturn(2).when(manager).validateAndGetDefaultBackupRetentionIfRequired(eq(2), eq(offering), eq(vm));
+        CallContext.register(mock(User.class), mock(Account.class));
+        try {
+            assertNotNull(manager.configureBackupSchedule(request));
+            verify(scheduledProvider).ensureVmScheduleParentJob(host, offering, 19);
+        } finally {
+            CallContext.unregister();
+        }
+    }
+
+    @Test
+    public void veeamChainRetentionNeverUsesTheGenericWholeChainDeletion() throws Exception {
+        if (!provider.endsWith("veeam")) {
+            return;
+        }
+        final BackupScheduleVO schedule = schedule(5L, 1L);
+        schedule.setMaxBackups(2);
+        when(schedules.findById(5L)).thenReturn(schedule);
+
+        manager.deleteOldestBackupFromScheduleIfRequired(1L, 5L);
+
+        verify(backups, never()).listBySchedule(5L);
     }
 
     private BackupProvider executeScheduledBackup(final boolean accepted) throws Exception {

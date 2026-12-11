@@ -21,6 +21,9 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import org.apache.cloudstack.backup.dao.BackupDao;
+import org.apache.cloudstack.backup.dao.BackupDetailsDao;
+import org.apache.cloudstack.backup.dao.BackupOfferingDao;
+import org.apache.cloudstack.backup.dao.BackupScheduleDao;
 import org.apache.cloudstack.engine.subsystem.api.storage.DataStore;
 import org.apache.cloudstack.engine.subsystem.api.storage.DataStoreManager;
 import org.apache.cloudstack.framework.config.ConfigKey;
@@ -66,6 +69,10 @@ import static org.mockito.Mockito.doThrow;
 public class AblestackVeeamBackupModeTest {
     private final AblestackVeeamBackupProvider provider = new AblestackVeeamBackupProvider();
     private final BackupDao backups = mock(BackupDao.class);
+    private final BackupOfferingDao offerings = mock(BackupOfferingDao.class);
+    private final BackupScheduleDao schedules = mock(BackupScheduleDao.class);
+    private final BackupDetailsDao details = mock(BackupDetailsDao.class);
+    private final BackupDeletionService deletion = mock(BackupDeletionService.class);
     private final VolumeDao volumes = mock(VolumeDao.class);
     private final PrimaryDataStoreDao pools = mock(PrimaryDataStoreDao.class);
     private final HostDao hosts = mock(HostDao.class);
@@ -87,6 +94,13 @@ public class AblestackVeeamBackupModeTest {
         originalDepot = (ConfigDepotImpl) ReflectionTestUtils.getField(BackupManager.KvmIncrementalBackup, "s_depot");
         ConfigKey.init(depot);
         ReflectionTestUtils.setField(provider, "backupDao", backups);
+        ReflectionTestUtils.setField(provider, "backupOfferingDao", offerings);
+        ReflectionTestUtils.setField(provider, "backupScheduleDao", schedules);
+        ReflectionTestUtils.setField(provider, "backupDetailsDao", details);
+        ReflectionTestUtils.setField(provider, "backupDeletionService", deletion);
+        BackupOfferingVO offering = mock(BackupOfferingVO.class);
+        when(offering.getProvider()).thenReturn(AblestackVeeamBackupProvider.PROVIDER_NAME);
+        when(offerings.findById(0L)).thenReturn(offering);
         ReflectionTestUtils.setField(provider, "backupVolumeAllocationService", allocation);
         ReflectionTestUtils.setField(provider, "volumeDao", volumes);
         ReflectionTestUtils.setField(provider, "primaryDataStoreDao", pools);
@@ -208,6 +222,94 @@ public class AblestackVeeamBackupModeTest {
         ThirdPartyBackupManifest manifest = ThirdPartyBackupManifest.fromJson(command.getVolumeStagingManifest());
         assertEquals(parent.getUuid(), manifest.getParentBackupUuid());
         assertEquals(2, manifest.getVolumes().get(0).chain.size());
+    }
+
+    @Test public void legacyVeeamExpiryStartsANewFullInsteadOfDependingOnItsParent() {
+        enabled();
+        BackupVO parent = parent();
+        parent.getDetails().remove("veeam.mold.retention.managed");
+        when(backups.listByVmIdAndOffering(1L, 10L, 2L)).thenReturn(List.of(parent));
+        assertFull(start(false), ".qcow2");
+    }
+
+    @Test public void syncDoesNotDeleteBackupsBecauseAMoldDeadlineElapsed() {
+        BackupVO expired = new BackupVO();
+        expired.setStatus(Backup.Status.BackedUp);
+        expired.setDetails(new HashMap<>());
+        expired.getDetails().put(ThirdPartyBackupManifest.MODE_KEY, ThirdPartyBackupManifest.VOLUME_MODE);
+        expired.getDetails().put("veeam.mold.retention.days", "1");
+        expired.getDetails().put("veeam.mold.retention.completed.at", "1");
+        expired.getDetails().put("veeam.mold.retention.managed", "true");
+        when(backups.listByVmId(1L, 10L)).thenReturn(List.of(expired));
+
+        provider.syncBackups(vm);
+
+        verify(deletion, never()).delete(eq(expired), eq(false), eq(null), any(BackupDeletionService.Cleanup.class));
+    }
+
+    @Test public void scheduledFullDoesNotAssignMoldRetentionDays() {
+        BackupScheduleVO schedule = veeamSchedule();
+        when(schedules.findById(5L)).thenReturn(schedule);
+        assertTrue(provider.takeBackup(vm, false, 5L, "source-job").first());
+        ArgumentCaptor<BackupVO> registered = ArgumentCaptor.forClass(BackupVO.class);
+        verify(backups).persist(registered.capture());
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.days"));
+        assertEquals(Long.valueOf(5L), registered.getValue().getBackupScheduleId());
+    }
+
+    @Test public void scheduledChainRetentionCapturesKeepCountAndChainSizeWithoutDayInputs() {
+        when(depot.getConfigStringValue("kvm.incremental.backup", ConfigKey.Scope.Cluster, 40L)).thenReturn("true");
+        when(depot.getConfigStringValue("kvm.backup.chain.size", ConfigKey.Scope.Global, null)).thenReturn("7");
+        BackupScheduleVO schedule = veeamSchedule();
+        schedule.setMaxBackups(2);
+        when(schedules.findById(5L)).thenReturn(schedule);
+
+        assertTrue(provider.takeBackup(vm, false, 5L, "source-job").first());
+        ArgumentCaptor<BackupVO> registered = ArgumentCaptor.forClass(BackupVO.class);
+        verify(backups).persist(registered.capture());
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.days"));
+        assertEquals("2", registered.getValue().getDetail("veeam.mold.retention.keep.chains"));
+        assertEquals("7", registered.getValue().getDetail("veeam.mold.retention.chain.size"));
+    }
+
+    @Test public void scheduledIncrementalDoesNotAssignMoldRetentionDays() {
+        enabled();
+        BackupVO parent = parent();
+        when(backups.listByVmIdAndOffering(1L, 10L, 2L)).thenReturn(List.of(parent));
+        when(backups.listBySchedule(5L)).thenReturn(List.of(parent));
+        when(schedules.findById(5L)).thenReturn(veeamSchedule());
+        assertTrue(provider.takeBackup(vm, false, 5L, "source-job").first());
+        ArgumentCaptor<BackupVO> registered = ArgumentCaptor.forClass(BackupVO.class);
+        verify(backups).persist(registered.capture());
+        assertEquals("INCREMENTAL", registered.getValue().getType());
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.days"));
+    }
+
+    @Test public void scheduleWithZeroKeepDoesNotPromiseMoldExpiration() {
+        BackupScheduleVO schedule = veeamSchedule();
+        schedule.setMaxBackups(0);
+        when(schedules.findById(5L)).thenReturn(schedule);
+
+        assertTrue(provider.takeBackup(vm, false, 5L, "source-job").first());
+        ArgumentCaptor<BackupVO> registered = ArgumentCaptor.forClass(BackupVO.class);
+        verify(backups).persist(registered.capture());
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.intent"));
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.days"));
+    }
+
+    @Test public void unscheduledBackupDoesNotPromiseMoldExpiration() {
+        assertTrue(provider.takeBackup(vm, false, null, "source-job").first());
+        ArgumentCaptor<BackupVO> registered = ArgumentCaptor.forClass(BackupVO.class);
+        verify(backups).persist(registered.capture());
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.intent"));
+        assertNull(registered.getValue().getDetail("veeam.mold.retention.days"));
+    }
+
+    private BackupScheduleVO veeamSchedule() {
+        BackupScheduleVO schedule = new BackupScheduleVO();
+        schedule.setVmId(10L);
+        schedule.setMaxBackups(2);
+        return schedule;
     }
 
     @Test public void reachingTheChainLimitStartsANewFullWithoutParentReferences() {
@@ -356,6 +458,7 @@ public class AblestackVeeamBackupModeTest {
         parent.setExternalId("/mnt/staging/ablestack-veeam/i-2-10-VM/previous-point");
         parent.setDetails(new HashMap<>());
         parent.getDetails().put("ablestack.veeam.job.name", "source-job");
+        parent.getDetails().put("veeam.mold.retention.managed", "true");
         parent.getDetails().put("ablestack.veeam.backup.engine", "QCOW2");
         parent.getDetails().put("ablestack.veeam.checkpoint.name", "previous-point");
         parent.getDetails().put("ablestack.veeam.checkpoint.path", parent.getExternalId() + "/checkpoints/previous-point.xml");

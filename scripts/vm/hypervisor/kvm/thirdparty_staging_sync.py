@@ -34,8 +34,8 @@ PROVIDERS = {"ablestack-netbackup", "ablestack-veeam"}
 ASSIGNMENT = re.compile(r"^(\s*(?:export\s+)?)([A-Z][A-Z0-9_]*)(\s*=)(.*?)(\r?\n)?$")
 
 
-def safe_name(value):
-    name = re.sub(r"[^A-Za-z0-9._-]", "_", value)
+def safe_name(value, preserve_plus=False):
+    name = re.sub(r"[^A-Za-z0-9._+-]" if preserve_plus else r"[^A-Za-z0-9._-]", "_", value)
     if name in {"", ".", ".."}:
         raise ValueError("Invalid policy, Job or Host identity")
     return name
@@ -145,9 +145,9 @@ class Synchronizer:
                 if values.get("KVM_HOSTNAME") != host:
                     raise ValueError("NetBackup configuration Host differs from Mold: " + path.name)
                 name = values.get("NETBACKUP_POLICY_NAME") or path.name[len("netbackup-host-"):-len(".conf")]
-                if safe_name(name) != path.name[len("netbackup-host-"):-len(".conf")]:
+                if safe_name(name, preserve_plus=True) != path.name[len("netbackup-host-"):-len(".conf")]:
                     raise ValueError("NetBackup policy identity differs from its configuration filename")
-                target = str(Path(root) / "ablestack-netbackup" / "bootstrap" / safe_name(name))
+                target = str(Path(root) / "ablestack-netbackup" / "bootstrap" / safe_name(name, preserve_plus=True))
                 bindings.append(dict(provider="ablestack-netbackup", name=name, nameIsExact=bool(values.get("NETBACKUP_POLICY_NAME")), previousPath=values.get("NETBACKUP_PARENT_PAYLOAD_PATH", ""), path=target, managed=True))
                 replacements = {"NETBACKUP_PARENT_PAYLOAD_PATH": target}
                 if "BACKUP_STAGING_ROOT" in values:

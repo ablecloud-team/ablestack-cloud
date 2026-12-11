@@ -37,11 +37,13 @@
         </a-select-option>
       </a-select>
     </div>
-    <a-tag v-if="admissionMode" class="capacity-dashboard-mode">
-      {{ $t('label.capacity.admission.mode') }} · {{ $t('label.capacity.admission.mode.' + admissionMode) }}
-    </a-tag>
-    <div class="capacity-dashboard-button">
+    <div class="capacity-dashboard-actions">
+      <span v-if="admissionMode" class="capacity-dashboard-mode" role="status">
+        <span>{{ $t('label.capacity.admission.mode') }}</span>
+        <span class="capacity-dashboard-mode-value">{{ $t('label.capacity.admission.mode.' + admissionMode) }}</span>
+      </span>
       <a-button
+        class="capacity-dashboard-button"
         shape="round"
         @click="() => { updateData(zoneSelected, true); listAlerts(); listEvents(); fetchAdmissionMode(); }">
         <reload-outlined/>
@@ -176,15 +178,6 @@
         <template #title>
           <div class="center">
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
-            <a-radio-group
-              v-model:value="displayAllocatedCompute"
-              :aria-label="$t('label.compute') + ' ' + $t('label.capacity')"
-              size="small"
-              button-style="solid"
-            >
-              <a-radio-button :value="false">{{ $t('label.dashboard.compute.capacity.used') }}</a-radio-button>
-              <a-radio-button :value="true">{{ $t('label.dashboard.compute.capacity.allocated') }}</a-radio-button>
-            </a-radio-group>
             <a-tooltip :trigger="['hover', 'focus']" :overlay-style="{ maxWidth: '320px' }">
               <template #title>
                 <div class="capacity-tooltip">
@@ -198,7 +191,7 @@
                   </div>
                   <hr class="compute-capacity-tooltip-divider">
                   <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
-                  <span v-if="computeCapacityTypes.includes('GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                  <span v-if="computeCapacityBars.some(bar => bar.type === 'GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
                 </div>
               </template>
               <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.compute.capacity.help')">
@@ -207,29 +200,32 @@
             </a-tooltip>
           </div>
         </template>
-        <div>
-          <div v-for="ctype in computeCapacityTypes" :key="ctype" >
-            <div v-if="statsMap[ctype]">
-              <div>
-                <strong>{{ $t(ts[ctype]) }}</strong>
-              </div>
-              <a-progress
+        <div
+          v-for="bar in computeCapacityBars"
+          :key="bar.label"
+          class="capacity-dashboard-compute-bar"
+          role="group"
+          :aria-labelledby="'compute-' + bar.label"
+          :aria-describedby="'compute-details-' + bar.label">
+          <strong :id="'compute-' + bar.label">{{ $t(bar.label) }}</strong>
+          <div class="capacity-dashboard-compute-track">
+            <a-progress
               status="active"
-              :percent="statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
-                : 0"
-              :format="p => statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentFormatUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
-                : '0%'"
+              :percent="bar.percent"
+              :show-info="false"
+              aria-hidden="true"
               stroke-color="#52c41a"
               size="small"
-              style="width:95%; float: left"
-              />
-              <br/>
-              <div style="text-align: center">
-                {{ displayDataUsedOrAllocated(ctype, statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated) }} {{ this.displayAllocatedCompute ? $t('label.allocated') : $t('label.used') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
-              </div>
-            </div>
+            />
+            <span v-if="bar.available">{{ bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%' }}</span>
+          </div>
+          <div :id="'compute-details-' + bar.label" class="capacity-dashboard-compute-details">
+            <template v-if="bar.available">
+              {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t(bar.totalLabel) }}
+            </template>
+            <template v-else>
+              {{ $t(bar.reason) }}
+            </template>
           </div>
         </div>
       </chart-card>
@@ -399,8 +395,8 @@ export default {
       zones: [],
       zoneSelected: {},
       statsMap: {},
+      physicalCompute: null,
       admissionMode: null,
-      displayAllocatedCompute: false,
       data: {
         pods: 0,
         clusters: 0,
@@ -412,12 +408,8 @@ export default {
         routers: 0
       },
       ts: {
-        CPU: 'label.cpu',
-        CPU_CORE: 'label.cpunumber',
         DIRECT_ATTACHED_PUBLIC_IP: 'label.direct.ips',
-        GPU: 'label.gpu',
         LOCAL_STORAGE: 'label.local.storage',
-        MEMORY: 'label.memory',
         PRIVATE_IP: 'label.management.ips',
         SECONDARY_STORAGE: 'label.secondary.storage',
         BACKUP_STORAGE: 'label.backup.storage',
@@ -431,12 +423,37 @@ export default {
     }
   },
   computed: {
-    computeCapacityTypes () {
-      const types = ['MEMORY', 'CPU', 'CPU_CORE']
-      if ((this.statsMap.GPU?.capacitytotal || 0) > 0) {
-        types.push('GPU')
+    computeCapacityBars () {
+      const bars = [
+        { type: 'CPU', field: 'capacityused', label: 'label.cpuusedghz', amountLabel: 'label.used' },
+        { type: 'CPU', field: 'capacityallocated', label: 'label.cpuallocatedghz', amountLabel: 'label.allocated' },
+        { type: 'MEMORY', field: 'capacityused', label: 'label.memory.used', amountLabel: 'label.used' },
+        { type: 'MEMORY', field: 'capacityallocated', label: 'label.memoryallocated', amountLabel: 'label.allocated' }
+      ]
+      if (this.statsMap.GPU?.capacitytotal > 0) {
+        bars.push({ type: 'GPU', field: 'capacityused', label: 'label.gpu', amountLabel: 'label.used' })
       }
-      return types
+      return bars.filter(({ type, field }) => field === 'capacityused' || this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
+        const stat = this.statsMap[type]
+        const measured = type !== 'GPU' && field === 'capacityused'
+        // listCapacity already applies each cluster's overcommit ratio to the allocation denominator.
+        const capacity = measured ? this.physicalCompute?.totals?.[type] : { value: stat[field] ?? 0, total: stat.capacitytotal }
+        const totalLabel = type === 'GPU' ? 'label.total' : measured
+          ? 'label.capacity.admission.physical.total'
+          : 'label.capacity.admission.allocated.limit'
+        const { value, total } = capacity || {}
+        return {
+          type,
+          label,
+          amountLabel,
+          totalLabel,
+          value,
+          total,
+          available: !!capacity,
+          percent: total > 0 ? 100 * value / total : 0,
+          reason: this.physicalCompute?.reason || 'label.capacity.admission.state.missing'
+        }
+      })
     },
     zoneSelectedKey () {
       if (this.zones.length === 0) {
@@ -450,6 +467,9 @@ export default {
     this.fetchData()
   },
   watch: {
+    dashboardScope () {
+      this.physicalCompute = null
+    },
     '$route' (to, from) {
       if (to.name === 'dashboard') {
         this.fetchData()
@@ -478,18 +498,6 @@ export default {
         return 'active'
       }
       return 'normal'
-    },
-    displayPercentUsedOrAllocated (used, allocated, total) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return parseFloat(100.0 * value / total)
-    },
-    displayPercentFormatUsedOrAllocated (used, allocated, total) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return parseFloat(100.0 * value / total).toFixed(2) + '%'
-    },
-    displayDataUsedOrAllocated (dataType, used, allocated) {
-      var value = this.displayAllocatedCompute ? allocated : used
-      return this.displayData(dataType, value)
     },
     displayData (dataType, value) {
       if (!value) {
@@ -521,42 +529,90 @@ export default {
       this.listAlerts()
       this.listEvents()
     },
-    listCapacity (zone, latest = false, additive = false) {
-      this.capacityLoading = true
-      this.readDashboard('listCapacity', { zoneid: zone.id, fetchlatest: latest }, json => {
-        this.capacityLoading = false
-        let stats = []
-        if (json && json.listcapacityresponse && json.listcapacityresponse.capacity) {
-          stats = json.listcapacityresponse.capacity
+    summarizePhysicalCompute (clusters) {
+      const selected = clusters.filter(cluster => cluster.allocationstate !== 'Disabled')
+        .map(cluster => cluster.capacityadmission)
+      // A disconnected host is excluded from eligiblehosts, including when the entire cluster is offline.
+      if (selected.some(observation => observation?.reason === 'AGENT_CONNECTION_LOST')) {
+        return { reason: 'label.dashboard.compute.agent.connection.failed' }
+      }
+      const observations = selected.filter(observation => observation?.eligiblehosts !== 0)
+      if (observations.some(observation => observation?.state === 'PARTIAL')) {
+        return { reason: 'label.capacity.admission.state.partial' }
+      }
+      if (!observations.length) return { reason: 'label.capacity.admission.state.missing' }
+
+      const totals = { CPU: { value: 0, total: 0 }, MEMORY: { value: 0, total: 0 } }
+      for (const observation of observations) {
+        if (observation?.state !== 'READY') return { reason: 'label.capacity.admission.state.missing' }
+        const { physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused } = observation
+        if (![physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused].every(Number.isFinite)) {
+          return { reason: 'label.capacity.admission.state.missing' }
         }
-        for (const stat of stats) {
-          if (additive) {
-            for (const [key, value] of Object.entries(stat)) {
-              if (stat.name in this.statsMap) {
-                if (key in this.statsMap[stat.name]) {
-                  this.statsMap[stat.name][key] += value
-                } else {
-                  this.statsMap[stat.name][key] = value
-                }
-              } else {
-                this.statsMap[stat.name] = { key: value }
-              }
-            }
-          } else {
-            this.statsMap[stat.name] = stat
+        totals.CPU.value += physicalcpuused
+        totals.CPU.total += physicalcpu
+        totals.MEMORY.value += physicalmemoryused
+        totals.MEMORY.total += physicalmemory
+      }
+      return { totals }
+    },
+    async listClusterCapacity (zone, capacities) {
+      const clusters = new Map()
+      for (let page = 1; ; page++) {
+        let response
+        await this.readDashboard('listClusters', { zoneid: zone.id, page, pagesize: 100 }, json => {
+          response = json?.listclustersresponse
+        })
+        if (capacities !== this.statsMap) return
+        if (!response) {
+          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
+          return
+        }
+        const entries = response.cluster || []
+        const count = response.count ?? entries.length
+        this.data.clusters = count
+        const previousSize = clusters.size
+        for (const cluster of entries) {
+          clusters.set(cluster.id, cluster)
+        }
+        if (clusters.size >= count) {
+          this.physicalCompute = this.summarizePhysicalCompute([...clusters.values()])
+          return
+        }
+        if (clusters.size === previousSize) {
+          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
+          return
+        }
+      }
+    },
+    listCapacity (zone, latest, capacities) {
+      return this.readDashboard('listCapacity', { zoneid: zone.id, fetchlatest: latest }, json => {
+        if (capacities !== this.statsMap) return
+        for (const stat of json?.listcapacityresponse?.capacity || []) {
+          if (stat.tag) continue
+          const prior = capacities[stat.name]
+          if (!prior) {
+            capacities[stat.name] = { ...stat }
+            continue
+          }
+          for (const field of ['capacityused', 'capacityallocated', 'capacitytotal']) {
+            prior[field] = (prior[field] ?? 0) + (stat[field] ?? 0)
           }
         }
       })
     },
     updateData (zone, latest = false) {
       this.statsMap = {}
-      if (!zone.id) {
-        for (const zone of this.zones.slice(1)) {
-          this.listCapacity(zone, latest, true)
-        }
-      } else {
-        this.listCapacity(this.zoneSelected, latest)
-      }
+      this.physicalCompute = null
+      this.capacityLoading = true
+      const capacities = this.statsMap
+      const zones = zone.id ? [zone] : this.zones.slice(1)
+      Promise.all([
+        ...zones.map(item => this.listCapacity(item, latest, capacities)),
+        this.listClusterCapacity(zone, capacities)
+      ]).finally(() => {
+        if (capacities === this.statsMap) this.capacityLoading = false
+      })
 
       this.data = {
         pods: 0,
@@ -573,12 +629,6 @@ export default {
         this.data.pods = json?.listpodsresponse?.count
         if (!this.data.pods) {
           this.data.pods = 0
-        }
-      })
-      this.readDashboard('listClusters', { zoneid: zone.id }, json => {
-        this.data.clusters = json?.listclustersresponse?.count
-        if (!this.data.clusters) {
-          this.data.clusters = 0
         }
       })
       this.readDashboard('listHosts', { zoneid: zone.id, listall: true, details: 'min', type: 'routing', page: 1, pagesize: 1 }, json => {
@@ -696,6 +746,8 @@ export default {
 .capacity-dashboard {
   &-wrapper {
     display: flex;
+    align-items: center;
+    gap: 12px;
   }
 
   &-chart-card-inner {
@@ -704,32 +756,86 @@ export default {
      overflow: hidden;
   }
 
+  &-compute-track {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5em;
+    min-height: 22px;
+    align-items: center;
+    gap: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  &-compute-details {
+    min-height: 1.5em;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+
   &-select {
-    width: 100%; // for flexbox causes
+    flex: 1 1 0;
+    min-width: 0;
 
     .ant-select {
-      width: 100%; // to fill flex item width
+      width: 100%;
     }
   }
 
-  &-button-wrapper {
-    margin-left: 12px;
+  &-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  &-mode {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--ui-text-secondary);
+    font-size: 14px;
+    line-height: 20px;
+  }
+
+  &-mode-value {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding-inline: 8px;
+    border-radius: 999px;
+    background-color: var(--ui-info-bg);
+    color: var(--ui-info-text);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
   }
 
   &-button {
-    width: auto;
-    padding-left: 8px;
-  }
-
-  &-button-icon {
-    font-size: 16px;
-    padding: 2px;
+    flex: none;
+    margin-inline-start: auto;
+    white-space: nowrap;
   }
 
   &-title {
     padding-top: 12px;
     padding-left: 3px;
     white-space: normal;
+  }
+}
+
+@media (max-width: 600px) {
+  .capacity-dashboard {
+    &-wrapper {
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
+
+    &-select,
+    &-actions {
+      flex: 1 0 100%;
+      min-width: 0;
+    }
   }
 }
 

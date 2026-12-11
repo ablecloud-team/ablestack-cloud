@@ -23,6 +23,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.apache.cloudstack.backup.AblestackBackupFrameworkUtils;
 import org.apache.cloudstack.backup.Backup;
@@ -57,6 +59,15 @@ public final class NetBackupChainRetention {
         public String target;
         public String previous;
         public String ticket;
+        public long retryAt;
+        public long requesterBackupId;
+    }
+
+    private static final long EXTENSION_RECHECK_SECONDS = 300;
+
+    private static final class ExtensionUnconfirmed extends CloudRuntimeException {
+        private ExtensionUnconfirmed(String message) { super(message); }
+        private ExtensionUnconfirmed(RuntimeException cause) { super(cause.getMessage(), cause); }
     }
 
     public static final class CopyState {
@@ -255,7 +266,7 @@ public final class NetBackupChainRetention {
             }
         }
 
-        private void settlePending() {
+        private void settlePending(boolean retryExtensions) {
             for (Point point : points.values()) {
                 for (Map.Entry<String, Pending> entry : new ArrayList<>(point.state.pending.entrySet())) {
                     String key = entry.getKey();
@@ -273,12 +284,21 @@ public final class NetBackupChainRetention {
                     Instant target = Instant.parse(pending.target);
                     boolean shortening = pending.previous != null && target.isBefore(Instant.parse(pending.previous));
                     if (observed == null || (shortening ? !observed.equals(target) : observed.isBefore(target))) {
+                        if (retryExtensions && !shortening && observed != null) {
+                            retryExtension(point, reference, number, pending, observed);
+                            target = Instant.parse(pending.target);
+                            observed = images.get(reference.artifact.externalId).copies.get(number);
+                        }
+                    }
+                    if (observed == null || (shortening ? !observed.equals(target) : observed.isBefore(target))) {
                         if (!shortening && observed != null && StringUtils.isBlank(pending.ticket) && target.getNano() != 0
                                 && observed.equals(target.truncatedTo(ChronoUnit.SECONDS))) {
                             repairs.put(key, AblestackNetBackupClient.retentionTarget(target));
                         } else {
-                            throw new CloudRuntimeException("NetBackup retention approval or acceptance from backup " + point.backup.getUuid() + " is pending for " + key
-                                    + ", ticket=" + StringUtils.defaultIfBlank(pending.ticket, "UNCONFIRMED"));
+                            String reason = "NetBackup retention approval or acceptance from backup " + point.backup.getUuid() + " is pending for " + key
+                                    + ", ticket=" + StringUtils.defaultIfBlank(pending.ticket, "UNCONFIRMED");
+                            if (retryExtensions && !shortening) { throw new ExtensionUnconfirmed(reason); }
+                            throw new CloudRuntimeException(reason);
                         }
                     }
                     CopyState receipt = copy(reference, number);
@@ -294,6 +314,63 @@ public final class NetBackupChainRetention {
                     save(reference.owner, points.get(reference.owner.getId()).state);
                 }
             }
+        }
+
+        private void retryExtension(Point owner, Reference reference, int number, Pending pending, Instant observed) {
+            // An accepted MPA request must be observed, not submitted again.
+            if (StringUtils.isNotBlank(pending.ticket)) {
+                throw new ExtensionUnconfirmed("NetBackup retention approval remains pending: " + pending.ticket);
+            }
+            Instant target = later(Instant.parse(pending.target), required(reference, number, true));
+            if (current.state.preparationUntil != null) { target = later(target, Instant.parse(current.state.preparationUntil)); }
+            if (pending.retryAt > clock.millis() && current.backup.getId() <= pending.requesterBackupId) {
+                throw new ExtensionUnconfirmed("NetBackup retention extension will be checked at the next synchronization");
+            }
+            pending.target = AblestackNetBackupClient.retentionTarget(target).toString();
+            pending.requesterBackupId = current.backup.getId();
+            pending.retryAt = clock.instant().plusSeconds(EXTENSION_RECHECK_SECONDS).toEpochMilli();
+            save(owner.backup, owner.state);
+            try {
+                AblestackNetBackupClient.ExpireImageResult result = client.extendImageRetention(reference.artifact,
+                        reference.metadata, reference.policy, number, Instant.parse(pending.target));
+                if (!result.isCompleted()) {
+                    pending.ticket = StringUtils.defaultIfBlank(result.getMpaTicket(), "MPA_TICKET_UNAVAILABLE");
+                    save(owner.backup, owner.state);
+                    throw new ExtensionUnconfirmed("NetBackup retention approval remains pending: " + pending.ticket);
+                }
+                AblestackNetBackupClient.ImageRetention actual = read(reference);
+                AblestackNetBackupClient.ImageRetention before = images.get(reference.artifact.externalId);
+                if (!Objects.equals(before.copyDates.get(number), actual.copyDates.get(number))
+                        || !Objects.equals(before.copyScopes.get(number), actual.copyScopes.get(number))) {
+                    throw new CloudRuntimeException("NetBackup copy generation changed during retention retry");
+                }
+                images.put(reference.artifact.externalId, actual);
+            } catch (RuntimeException error) { throw new ExtensionUnconfirmed(error); }
+        }
+
+        private Instant verifyAvailableRecovery() {
+            Instant until = null;
+            for (Reference reference : references.values()) {
+                AblestackNetBackupClient.ImageRetention before = images.get(reference.artifact.externalId);
+                AblestackNetBackupClient.ImageRetention actual = read(reference);
+                Set<Integer> expected = before.copies.keySet().stream().filter(n -> selected(before, n)).collect(Collectors.toSet());
+                Set<Integer> observed = actual.copies.keySet().stream().filter(n -> selected(actual, n)).collect(Collectors.toSet());
+                if (expected.isEmpty() || !expected.equals(observed)) {
+                    throw new CloudRuntimeException("NetBackup recovery copy inventory changed while checking availability");
+                }
+                for (int number : observed) {
+                    Instant expiration = actual.copies.get(number);
+                    if (!Objects.equals(before.copyDates.get(number), actual.copyDates.get(number))
+                            || !Objects.equals(before.copyScopes.get(number), actual.copyScopes.get(number))
+                            || !expiration.isAfter(clock.instant())) {
+                        throw new CloudRuntimeException("NetBackup recovery copy expired or changed during verification");
+                    }
+                    until = until == null || expiration.isBefore(until) ? expiration : until;
+                }
+                images.put(reference.artifact.externalId, actual);
+            }
+            if (until == null) { throw new CloudRuntimeException("NetBackup recovery chain has no verified future images"); }
+            return until;
         }
 
         private Instant nativeExpiration(Point point) { return nativeExpiration(point, null); }
@@ -428,12 +505,21 @@ public final class NetBackupChainRetention {
 
     /** Confirm one complete storage scope without requiring successful optional secondary copies. */
     public String protectRecovery(Backup backup, int preparationSeconds, boolean finalizing, String requestedScope) {
+        return protectRecovery(backup, preparationSeconds, finalizing, requestedScope, false);
+    }
+
+    /** Current recoverability is independent of a failed attempt to extend its future retention. */
+    public String protectAvailableRecovery(Backup backup, int preparationSeconds, boolean finalizing, String requestedScope) {
+        return protectRecovery(backup, preparationSeconds, finalizing, requestedScope, true);
+    }
+
+    private String protectRecovery(Backup backup, int preparationSeconds, boolean finalizing, String requestedScope, boolean allowExtensionWarning) {
         try (Guard guard = acquire(backup.getVmId())) {
             if (backup instanceof BackupVO) { backups.loadDetails((BackupVO) backup); }
             if (ThirdPartyBackupVolumeService.isDeletionPending(backup)) {
                 throw new CloudRuntimeException("NetBackup retention cannot change a backup pending deletion");
             }
-            protectLocked(backup, preparationSeconds > 0 || hasRestoreReaders(backup), finalizing, true, requestedScope);
+            protectLocked(backup, preparationSeconds > 0 || hasRestoreReaders(backup), finalizing, true, requestedScope, allowExtensionWarning);
             return readState(backup).recoveryScope;
         }
     }
@@ -441,6 +527,10 @@ public final class NetBackupChainRetention {
     /** Physical REST restores use NetBackup's per-image default copy; that actual reader also needs a lease. */
     public void protectRestoreDefaults(Backup backup, int preparationSeconds) {
         protectRecovery(backup, preparationSeconds, true, RESTORE_DEFAULTS);
+    }
+
+    public void protectAvailableRestoreDefaults(Backup backup, int preparationSeconds) {
+        protectAvailableRecovery(backup, preparationSeconds, true, RESTORE_DEFAULTS);
     }
 
     /** Called only once failed Host/external readers are terminal. Ancestor receipts are reconciled by normal sync. */
@@ -460,8 +550,14 @@ public final class NetBackupChainRetention {
     }
 
     private void protectLocked(Backup backup, boolean active, boolean finalizing, boolean recoveryOnly, String requestedScope) {
+        protectLocked(backup, active, finalizing, recoveryOnly, requestedScope, false);
+    }
+
+    private void protectLocked(Backup backup, boolean active, boolean finalizing, boolean recoveryOnly, String requestedScope, boolean allowExtensionWarning) {
         State state = readState(backup);
         Instant now = clock.instant();
+        Context availableContext = null;
+        String signature = null;
         if (!recoveryOnly && state.nextCheckAt > now.toEpochMilli() && StringUtils.contains(state.reason, "NETBACKUP_SLP_PENDING")) {
             throw new CloudRuntimeException(state.reason);
         }
@@ -471,10 +567,11 @@ public final class NetBackupChainRetention {
                 throw new CloudRuntimeException("NetBackup retention manifest belongs to another backup");
             }
             if (finalizing) { manifest.validate(true); }
-            String signature = DigestUtils.sha256Hex(manifest.toJson() + (recoveryOnly ? ":recovery:" + requestedScope : ""));
+            signature = DigestUtils.sha256Hex(manifest.toJson() + (recoveryOnly ? ":recovery:" + requestedScope : ""));
             if (active && state.leaseActive && "COMPLETED".equals(state.state) && state.pending.isEmpty()
                     && signature.equals(state.checkedManifest) && now.toEpochMilli() - state.checkedAt < CHECK_INTERVAL_MS) { return; }
             Context context = new Context(backup, state, manifest, finalizing, recoveryOnly, requestedScope);
+            availableContext = context;
             // SLP batching may outlive the preparation lease. Protect confirmed scopes and
             // renew the ancestor lease before deferring completion for copies not yet present.
             active = active || (!recoveryOnly && finalizing && context.pendingSlpImage != null);
@@ -486,7 +583,7 @@ public final class NetBackupChainRetention {
                 }
             } else { state.preparationUntil = null; }
             state.leaseActive = active;
-            context.settlePending();
+            context.settlePending(allowExtensionWarning);
             for (Reference reference : context.references.values()) {
                 for (Map.Entry<Integer, Instant> observed : context.images.get(reference.artifact.externalId).copies.entrySet()) {
                     if (!context.inScope(reference, observed.getKey())) { continue; }
@@ -518,7 +615,14 @@ public final class NetBackupChainRetention {
                         if (context.copy(reference, entry.getKey()).externallyChanged) {
                             throw new CloudRuntimeException("NetBackup retention was changed externally; verify protection before continuing");
                         }
-                        update(backup, state, context, reference, entry.getKey(), entry.getValue(), target);
+                        if (allowExtensionWarning && "WARNING".equals(state.state) && state.nextCheckAt > clock.millis()) {
+                            throw new ExtensionUnconfirmed("NetBackup retention extension will be checked at the next synchronization");
+                        }
+                        try { update(backup, state, context, reference, entry.getKey(), entry.getValue(), target, allowExtensionWarning); }
+                        catch (RuntimeException error) {
+                            if (allowExtensionWarning) { throw new ExtensionUnconfirmed(error); }
+                            throw error;
+                        }
                     }
                 }
             }
@@ -536,7 +640,7 @@ public final class NetBackupChainRetention {
                             target = Instant.parse(copy.releaseAfter);
                         }
                         if (target.isAfter(now) && target.isBefore(entry.getValue())) {
-                            update(backup, state, context, reference, number, entry.getValue(), target);
+                            update(backup, state, context, reference, number, entry.getValue(), target, false);
                         }
                     }
                 }
@@ -586,6 +690,22 @@ public final class NetBackupChainRetention {
             }
             context.saveOwners();
         } catch (RuntimeException e) {
+            if (allowExtensionWarning && availableContext != null && e instanceof ExtensionUnconfirmed) {
+                try {
+                    Instant availableUntil = availableContext.verifyAvailableRecovery();
+                    state.state = "WARNING";
+                    state.reason = "NETBACKUP_RETENTION_EXTENSION_FAILED: " + e.getMessage();
+                    state.verifiedUntil = availableUntil.toString();
+                    state.protectedUntil = availableUntil.toString();
+                    state.leaseActive = false;
+                    state.preparationUntil = null;
+                    state.checkedAt = now.toEpochMilli();
+                    state.checkedManifest = signature;
+                    state.nextCheckAt = now.plusSeconds(EXTENSION_RECHECK_SECONDS).toEpochMilli();
+                    availableContext.saveOwners();
+                    return;
+                } catch (RuntimeException unavailable) { e = unavailable; }
+            }
             state.state = "WAITING";
             state.reason = e instanceof AblestackNetBackupClient.RetentionUpdateDeferred ? e.getMessage()
                     : "NETBACKUP_RETENTION_UNCONFIRMED: " + e.getMessage();
@@ -597,12 +717,14 @@ public final class NetBackupChainRetention {
         }
     }
 
-    private void update(Backup backup, State state, Context context, Reference reference, int number, Instant previous, Instant requested) {
+    private void update(Backup backup, State state, Context context, Reference reference, int number, Instant previous, Instant requested, boolean keepExtensionFailure) {
         Instant target = AblestackNetBackupClient.retentionTarget(requested);
         String key = key(reference, number);
         Pending pending = new Pending();
         pending.target = target.toString();
         pending.previous = previous.toString();
+        pending.retryAt = clock.instant().plusSeconds(EXTENSION_RECHECK_SECONDS).toEpochMilli();
+        pending.requesterBackupId = backup.getId();
         state.pending.put(key, pending);
         state.state = "WAITING";
         context.saveOwners();
@@ -612,7 +734,7 @@ public final class NetBackupChainRetention {
             result = shortening ? client.restoreImageRetention(reference.artifact, reference.metadata, reference.policy, number, previous, target)
                     : client.extendImageRetention(reference.artifact, reference.metadata, reference.policy, number, target);
         } catch (AblestackNetBackupClient.RetentionUpdateRejected | AblestackNetBackupClient.RetentionUpdateDeferred e) {
-            state.pending.remove(key);
+            if (!keepExtensionFailure) { state.pending.remove(key); }
             throw e;
         }
         if (!result.isCompleted()) {

@@ -47,8 +47,8 @@ detail-tab
       <template #scheduleActions="{ record }">
         <div v-if="resourceType === 'AutoScaleVmGroup'" class="autoscale-row-actions">
           <a-dropdown :trigger="['click']" placement="bottomRight" overlay-class-name="autoscale-row-menu"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu>
-            <a-menu-item key="edit" :disabled="tabLoading || isSubmitted || !('updateResourceSchedule' in $store.getters.apis)" @click="updateSchedule(record)">{{ $t('label.autoscale.schedule.edit') }}</a-menu-item>
-            <a-menu-item key="delete" danger :disabled="tabLoading || isSubmitted || !('deleteResourceSchedule' in $store.getters.apis)" @click="prepareScheduleRemoval(record)">{{ $t('label.autoscale.schedule.remove') }}</a-menu-item>
+            <MoldMenuItem key="edit" :disabled="tabLoading || isSubmitted || !('updateResourceSchedule' in $store.getters.apis)" @click="updateSchedule(record)" :disabled-reason="tabLoading || isSubmitted ? $t('message.action.menu.wait') : $t('message.action.menu.permission')">{{ $t('label.autoscale.schedule.edit') }}</MoldMenuItem>
+            <MoldMenuItem key="delete" danger :disabled="tabLoading || isSubmitted || !('deleteResourceSchedule' in $store.getters.apis)" @click="prepareScheduleRemoval(record)" :disabled-reason="tabLoading || isSubmitted ? $t('message.action.menu.wait') : $t('message.action.menu.permission')">{{ $t('label.autoscale.schedule.remove') }}</MoldMenuItem>
           </a-menu></template></a-dropdown>
         </div>
         <template v-else>
@@ -350,6 +350,7 @@ centered
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import '@/style/components/view/autoscale.less'
 import { autoScaleResourceScope } from '@/utils/autoScaleUi'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
@@ -379,6 +380,7 @@ export default {
   name: 'ResourceSchedules',
   mixins: [listRefreshMixin(['fetchSchedules']), mixinForm],
   components: {
+    MoldMenuItem,
     Status,
     ListView,
     TooltipButton,

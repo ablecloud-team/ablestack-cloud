@@ -48,6 +48,9 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
     private static final int RESTORE_ACK_REJECTION_LIMIT = 3;
     private static final long RESTORE_ACK_RETRY_MS = TimeUnit.SECONDS.toMillis(10);
     private static final long RESTORE_ACK_RESPONSE_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final String VEEAM_RETENTION_MANAGED = "veeam.mold.retention.managed";
+    private static final String VEEAM_RETENTION_COMPLETED_AT = "veeam.mold.retention.completed.at";
+    private static final String VEEAM_RETENTION_EXPIRED = "veeam.mold.retention.expired";
     @Inject private AgentManager agentManager;
     @Inject private BackupDao backupDao;
     @Inject private BackupDetailsDao backupDetailsDao;
@@ -1088,6 +1091,7 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
         artifact.sourceHost = result.sourceHost;
         artifact.externalId = result.externalId;
         artifact.backupTime = result.backupTime;
+        artifact.setProviderNumber("retentionDays", "ablestack-veeam".equals(manifest.getProvider()) ? result.getProviderNumber("retentionDays") : null);
         artifact.completed = result.completed;
         artifact.externalTerminal = result.externalTerminal || result.completed;
         artifact.externalFailure = result.externalFailure;
@@ -1793,6 +1797,12 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 if (progress.policyExpiration && inventory.exists(artifact)) {
                     throw new CloudRuntimeException("Artifact is still retained by the external policy; expiration cleanup is waiting: " + key);
                 }
+                if (progress.policyExpiration && "ablestack-veeam".equals(manifest.getProvider())) {
+                    // Catalog-confirmed absence needs local cleanup only; never issue another Veeam delete.
+                    progress.completed.add(key);
+                    saveDeleteProgress(tracked, progress);
+                    continue;
+                }
                 if (artifact.submissionPending && StringUtils.isBlank(artifact.jobId)) {
                     throw new CloudRuntimeException("An external artifact submission is unconfirmed; reconcile it before deleting this backup");
                 }
@@ -1966,10 +1976,36 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
             if ("ablestack-netbackup".equals(other.getProvider())
                     && ThirdPartyBackupVolumeService.closedFailedNetBackupDependency(current)) { continue; }
             DeleteProgress otherProgress = new Gson().fromJson(current.getDetail(ThirdPartyBackupManifest.DELETE_PROGRESS_KEY), DeleteProgress.class);
-            if ((otherProgress == null || !otherProgress.complete) && other.references(backup.getUuid())) {
+            if ((otherProgress == null || !otherProgress.complete) && other.references(backup.getUuid())
+                    && !veeamDependentAlreadyUnrestorable(backup, manifest, current, other)) {
                 throw new CloudRuntimeException("Another backup still requires this Full/incremental artifact; delete dependent recovery points first");
             }
         }
+    }
+
+    private boolean veeamDependentAlreadyUnrestorable(BackupVO backup, ThirdPartyBackupManifest manifest,
+            BackupVO dependent, ThirdPartyBackupManifest dependentManifest) {
+        if (!"ablestack-veeam".equals(manifest.getProvider()) || !Backup.Status.Failed.equals(dependent.getStatus())) {
+            return false;
+        }
+        if (!dependentManifest.isComplete()
+                && "COMPLETED".equals(dependent.getDetail(ThirdPartyBackupManifest.CLEANUP_STATE_KEY))
+                && !ThirdPartyBackupVolumeService.needsBackupCleanup(dependent)
+                && !java.util.Set.of("WAITING", "RUNNING").contains(StringUtils.defaultString(
+                        dependent.getDetail(ThirdPartyBackupManifest.SOURCE_CLEANUP_STATE_KEY)))
+                && !dependentManifest.getOwnedArtifacts().isEmpty()
+                && dependentManifest.getOwnedArtifacts().stream().allMatch(artifact -> !artifact.completed
+                        && !artifact.submissionPending && !artifact.externalTerminal
+                        && StringUtils.isBlank(artifact.jobId) && StringUtils.isBlank(artifact.externalId)
+                        && StringUtils.isBlank(artifact.externalBackupId) && StringUtils.isBlank(artifact.externalJobId))) {
+            return true;
+        }
+        ThirdPartyBackupManifest.Catalog catalog = new Gson().fromJson(
+                dependent.getDetail(ThirdPartyBackupManifest.CATALOG_KEY), ThirdPartyBackupManifest.Catalog.class);
+        if (catalog == null || !"PARTIAL".equals(catalog.state) || catalog.missing == null) { return false; }
+        return manifest.getOwnedArtifacts().stream().anyMatch(artifact -> catalog.missing.contains(artifact.path)
+                && dependentManifest.getRequiredArtifacts().stream().anyMatch(required ->
+                        backup.getUuid().equals(required.backupUuid) && artifact.path.equals(required.path)));
     }
 
     private void cleanupVolumeArtifacts(BackupVO backup, ThirdPartyBackupManifest manifest) {
@@ -2090,7 +2126,8 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 catalog.missing = new java.util.ArrayList<>(confirmed);
                 if (!confirmed.isEmpty()) {
                     // A confirmed missing image is enough to block restore, even when another query fails.
-                    if (!"EXPIRED".equals(catalog.state)) { catalog.state = "PARTIAL"; }
+                    catalog.state = veeamFullMissing(manifest, confirmed) ? "PARTIAL"
+                            : "EXPIRED".equals(catalog.state) ? "EXPIRED" : "PARTIAL";
                     markCatalogUnavailable(tracked, catalog.state, confirmed);
                     saveCleanupState(tracked.getId(), "RETAINED", "Remaining artifact availability is unconfirmed; no expiration cleanup was requested");
                 }
@@ -2103,11 +2140,26 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
             catalog.error = null;
             catalog.missing = new java.util.ArrayList<>(missing);
             boolean ownedExpired = manifest.getOwnedArtifacts().stream().allMatch(artifact -> missing.contains(artifact.path));
+            boolean veeamIncrementalFullMissing = veeamFullMissing(manifest, missing);
             if (!ownedExpired) { catalog.expiredSince = 0; }
             else if (catalog.expiredSince <= 0) { catalog.expiredSince = catalog.attemptedAt; }
-            catalog.state = missing.isEmpty() ? "AVAILABLE" : ownedExpired ? "EXPIRED" : "PARTIAL";
+            catalog.state = missing.isEmpty() ? "AVAILABLE"
+                    : veeamIncrementalFullMissing ? "PARTIAL" : ownedExpired ? "EXPIRED" : "PARTIAL";
             backupDetailsDao.addDetail(tracked.getId(), ThirdPartyBackupManifest.CATALOG_KEY, new Gson().toJson(catalog), false);
             if (missing.isEmpty()) {
+                boolean retentionExpired = Boolean.parseBoolean(tracked.getDetail(VEEAM_RETENTION_EXPIRED))
+                        || veeamRetentionElapsed(tracked, manifest, catalog.checkedAt);
+                if (retentionExpired) {
+                    backupDetailsDao.addDetail(tracked.getId(), VEEAM_RETENTION_EXPIRED, Boolean.TRUE.toString(), false);
+                    backupDetailsDao.removeDetail(tracked.getId(), ThirdPartyBackupManifest.CATALOG_FAILURE_KEY);
+                    if (!Backup.Status.Expired.equals(tracked.getStatus())) {
+                        BackupVO update = backupDao.createForUpdate(tracked.getId());
+                        update.setStatus(Backup.Status.Expired);
+                        backupDao.update(tracked.getId(), update);
+                    }
+                    saveCleanupState(tracked.getId(), "RETAINED", "Veeam Job retention elapsed; external artifacts remain under Veeam control");
+                    return;
+                }
                 if (Backup.Status.Expired.equals(tracked.getStatus())
                         || StringUtils.isNotBlank(tracked.getDetail(ThirdPartyBackupManifest.CATALOG_FAILURE_KEY))) {
                     backupDetailsDao.removeDetail(tracked.getId(), ThirdPartyBackupManifest.CATALOG_FAILURE_KEY);
@@ -2143,6 +2195,40 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 saveCleanupState(tracked.getId(), "RETAINED", "Remaining external artifacts follow their provider retention policy; explicit deletion is available");
             }
         }
+    }
+
+    private boolean veeamRetentionElapsed(BackupVO backup, ThirdPartyBackupManifest manifest, long checkedAt) {
+        if (!"ablestack-veeam".equals(manifest.getProvider()) || manifest.getVolumes().isEmpty()
+                || manifest.getVolumes().get(0).chain.isEmpty()) { return false; }
+        String fullUuid = manifest.getVolumes().get(0).chain.get(0).backupUuid;
+        if (manifest.getVolumes().stream().anyMatch(volume -> volume.chain.isEmpty()
+                || !fullUuid.equals(volume.chain.get(0).backupUuid))) { return false; }
+        BackupVO full = backup.getUuid().equals(fullUuid) ? backup : backupDao.findByUuid(fullUuid);
+        if (full == null || !java.util.Objects.equals(full.getVmId(), backup.getVmId())) { return false; }
+        backupDao.loadDetails(full);
+        if (!Boolean.parseBoolean(full.getDetail(VEEAM_RETENTION_MANAGED))) { return false; }
+        long completedAt = NumberUtils.toLong(full.getDetail(VEEAM_RETENTION_COMPLETED_AT), 0L);
+        if (completedAt <= 0 || completedAt > checkedAt) { return false; }
+        if (StringUtils.isBlank(full.getDetail(ThirdPartyBackupManifest.DETAIL_KEY))) { return false; }
+        ThirdPartyBackupManifest fullManifest = ThirdPartyBackupManifest.fromJson(full.getDetail(ThirdPartyBackupManifest.DETAIL_KEY));
+        if (!"ablestack-veeam".equals(fullManifest.getProvider()) || !"FULL".equalsIgnoreCase(fullManifest.getBackupType())) {
+            return false;
+        }
+        if (fullManifest.getOwnedArtifacts().stream().anyMatch(artifact -> artifact.getProviderNumber("retentionDays") == null)) { return false; }
+        int[] days = fullManifest.getOwnedArtifacts().stream().mapToInt(artifact -> artifact.getProviderNumber("retentionDays")).distinct().toArray();
+        return days.length == 1 && days[0] >= 1 && days[0] <= 730
+                && checkedAt - completedAt >= TimeUnit.DAYS.toMillis(days[0]);
+    }
+
+    static boolean veeamFullMissing(ThirdPartyBackupManifest manifest, java.util.Set<String> missing) {
+        if (!"ablestack-veeam".equals(manifest.getProvider())
+                || !"INCREMENTAL".equalsIgnoreCase(manifest.getBackupType())) {
+            return false;
+        }
+        return manifest.getVolumes().stream()
+                .filter(volume -> volume.chain != null && !volume.chain.isEmpty())
+                .map(volume -> volume.chain.get(0))
+                .anyMatch(root -> !manifest.getBackupUuid().equals(root.backupUuid) && missing.contains(root.path));
     }
 
     private void markCatalogUnavailable(BackupVO tracked, String catalogState, java.util.Set<String> missing) {
@@ -2664,6 +2750,10 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
         plan.primaryCapacityVersion = 1;
         plan.vmResultVersion = 1;
         plan.manifest = manifest;
+        if (!"ablestack-veeam".equals(manifest.getProvider())) {
+            // Old manifests may contain a default 0; do not put it in new restore requests.
+            plan.manifest.getRequiredArtifacts().forEach(artifact -> artifact.setProviderNumber("retentionDays", null));
+        }
         plan.volumeUuids = new java.util.ArrayList<>(volumeUuids);
         plan.targetVolumeBytes = new java.util.ArrayList<>(targetVolumeBytes);
         plan.targetVmName = targetVmName;
@@ -2984,10 +3074,15 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
     private java.util.List<ThirdPartyBackupRestore.Record> restoreRecords(Backup backup, ThirdPartyBackupRestore.Plan plan) {
         java.util.List<ThirdPartyBackupRestore.Record> records = new java.util.ArrayList<>();
         String prefix = ThirdPartyBackupRestore.historyPrefix(plan.jobId);
+        String allocationKey = BackupVolumeAllocation.restoreKey(plan.jobId);
+        String sharedRawKey = AblestackSharedRawBackup.restoreKey(plan.jobId);
+        java.util.Set<String> controlKeys = java.util.Set.of(ThirdPartyBackupRestore.operationKey(plan.jobId),
+                allocationKey, allocationKey + ".completed", sharedRawKey, sharedRawKey + ".prepareFailed", sharedRawKey + ".released");
         for (BackupDetailVO detail : backupDetailsDao.listDetails(backup.getId())) {
+            // Lifecycle metadata shares this attempt's namespace, but is not a transfer sequence.
+            if (controlKeys.contains(detail.getName())) { continue; }
             if (!detail.getName().startsWith(prefix)) { continue; }
             String sequence = detail.getName().substring(prefix.length());
-            if ("operation".equals(sequence)) { continue; }
             if (!sequence.matches("[0-9]+")) { throw new CloudRuntimeException("Invalid restore history sequence key"); }
             records.add(parseRestoreRecord(detail, plan, Integer.parseInt(sequence)));
         }
@@ -3914,6 +4009,7 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                         artifact.jobId = recovered.jobId;
                         artifact.externalId = recovered.externalId;
                         artifact.backupTime = recovered.backupTime;
+                        artifact.setProviderNumber("retentionDays", "ablestack-veeam".equals(manifest.getProvider()) ? recovered.getProviderNumber("retentionDays") : null);
                         artifact.completed = recovered.completed;
                         artifact.externalTerminal = recovered.externalTerminal;
                         artifact.externalFailure = recovered.externalFailure;
@@ -3922,6 +4018,14 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                         artifact.externalJobId = recovered.externalJobId;
                         artifact.externalJobName = recovered.externalJobName;
                         artifact.submissionPending = false;
+                        if (artifact.completed) {
+                            if (StringUtils.isBlank(artifact.jobId) || StringUtils.isBlank(artifact.externalId)
+                                    || StringUtils.isNotBlank(artifact.externalFailure)) {
+                                throw new CloudRuntimeException("Recovered external artifact has an invalid completed reference");
+                            }
+                            saveArtifactCatalogReference(tracked, manifest, artifact, metadata);
+                            return true;
+                        }
                         saveVolumeManifest(tracked, manifest);
                     } else {
                         // A controller restart after an accepted request must not silently submit it again.
@@ -3965,6 +4069,7 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 artifact.externalId = result.externalId;
                 artifact.jobId = result.jobId;
                 artifact.backupTime = result.backupTime;
+                artifact.setProviderNumber("retentionDays", "ablestack-veeam".equals(manifest.getProvider()) ? result.getProviderNumber("retentionDays") : null);
                 artifact.completed = result.completed;
                 artifact.submissionPending = false;
                 artifact.externalTerminal = result.externalTerminal || result.completed;
@@ -4363,6 +4468,7 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                     artifact.sourceHost = result.sourceHost;
                     artifact.externalId = result.externalId;
                     artifact.backupTime = result.backupTime;
+                    artifact.setProviderNumber("retentionDays", "ablestack-veeam".equals(manifest.getProvider()) ? result.getProviderNumber("retentionDays") : null);
                     artifact.completed = result.completed;
                     artifact.externalTerminal = result.externalTerminal || result.completed;
                     artifact.externalFailure = result.externalFailure;

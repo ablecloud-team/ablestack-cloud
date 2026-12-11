@@ -62,6 +62,7 @@ public class ThirdPartyBackupStagingConfigurationSyncTest {
     private boolean failApply;
     private String responseHost;
     private boolean explicit;
+    private String policyName = "custom-policy";
 
     @Before public void setup() throws Exception {
         service = new ThirdPartyBackupStagingConfigurationSync();
@@ -92,9 +93,9 @@ public class ThirdPartyBackupStagingConfigurationSyncTest {
             plan.changed = changed && "PLAN".equals(request.action);
             var binding = new ThirdPartyBackupStagingSync.Binding();
             binding.provider = "ablestack-netbackup";
-            binding.name = "custom-policy";
-            binding.previousPath = "/old-stage/ablestack-netbackup/bootstrap/custom-policy";
-            binding.path = "/new-stage/ablestack-netbackup/bootstrap/custom-policy";
+            binding.name = policyName;
+            binding.previousPath = "/old-stage/ablestack-netbackup/bootstrap/" + policyName;
+            binding.path = "/new-stage/ablestack-netbackup/bootstrap/" + policyName;
             binding.managed = !explicit;
             plan.bindings.add(binding);
             return new Answer(null, true, gson.toJson(plan));
@@ -128,6 +129,13 @@ public class ThirdPartyBackupStagingConfigurationSyncTest {
         verify(agents, times(3)).send(eq(1L), any(AblestackBackupStagingSyncCommand.class));
         verify(provider).synchronizeStagingPath(eq(host), any(), eq("VERIFY"));
         verify(details, atLeastOnce()).persist(eq(1L), argThat(values -> values.get(ThirdPartyBackupStagingConfigurationSync.STATUS_KEY).contains("SYNCHRONIZED")));
+    }
+
+    @Test public void netbackupPlusPolicyNameMatchesTheHostBootstrapPath() {
+        policyName = "daily+gfs";
+        service.synchronize(config, List.of(host), true);
+        verify(provider).synchronizeStagingPath(eq(host), argThat(binding -> policyName.equals(binding.name)
+                && binding.path.endsWith("/daily+gfs")), eq("CHECK"));
     }
 
     @Test public void onlyExternalDifferenceDoesNotRewriteHostFiles() throws Exception {

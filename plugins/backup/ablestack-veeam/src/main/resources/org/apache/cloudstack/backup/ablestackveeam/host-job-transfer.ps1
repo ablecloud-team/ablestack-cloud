@@ -63,6 +63,20 @@ function Read-Job {
 function Read-Sessions($job) {
     return @(Get-VBRComputerBackupJobSession -ErrorAction Stop | Where-Object { [string]$_.JobId -eq [string]$job.Id })
 }
+function Assert-ConfiguredRetention($job, $expectedDays) {
+    if ([string]$job.RetentionType -ne 'RestoreDays' -or [int]$job.RetentionPolicy -ne [int]$expectedDays) {
+        throw "Artifact Job retention differs from its saved $expectedDays-day Veeam policy"
+    }
+    if ($job.EnableDeletedComputerRetention -eq $true) { throw 'Artifact Job must not use deleted-computer retention' }
+}
+function Assert-HostScope($job, $sourceObject) {
+    $objects = @($job.BackupObject)
+    if ($objects.Count -ne 1 -or $objects[0].GetType().Name -cne 'VBRIndividualComputer' -or
+        -not $objects[0].Id -or [string]$objects[0].Id -ne [string]$sourceObject.Id -or
+        [string]$objects[0].Name -ne [string]$sourceObject.Name) {
+        throw 'Artifact Job must retain the exact single computer from its scheduling Job'
+    }
+}
 function Assert-ArtifactScope($job) {
     if (-not $job -or [string]$job.BackupType -cne 'SelectedFiles') { throw 'Artifact Job must use SelectedFiles backup type' }
     $options = $job.SelectedFilesOptions
@@ -144,7 +158,7 @@ function Record-BackupName($backup) {
 }
 function Return-Receipt {
     if ($receipt.phase -eq 'REJECTED') { Write-Result @{notSubmitted=$true; failure=$receipt.failure}; return }
-    Write-Result @{jobId=$receipt.jobId; hostJobId=$receipt.hostJobId; backupId=$receipt.backupId;
+    Write-Result @{jobId=$receipt.jobId; hostJobId=$receipt.hostJobId; backupId=$receipt.backupId; retentionDays=$receipt.retentionDays;
         externalId=$receipt.externalId; backupTime=$receipt.backupTime; completed=($receipt.phase -in @('SUCCEEDED','DETACHING','DETACHED'));
         terminal=($receipt.phase -in @('SUCCEEDED','DETACHING','DETACHED','FAILED','DETACHED_FAILED')); failure=$receipt.failure}
 }
@@ -224,6 +238,7 @@ try {
         if (-not $backup) { throw 'Committed backup container is missing' }
         $null = Assert-Point $backup $receipt.externalId
         if ($receipt.phase -ne 'DETACHED') {
+            if ($receipt.retentionDays) { Assert-ConfiguredRetention $job $receipt.retentionDays }
             if (-not $owner -or $owner.binding -cne $moldPlan.binding -or $owner.key -ne $moldPlan.key) { throw 'Detach requires this artifact to own the Host Job' }
             Assert-Idle $job
             $attached = @(Read-Attached $job)
@@ -280,6 +295,9 @@ try {
             if ($owner.binding -ceq $moldPlan.binding) { throw 'Host Job owner exists without its receipt; reconcile without resubmitting' }
             Write-Result @{busy=$true;notSubmitted=$true;failure='Waiting for the previous Host artifact to be detached'}; return
         }
+        if ($job -and @(Read-Sessions $job | Where-Object { [string]$_.State -ne 'Stopped' }).Count -ne 0) {
+            Write-Result @{busy=$true;notSubmitted=$true;failure='Waiting for the previous Host Job session to stop'}; return
+        }
         $receipt = @{protocol=$moldPlan.protocol;binding=$moldPlan.binding;phase='PREPARING';jobId=$null;failure=$null;displayName=$moldPlan.displayName}
         Save-Json $receiptPath $receipt
         Save-Json $ownerPath @{binding=$moldPlan.binding;key=$moldPlan.key}
@@ -295,6 +313,20 @@ try {
             $templates = @(Get-VBRComputerBackupJob -ErrorAction Stop | Where-Object { $_.Name -ceq $moldPlan.template })
             if ($templates.Count -ne 1) { throw 'One scheduling Linux Agent Job is required' }
             Assert-Idle $templates[0]
+            if ([string]$templates[0].RetentionType -ne 'RestoreDays' -or [int]$templates[0].RetentionPolicy -lt 1) {
+                throw 'Scheduling Linux Agent Job requires a valid Days retention policy'
+            }
+            $configuredRetentionDays = [int]$templates[0].RetentionPolicy
+            $computers = @(Get-VBRDiscoveredComputer -ErrorAction Stop |
+                Where-Object { (@($_.IPAddress)+@($_.IpAddresses)) -contains $moldPlan.sourceIp } |
+                Group-Object { [string]$_.ObjectId } | ForEach-Object { $_.Group[0] })
+            if ($computers.Count -ne 1 -or -not $computers[0].ObjectId) { throw 'Source Host must resolve to one discovered Linux Agent computer' }
+            $sourceObjects = @($templates[0].BackupObject)
+            if ($sourceObjects.Count -ne 1 -or -not $sourceObjects[0].Id -or
+                (@([string]$computers[0].Name) + @($computers[0].IPAddress) + @($computers[0].IpAddresses)) -notcontains [string]$sourceObjects[0].Name) {
+                throw 'Scheduling Job must select only the discovered source Host'
+            }
+            Assert-HostScope $templates[0] $sourceObjects[0]
             if (-not $job) {
                 Copy-VBRComputerBackupJob -Job $templates[0] -Name $moldPlan.jobName -Description ('Mold fixed Host transfer ' + $moldPlan.jobName) | Out-Null
                 $job = Read-Job
@@ -303,11 +335,8 @@ try {
             $receipt.hostJobId = [string]$job.Id; Save-Json $receiptPath $receipt
             Assert-Idle $job
             if (@(Read-Attached $job).Count -ne 0) { throw 'Previous Host backup has not been detached' }
+            Assert-HostScope $job $sourceObjects[0]
             if ([string]$job.RetentionType -ne 'RestoreDays') { throw ('Fixed Host Job requires Days retention (RestoreDays); actual type: ' + [string]$job.RetentionType) }
-            $computers = @(Get-VBRDiscoveredComputer -ErrorAction Stop |
-                Where-Object { (@($_.IPAddress)+@($_.IpAddresses)) -contains $moldPlan.sourceIp } |
-                Group-Object { [string]$_.ObjectId } | ForEach-Object { $_.Group[0] })
-            if ($computers.Count -ne 1 -or -not $computers[0].ObjectId) { throw 'Source Host must resolve to one discovered Linux Agent computer' }
             $file = [string]$moldPlan.artifact.path
             if ($moldPlan.metadata) { $files = New-VBRSelectedFilesBackupOptions -OSPlatform Linux -BackupSelectedFiles -SelectedFiles @($file) }
             else {
@@ -316,7 +345,8 @@ try {
                 $files = New-VBRSelectedFilesBackupOptions -OSPlatform Linux -BackupSelectedFiles -SelectedFiles @($file.Substring(0,$slash)) -IncludeMask @($file.Substring($slash+1))
             }
             $scripts = New-VBRJobScriptOptions
-            $settings = @{Job=$job;BackupObject=$computers[0];BackupType='SelectedFiles';SelectedFilesOptions=$files;
+            $settings = @{Job=$job;BackupType='SelectedFiles';SelectedFilesOptions=$files;RetentionPolicy=$configuredRetentionDays;
+                EnableDeletedComputerRetention=$false;
                 ScriptOptions=$scripts;EnableSchedule=$false;UseSnapshotlessFileLevelBackup=$true}
             if ($receipt.displayName) {
                 if ($receipt.displayName.Length -gt 50 -or $receipt.displayName -cnotmatch '^MOLD-(RESTORE|DATA)-[A-Za-z0-9_-]+-[a-f0-9]{8}$') {
@@ -329,7 +359,10 @@ try {
             Set-VBRComputerBackupJob @settings | Out-Null
             $job = Read-Job
             if (-not $job -or ($receipt.displayName -and $job.Name -cne $receipt.displayName)) { throw 'Artifact Job configuration is unconfirmed' }
+            Assert-HostScope $job $sourceObjects[0]
             Assert-ArtifactScope $job
+            Assert-ConfiguredRetention $job $configuredRetentionDays
+            $receipt.retentionDays = $configuredRetentionDays
             $receipt.baseline = @(Read-Sessions $job | Sort-Object CreationTime -Descending | Select-Object -First 16 | ForEach-Object { [string]$_.Id })
         } catch {
             $failure = $_.Exception.Message
@@ -348,6 +381,7 @@ try {
         # Start only the freshly reloaded definition whose persisted scope was checked.
         $job = Read-Job
         Assert-ArtifactScope $job
+        Assert-ConfiguredRetention $job $receipt.retentionDays
         $receipt.issuedAt = [DateTime]::UtcNow.ToString('o')
         $receipt.phase = 'SUBMITTING'; Save-Json $receiptPath $receipt
         $sessions = @(Start-VBRComputerBackupJob -Job $job -FullBackup -RunAsync)
@@ -358,7 +392,10 @@ try {
     if (-not $job) { throw 'Pending fixed Host Job is missing' }
     $sessions = @(Read-Sessions $job)
     if ($receipt.phase -eq 'SUBMITTING') {
-        $sessions = @($sessions | Where-Object { $receipt.baseline -notcontains [string]$_.Id -and $_.CreationTime.ToUniversalTime() -ge [DateTime]::Parse($receipt.issuedAt).ToUniversalTime() })
+        # ConvertFrom-Json already parses the UTC timestamp as DateTime; parsing it again drops its timezone.
+        $issuedAtUtc = if ($receipt.issuedAt -is [DateTime]) { $receipt.issuedAt.ToUniversalTime() }
+                       else { [DateTimeOffset]::Parse([string]$receipt.issuedAt, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime }
+        $sessions = @($sessions | Where-Object { $receipt.baseline -notcontains [string]$_.Id -and $_.CreationTime.ToUniversalTime() -ge $issuedAtUtc })
         if ($sessions.Count -eq 0) { Write-Result @{jobId=$null}; return }
         if ($sessions.Count -ne 1) { throw 'Host Job recovery session is ambiguous' }
         $receipt.jobId=[string]$sessions[0].Id; $receipt.phase='RUNNING'; Save-Json $receiptPath $receipt

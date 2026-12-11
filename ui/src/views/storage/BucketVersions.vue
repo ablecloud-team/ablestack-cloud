@@ -43,10 +43,10 @@
               @keydown.up.prevent="setActionMenu(record, true, true)">{{ $t('label.actions') }} <down-outlined /></a-button>
             <template #overlay>
               <a-menu :data-version-menu="versionRowKey(record)" @click="closeActionMenu()" @vue:mounted="focusActionMenu(record)" @vue:updated="focusActionMenu(record)">
-                <a-menu-item v-if="canReadMetadata" key="metadata" :disabled="record.deletemarker || busy" @click="metadataObject = { ...record }">{{ $t('label.bucket.object.metadata') }}</a-menu-item>
-                <a-menu-item key="restore" :disabled="!canManage || busy || (record.islatest && !record.deletemarker)" @click="select(record, 'restore')">{{ $t(record.deletemarker ? 'label.bucket.marker.remove' : 'label.bucket.version.restore') }}</a-menu-item>
+                <MoldMenuItem v-if="canReadMetadata" key="metadata" :disabled="record.deletemarker || busy" @click="metadataObject = { ...record }" :disabled-reason="busy ? $t('message.action.menu.wait') : $t('message.action.menu.bucket.marker')">{{ $t('label.bucket.object.metadata') }}</MoldMenuItem>
+                <MoldMenuItem key="restore" :disabled="!canManage || busy || (record.islatest && !record.deletemarker)" @click="select(record, 'restore')" :disabled-reason="busy ? $t('message.action.menu.wait') : !canManage ? $t('message.action.menu.permission') : $t('message.action.menu.bucket.latest')">{{ $t(record.deletemarker ? 'label.bucket.marker.remove' : 'label.bucket.version.restore') }}</MoldMenuItem>
                 <a-menu-divider />
-                <a-menu-item key="delete" danger :disabled="!canManage || busy" @click="select(record, 'delete')">{{ $t('label.bucket.version.delete') }}</a-menu-item>
+                <MoldMenuItem key="delete" danger :disabled="!canManage || busy" @click="select(record, 'delete')" :disabled-reason="busy ? $t('message.action.menu.wait') : $t('message.action.menu.permission')">{{ $t('label.bucket.version.delete') }}</MoldMenuItem>
               </a-menu>
             </template>
           </a-dropdown>
@@ -65,11 +65,12 @@
   </div>
 </template>
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { postAPI } from '@/api'
 import MoldDialog from '@/components/view/MoldDialog'
 import BucketObjectMetadata from '@/components/view/BucketObjectMetadata'
 export default {
-  components: { MoldDialog, BucketObjectMetadata },
+  components: { MoldMenuItem, MoldDialog, BucketObjectMetadata },
   props: { resource: { type: Object, required: true } },
   data () { return { page: {}, history: [], cursor: {}, loading: false, error: false, selected: null, action: '', busy: false, mutationError: false, metadataObject: null, metadataRevision: 0, actionMenuKey: null, actionMenuTrigger: null, actionMenuFocusPending: false, actionMenuFocusLast: false, actionMenuFocusFrame: null } },
   computed: {

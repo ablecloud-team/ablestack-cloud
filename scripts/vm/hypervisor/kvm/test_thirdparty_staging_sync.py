@@ -93,6 +93,31 @@ class StagingSyncTest(unittest.TestCase):
         self.idle.assert_not_called()
         self.assertFalse(list(self.net.glob("*.bak")))
 
+    def test_netbackup_plus_and_underscore_policy_names_keep_distinct_paths(self):
+        paths = []
+        for name in ("daily+gfs", "daily_gfs"):
+            path = self.net / ("netbackup-host-" + name + ".conf")
+            path.write_text('NETBACKUP_POLICY_NAME="' + name + '"\nKVM_HOSTNAME=ablecube4\n'
+                            'NETBACKUP_PARENT_PAYLOAD_PATH=/old-stage/ablestack-netbackup/bootstrap/' + name + '\n')
+            path.chmod(0o600)
+            paths.append(path)
+        plan = self.worker.run(self.request)
+        self.assertEqual({"/new-stage/ablestack-netbackup/bootstrap/daily+gfs",
+                          "/new-stage/ablestack-netbackup/bootstrap/daily_gfs"},
+                         {binding["path"] for binding in plan["bindings"]})
+        self.assertTrue(all(binding["nameIsExact"] for binding in plan["bindings"]))
+        self.assertFalse(self.apply(plan)["changed"])
+        for path in paths:
+            self.assertIn("/new-stage/", path.read_text())
+        self.assertEqual(2, self.prepare.call_count)
+
+    def test_veeam_plus_names_keep_the_existing_underscore_mapping(self):
+        path = self.veeam_job()
+        path.write_text(path.read_text().replace("nightly job", "nightly+job"))
+        plan = self.worker.run(self.request)
+        self.assertEqual("nightly+job", plan["bindings"][0]["name"])
+        self.assertEqual("/new-stage/ablestack-veeam/bootstrap/ablecube4/nightly_job", plan["bindings"][0]["path"])
+
     def test_retry_is_idempotent_and_updates_only_remaining_differences(self):
         net = self.netbackup()
         vee = self.veeam_job()

@@ -54,6 +54,7 @@ import org.apache.cloudstack.api.response.BackupStagingInfoResponse;
 import org.apache.cloudstack.backup.dao.BackupDao;
 import org.apache.cloudstack.backup.dao.BackupDetailsDao;
 import org.apache.cloudstack.backup.dao.BackupOfferingDao;
+import org.apache.cloudstack.backup.dao.BackupScheduleDao;
 import org.apache.cloudstack.backup.ablestackveeam.AblestackVeeamClient;
 import org.apache.cloudstack.backup.ablestackveeam.AblestackVeeamRestClient;
 import org.apache.cloudstack.backup.ablestackveeam.AblestackVeeamSshClient;
@@ -89,6 +90,7 @@ import java.nio.file.Path;
 import java.security.KeyManagementException;
 import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -114,8 +116,27 @@ import static org.apache.cloudstack.backup.BackupManager.KvmIncrementalBackup;
 public class AblestackVeeamBackupProvider extends AdapterBase implements BackupProvider, Configurable {
     @Inject private BackupVolumeAllocationService backupVolumeAllocationService;
 
+    @Override
+    public void ensureVmScheduleParentJob(final Host host, final BackupOffering offering, final int minute) {
+        final String externalId = StringUtils.trimToNull(offering.getExternalId());
+        final AblestackVeeamSshClient client = getSshClient(host.getDataCenterId());
+        String jobName = externalId;
+        if (jobName == null || VEEAM_OFFERING_EXTERNAL_ID.equalsIgnoreCase(jobName)) {
+            final String hostName = StringUtils.substringBefore(host.getName(), ".");
+            final List<String> matches = client.listBackupJobNames().stream()
+                    .filter(name -> name.equals(hostName) || name.equals("veeam-" + hostName))
+                    .collect(Collectors.toList());
+            if (matches.size() != 1) {
+                throw new CloudRuntimeException("Exactly one Veeam parent Job must match the backup host; bind a custom Job in the offering external ID");
+            }
+            jobName = matches.get(0);
+        }
+        client.ensureHourlyParentJobSchedule(jobName, minute);
+    }
+
     private static final Logger LOG = LogManager.getLogger(AblestackVeeamBackupProvider.class);
     private final ThreadLocal<Boolean> detachedRestoreStart = ThreadLocal.withInitial(() -> false);
+    private Clock retentionClock = Clock.systemUTC();
 
     private static final String BACKUP_TYPE_FULL = "FULL";
     private static final String BACKUP_TYPE_INCREMENTAL = "INCREMENTAL";
@@ -125,6 +146,11 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
     private static final String DETAIL_CHAIN_SEAL_REASON = "veeam.chain.seal.reason";
     private static final String DETAIL_ARTIFACT_JOBS_CLEANUP = "veeam.artifact.jobs.cleanup";
     private static final String DETAIL_ARTIFACT_JOB_REMOVED_PREFIX = "veeam.artifact.job.removed.";
+    private static final String DETAIL_RETENTION_INTENT = "veeam.mold.retention.intent";
+    private static final String DETAIL_RETENTION_COMPLETED_AT = "veeam.mold.retention.completed.at";
+    private static final String DETAIL_RETENTION_MANAGED = "veeam.mold.retention.managed";
+    private static final String DETAIL_RETENTION_KEEP_CHAINS = "veeam.mold.retention.keep.chains";
+    private static final String DETAIL_RETENTION_CHAIN_SIZE = "veeam.mold.retention.chain.size";
     private static final String BACKUP_TRACE = "[ABLESTACK_VEEAM_BACKUP_TRACE]";
     private static final String RESTORE_TRACE = "[ABLESTACK_VEEAM_RESTORE_TRACE]";
     private static final String DETAIL_CHECKPOINT_NAME = "ablestack.veeam.checkpoint.name";
@@ -226,6 +252,9 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
     private BackupDao backupDao;
 
     @Inject
+    private BackupScheduleDao backupScheduleDao;
+
+    @Inject
     private ThirdPartyBackupStagingService thirdPartyBackupStagingService;
     @Inject
     private ThirdPartyBackupVolumeService thirdPartyBackupVolumeService;
@@ -299,6 +328,7 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         if (StringUtils.isNotBlank(veeamJobName) && isIncrementalBackupEnabled(vm) && VirtualMachine.State.Stopped.equals(vm.getState())
                 && latestBackup != null && !backupVolumeAllocationService.requiresOfflineFull(vmVolumes)
                 && !Boolean.parseBoolean(getBackupDetail(latestBackup, DETAIL_CHAIN_SEALED))
+                && Boolean.parseBoolean(getBackupDetail(latestBackup, DETAIL_RETENTION_MANAGED))
                 && getBackupChainSize(vm, latestBackup) < KvmBackupChainSize.value() && !hasHealthyIncrementalSource(latestBackup)) {
             throw new CloudRuntimeException("BACKUP_INCREMENTAL_SOURCE_UNCONFIRMED: Previous baseline metadata is incomplete; no Full fallback was started");
         }
@@ -314,7 +344,7 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
                     getBackupDetail(latestBackup, DETAIL_CHECKPOINT_XML)));
         }
         BackupExecutionResult result = executeBackup(vm, quiesceVM, host, vmVolumes, volumePoolsAndPaths, incrementalBackup ? latestBackup : null,
-                incrementalBackup, resolvedJobName);
+                incrementalBackup, resolvedJobName, backupScheduleId);
         Backup failedIncrementalBackup = null;
         if (!result.success && incrementalBackup) {
             failedIncrementalBackup = result.backup;
@@ -325,7 +355,7 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
                     BACKUP_TRACE, vm.getId(), vm.getInstanceName(),
                     failedIncrementalBackup != null ? failedIncrementalBackup.getUuid() : null, fallbackReason);
             result = executeBackup(vm, quiesceVM, host, vmVolumes, volumePoolsAndPaths, null, false,
-                    resolvedJobName);
+                    resolvedJobName, backupScheduleId);
             recordIncrementalFallback(result.backup, failedIncrementalBackup, fallbackReason);
             if (cleanupSuccessful && failedIncrementalBackup != null) {
                 removeFailedBackupAfterSuccessfulFullRetry(failedIncrementalBackup);
@@ -344,7 +374,7 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
 
     private BackupExecutionResult executeBackup(final VirtualMachine vm, final Boolean quiesceVM, final Host vmHost,
             final List<VolumeVO> vmVolumes, final Pair<List<PrimaryDataStoreTO>, List<String>> volumePoolsAndPaths,
-            final Backup latestBackup, final boolean incrementalBackup, final String policyName) {
+            final Backup latestBackup, final boolean incrementalBackup, final String policyName, final Long backupScheduleId) {
         if (StringUtils.isBlank(policyName)) {
             throw new CloudRuntimeException("Volume backup requires a configured Veeam Linux Agent template job name");
         }
@@ -359,6 +389,22 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         final List<String> backupFiles = buildBackupFileNames(vmVolumes, backupEngine, incrementalBackup);
         final Map<String, String> backupDetails = getBackupDetails(vm, backupPath, checkpointName, backupEngine, latestBackup,
                 incrementalBackup, policyName);
+        if (backupScheduleId != null) {
+            BackupScheduleVO schedule = backupScheduleDao.findById(backupScheduleId);
+            if (schedule == null || !Objects.equals(schedule.getVmId(), vm.getId())) {
+                throw new CloudRuntimeException("Veeam backup schedule is missing or belongs to another VM");
+            }
+            final int keepChains = schedule.getMaxBackups();
+            if (keepChains > 0) {
+                final Integer chainSize = isIncrementalBackupEnabled(vm) ? KvmBackupChainSize.value() : 1;
+                if (chainSize == null || chainSize < 1) {
+                    throw new CloudRuntimeException("Veeam chain size must be positive");
+                }
+                backupDetails.put(DETAIL_RETENTION_KEEP_CHAINS, String.valueOf(keepChains));
+                backupDetails.put(DETAIL_RETENTION_CHAIN_SIZE, String.valueOf(chainSize));
+                backupDetails.put(DETAIL_RETENTION_INTENT, Boolean.TRUE.toString());
+            }
+        }
         backupDetails.put(AblestackBackupFrameworkUtils.BACKUP_QUIESCE_DETAIL,
                 String.valueOf(Boolean.TRUE.equals(quiesceVM)));
         if (vmHost != null && StringUtils.isNotBlank(vmHost.getName())) {
@@ -366,6 +412,15 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         }
 
         final BackupVO backupVO = createBackupObject(vm, vmHost.getId(), backupPath, requestedBackupType, backupDetails);
+        if (backupDetails.containsKey(DETAIL_RETENTION_INTENT)) {
+            updateBackupDetail(backupVO, DETAIL_RETENTION_INTENT, Boolean.TRUE.toString());
+        }
+        if (backupDetails.containsKey(DETAIL_RETENTION_KEEP_CHAINS)) {
+            updateBackupDetail(backupVO, DETAIL_RETENTION_KEEP_CHAINS, backupDetails.get(DETAIL_RETENTION_KEEP_CHAINS));
+            updateBackupDetail(backupVO, DETAIL_RETENTION_CHAIN_SIZE, backupDetails.get(DETAIL_RETENTION_CHAIN_SIZE));
+        }
+        backupVO.setBackupScheduleId(backupScheduleId);
+        backupDao.update(backupVO.getId(), backupVO);
         boolean planPersisted = false;
         try {
             backupVO.setBackedUpVolumes(createVolumeInfoFromVolumes(vmVolumes, backupFiles));
@@ -441,6 +496,11 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
             return false;
         }
         loadBackupDetailsIfNeeded(latestBackup);
+        if (!Boolean.parseBoolean(getBackupDetail(latestBackup, DETAIL_RETENTION_MANAGED))) {
+            LOG.info("Veeam backup for VM [{}] will be FULL: previous backup [{}] has Veeam-managed expiry",
+                    vm.getInstanceName(), latestBackup.getUuid());
+            return false;
+        }
         if (StringUtils.isBlank(getBackupDetail(latestBackup, ThirdPartyBackupManifest.DETAIL_KEY))) {
             return false;
         }
@@ -1023,6 +1083,9 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         }
         backupDetailsDao.removeDetail(backup.getId(), key);
         backupDetailsDao.addDetail(backup.getId(), key, value, false);
+        if (backup.getDetails() != null) {
+            backup.getDetails().put(key, value);
+        }
         if (backup instanceof BackupVO) {
             backupDao.loadDetails((BackupVO) backup);
         }
@@ -1295,7 +1358,8 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         loadBackupDetailsIfNeeded(backup);
         if (ThirdPartyBackupManifest.VOLUME_MODE.equals(getBackupDetail(backup, ThirdPartyBackupManifest.MODE_KEY))) {
             return thirdPartyBackupVolumeService.deleteOwnedArtifacts(backup, (artifact, metadata, ticket, policyExpiration) ->
-                    new ThirdPartyBackupVolumeService.DeleteResult(getSshClient(backup.getZoneId()).deleteVolumeArtifact(artifact, metadata, policyExpiration), null));
+                    new ThirdPartyBackupVolumeService.DeleteResult(
+                            getSshClient(backup.getZoneId()).deleteVolumeArtifact(artifact, metadata, policyExpiration), null));
         }
         if (Backup.Status.Failed.equals(backup.getStatus()) || Backup.Status.Error.equals(backup.getStatus())) {
             return cleanupFailedOrErrorBackupArtifacts(backup, forced);
@@ -1971,7 +2035,6 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
         syncMoldBackupsWithVeeamCatalog(vm);
         removeMoldBackupsForDeletedVeeamJobs(vm);
     }
-
     @Override
     public boolean reconcileBackingUpBackup(final VirtualMachine vm, final Backup backup) {
         loadBackupDetailsIfNeeded(backup);
@@ -2175,6 +2238,19 @@ public class AblestackVeeamBackupProvider extends AdapterBase implements BackupP
                     current.getDetails().put(DETAIL_CHECKPOINT_XML, xml);
                 }
                 retireCompletedArtifactJobs(current);
+                final ThirdPartyBackupManifest manifest = ThirdPartyBackupManifest.fromJson(
+                        getBackupDetail(current, ThirdPartyBackupManifest.DETAIL_KEY));
+                if (Boolean.parseBoolean(getBackupDetail(current, DETAIL_RETENTION_INTENT))) {
+                    if (manifest.getOwnedArtifacts().isEmpty() || !manifest.getOwnedArtifacts().stream().allMatch(artifact ->
+                            "VEEAM_HOST_JOB_V1".equals(artifact.transferProtocol) && artifact.getProviderNumber("retentionDays") != null
+                                    && artifact.getProviderNumber("retentionDays") > 0)) {
+                        throw new CloudRuntimeException("Veeam retention was not verified for every backup artifact");
+                    }
+                    if (StringUtils.isBlank(getBackupDetail(current, DETAIL_RETENTION_COMPLETED_AT))) {
+                        updateBackupDetail(current, DETAIL_RETENTION_COMPLETED_AT, String.valueOf(retentionClock.millis()));
+                    }
+                    updateBackupDetail(current, DETAIL_RETENTION_MANAGED, Boolean.TRUE.toString());
+                }
             }
 
             @Override

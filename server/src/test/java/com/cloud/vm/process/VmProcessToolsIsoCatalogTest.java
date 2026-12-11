@@ -71,7 +71,7 @@ public class VmProcessToolsIsoCatalogTest {
         assertEquals(DEBIAN, resolve(ALL, "debian", "13", "none", "Debian GNU/Linux 13 (64-bit)", media).get("isoId"));
         assertEquals(WINDOWS, resolve(ALL, "mswindows", "11", "client", "Windows 11 (64-bit)", media).get("isoId"));
         assertEquals(WINDOWS, resolve(ALL, "mswindows", "2025", "server", "Windows Server 2025 (64-bit)", media).get("isoId"));
-        assertEquals(ROCKY, resolve(ALL, "rhel", "9.6", "none", "Red Hat Enterprise Linux 9", media).get("isoId"));
+        assertEquals("UNSUPPORTED_OS", status(ALL, "rhel", "9.6", "none", "Red Hat Enterprise Linux 9", media));
         assertEquals(CHECKSUM, resolve(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media).get("checksum"));
         assertEquals("ABLESTACK-Tools-Process-rocky-89806b1",
                 resolve(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media).get("name"));
@@ -117,7 +117,7 @@ public class VmProcessToolsIsoCatalogTest {
     @Test public void onlyIsosInTheVmZoneCanMatch() {
         Map<String, VmProcessToolsIsoCatalog.IsoMetadata> media = media();
         media.put(ROCKY, iso("ABLESTACK-Tools-Process-rocky-89806b1", false));
-        assertEquals("NO_MATCH", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
+        assertEquals("OUT_OF_ZONE", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
         media.put(OTHER_ROCKY, iso("ABLESTACK-Tools-Process-rocky-89806b1", true));
         assertEquals(OTHER_ROCKY, resolve(ALL.substring(0, ALL.length() - 1) + ",\"" + OTHER_ROCKY + "\"]",
                 "rocky", "9.8", "none", "Rocky Linux 9", media).get("isoId"));
@@ -136,19 +136,53 @@ public class VmProcessToolsIsoCatalogTest {
         Map<String, VmProcessToolsIsoCatalog.IsoMetadata> media = media();
         assertEquals("INVALID_CONFIG", status("bad", "rocky", "9.8", "none", "Rocky Linux 9", media));
         assertEquals("INVALID_CONFIG", status("[{}]", "rocky", "9.8", "none", "Rocky Linux 9", media));
-        assertEquals("INVALID_CONFIG", status("[\"" + ROCKY + "\",\"" + ROCKY + "\"]",
+        assertEquals("MATCHED", status("[\"" + ROCKY + "\",\"" + ROCKY + "\"]",
                 "rocky", "9.8", "none", "Rocky Linux 9", media));
         assertEquals("INVALID_CONFIG", status("[\"not-a-uuid\"]", "rocky", "9.8", "none", "Rocky Linux 9", media));
         media.put(OTHER_ROCKY, iso("ABLESTACK-Tools-Process-rocky-89806b1", true));
-        assertEquals("INVALID_CONFIG", status(ALL.substring(0, ALL.length() - 1) + ",\"" + OTHER_ROCKY + "\"]",
+        assertEquals("AMBIGUOUS", status(ALL.substring(0, ALL.length() - 1) + ",\"" + OTHER_ROCKY + "\"]",
                 "rocky", "9.8", "none", "Rocky Linux 9", media));
         media.put(ROCKY, iso("Untrusted ISO", true));
-        assertEquals("INVALID_CONFIG", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
+        assertEquals("NO_MATCH", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
         media.put(ROCKY, new VmProcessToolsIsoCatalog.IsoMetadata(
                 "ABLESTACK-Tools-Process-rocky-89806b1", "x86_64", null, true, true, true, true));
-        assertEquals("INVALID_CONFIG", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
+        assertEquals("INVALID_MEDIA", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
         media.put(ROCKY, new VmProcessToolsIsoCatalog.IsoMetadata(
                 "ABLESTACK-Tools-Process-rocky-89806b1", "aarch64", null, true, true, false, true));
-        assertEquals("INVALID_CONFIG", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
+        assertEquals("INVALID_MEDIA", status(ALL, "rocky", "9.8", "none", "Rocky Linux 9", media));
+    }
+
+    @Test public void deletedRockyReferenceDoesNotBlockWindowsOrAnotherZone() {
+        Map<String, VmProcessToolsIsoCatalog.IsoMetadata> media = media();
+        media.put(ROCKY, new VmProcessToolsIsoCatalog.IsoMetadata(
+                "ABLESTACK-Tools-Process-rocky-89806b1", "x86_64", CHECKSUM, true, false, false, false));
+        assertEquals("DELETED", status(ALL, "rocky", "10.2", "none", "Rocky Linux 10", media));
+        assertEquals(WINDOWS, resolve(ALL, "mswindows", "2022", "server", "Windows Server 2022", media).get("isoId"));
+        media.put(OTHER_ROCKY, iso("ABLESTACK-Tools-Process-rocky-89806b1", true));
+        assertEquals(OTHER_ROCKY, resolve(ALL.substring(0, ALL.length() - 1) + ",\"" + OTHER_ROCKY + "\"]",
+                "rocky", "10.2", "none", "Rocky Linux 10", media).get("isoId"));
+    }
+
+    @Test public void verifiedManagedMediaUsesManifestSupportAndDoesNotDependOnDisplayName() {
+        Map<String, VmProcessToolsIsoCatalog.IsoMetadata> media = media();
+        media.put(ROCKY, iso("Friendly display name", true));
+        String sha = "a".repeat(64);
+        String manifest = "{\"schemaVersion\":1,\"sourceCommit\":\"" + "c".repeat(40)
+                + "\",\"workflowRunId\":\"123\",\"artifacts\":[{\"family\":\"rocky\",\"arch\":\"x86_64\","
+                + "\"versions\":[\"10.x\"],\"path\":\"test.iso\",\"sha256\":\"" + sha + "\",\"bytes\":42}]}";
+        var release = VmProcessToolsIsoRegistry.fromManifest(ROCKY, "rocky", manifest, sha + "  test.iso\n").activated();
+        assertEquals(release.revision(), VmProcessToolsIsoCatalog.resolveForInstallation(ALL, ZONE, os("rocky", "10.2", "none"),
+                "Rocky Linux 10", "x86_64", "RPC_DISABLED", media::get, family -> release).get("revision"));
+        assertEquals("UNSUPPORTED_OS", VmProcessToolsIsoCatalog.resolveForInstallation(ALL, ZONE, os("rocky", "9.8", "none"),
+                "Rocky Linux 9", "x86_64", "RPC_DISABLED", media::get, family -> release).get("status"));
+        org.junit.Assert.assertThrows(com.cloud.exception.InvalidParameterValueException.class,
+                () -> VmProcessToolsIsoRegistry.fromManifest(ROCKY, "rocky", manifest, CHECKSUM + "  test.iso"));
+    }
+
+    @Test public void secondaryStorageSha256AnswerUsesCloudDigestSyntax() {
+        String sha256 = "a".repeat(64);
+        org.junit.Assert.assertTrue(VmProcessToolsIsoRegistry.matchesSha256(sha256, "{SHA-256}" + sha256));
+        org.junit.Assert.assertFalse(VmProcessToolsIsoRegistry.matchesSha256(sha256, "{SHA-512}" + sha256));
+        org.junit.Assert.assertFalse(VmProcessToolsIsoRegistry.matchesSha256(sha256, "{SHA-256}" + "b".repeat(64)));
     }
 }

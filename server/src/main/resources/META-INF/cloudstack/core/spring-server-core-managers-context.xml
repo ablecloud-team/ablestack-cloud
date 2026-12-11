@@ -309,6 +309,7 @@
     <bean id="vmProcessActionServiceImpl" class="com.cloud.vm.process.VmProcessActionServiceImpl" />
     <bean id="vmProcessSnapshotServiceImpl" class="com.cloud.vm.process.VmProcessSnapshotServiceImpl" />
     <bean id="vmProcessCapabilityServiceImpl" class="com.cloud.vm.process.VmProcessCapabilityServiceImpl" />
+    <bean id="vmProcessToolsIsoRegistry" class="com.cloud.vm.process.VmProcessToolsIsoRegistry" />
     <bean id="vmGuestNetworkApiServiceImpl" class="com.cloud.vm.guestnetwork.VmGuestNetworkApiServiceImpl" />
 
     <bean id="vmGuestNetworkStateServiceImpl" class="com.cloud.vm.guestnetwork.VmGuestNetworkStateServiceImpl" />

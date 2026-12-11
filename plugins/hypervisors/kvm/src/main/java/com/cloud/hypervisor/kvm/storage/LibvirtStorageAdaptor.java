@@ -20,6 +20,7 @@ import static com.cloud.utils.NumbersUtil.toHumanReadableSize;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -91,6 +92,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
 public class LibvirtStorageAdaptor implements StorageAdaptor {
+    private final SecondaryNfsMount secondaryNfsMount = new SecondaryNfsMount();
     protected Logger logger = LogManager.getLogger(getClass());
     private StorageLayer _storageLayer;
     private String _mountPoint = "/mnt";
@@ -317,7 +319,7 @@ public class LibvirtStorageAdaptor implements StorageAdaptor {
         }
     }
 
-    private StoragePool createNetfsStoragePool(PoolType fsType, Connect conn, String uuid, String host, String path, List<String> nfsMountOpts) throws LibvirtException {
+    private StoragePool createNetfsStoragePool(PoolType fsType, Connect conn, String uuid, String host, String path, List<String> nfsMountOpts, boolean preserveMount) throws LibvirtException {
         String targetPath = _mountPoint + File.separator + uuid;
         LibvirtStoragePoolDef spd = new LibvirtStoragePoolDef(fsType, uuid, uuid, host, path, targetPath, nfsMountOpts);
         _storageLayer.mkdir(targetPath);
@@ -327,7 +329,13 @@ public class LibvirtStorageAdaptor implements StorageAdaptor {
             // check whether the pool is already mounted
             int mountpointResult = Script.runSimpleBashScriptForExitValue("mountpoint -q " + targetPath);
             // if the pool is mounted, try to unmount it
-            if(mountpointResult == 0) {
+            if (preserveMount && mountpointResult == 0) {
+                try {
+                    SecondaryNfsMount.checkExisting(Path.of(targetPath), SecondaryNfsMount.nfsSource(host, path));
+                } catch (IOException e) {
+                    throw new CloudRuntimeException("Unable to verify secondary NFS mount " + targetPath, e);
+                }
+            } else if (mountpointResult == 0) {
                 logger.info("Attempting to unmount old mount at " + targetPath);
                 String result = Script.runSimpleBashScript("umount -l " + targetPath);
                 if (result == null) {
@@ -988,7 +996,7 @@ public class LibvirtStorageAdaptor implements StorageAdaptor {
 
             if (type == StoragePoolType.NetworkFilesystem) {
                 try {
-                    sp = createNetfsStoragePool(PoolType.NETFS, conn, name, host, path, nfsMountOpts);
+                    sp = createNetfsStoragePool(PoolType.NETFS, conn, name, host, path, nfsMountOpts, !isPrimaryStorage);
                 } catch (LibvirtException e) {
                     logger.error("Failed to create netfs mount: " + host + ":" + path, e);
                     logger.error(e.getStackTrace());
@@ -996,7 +1004,7 @@ public class LibvirtStorageAdaptor implements StorageAdaptor {
                 }
             } else if (type == StoragePoolType.Gluster) {
                 try {
-                    sp = createNetfsStoragePool(PoolType.GLUSTERFS, conn, name, host, path, null);
+                    sp = createNetfsStoragePool(PoolType.GLUSTERFS, conn, name, host, path, null, false);
                 } catch (LibvirtException e) {
                     logger.error("Failed to create glusterlvm_fs mount: " + host + ":" + path, e);
                     logger.error(e.getStackTrace());
@@ -1018,23 +1026,25 @@ public class LibvirtStorageAdaptor implements StorageAdaptor {
         }
 
         try {
-            if (!isPrimaryStorage) {
-                // only ref count storage pools for secondary storage, as primary storage is assumed
-                // to be always mounted, as long the primary storage isn't fully deleted.
-                incStoragePoolRefCount(name);
-            }
             if (sp.isActive() == 0) {
                 logger.debug("Attempting to activate pool " + name);
                 sp.create(0);
             }
 
             if (type == StoragePoolType.NetworkFilesystem) {
-                checkNetfsStoragePoolMounted(name);
+                if (isPrimaryStorage) {
+                    checkNetfsStoragePoolMounted(name);
+                } else if (secondaryNfsMount.ensureMounted(name, getStoragePoolDef(conn, sp), Path.of(_mountPoint, name).normalize())) {
+                    refreshPool(sp);
+                }
             }
 
-            return getStoragePool(name);
+            KVMStoragePool pool = getStoragePool(name);
+            if (!isPrimaryStorage) {
+                incStoragePoolRefCount(name);
+            }
+            return pool;
         } catch (LibvirtException e) {
-            decStoragePoolRefCount(name);
             String error = e.toString();
             if (error.contains("Storage source conflict")) {
                 throw new CloudRuntimeException("A pool matching this location already exists in libvirt, " +

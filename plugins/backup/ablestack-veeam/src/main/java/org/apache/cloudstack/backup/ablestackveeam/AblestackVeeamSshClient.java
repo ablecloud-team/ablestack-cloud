@@ -111,6 +111,47 @@ public class AblestackVeeamSshClient {
                 .collect(Collectors.toList());
     }
 
+    public void ensureHourlyParentJobSchedule(final String name, final int minute) {
+        if (StringUtils.isBlank(name) || minute < 1 || minute > 59) {
+            throw new CloudRuntimeException("A Veeam parent Job name and hourly minute are required");
+        }
+        final List<String> commands = Arrays.asList(
+                "$ErrorActionPreference='Stop'",
+                "$name=" + ps(name),
+                "$jobs=@(Get-VBRComputerBackupJob -ErrorAction Stop | Where-Object { $_.Name -ceq $name })",
+                "if ($jobs.Count -ne 1) { throw 'Exactly one Veeam parent Job must match the configured name' }",
+                "$job=$jobs[0]",
+                "$current=$job.ScheduleOptions",
+                "$currentValid=$job.ScheduleEnabled -eq $true -and $null -ne $current -and " +
+                        "[string]$current.Type -eq 'Periodically' -and " +
+                        "[string]$current.PeriodicallyOptions.PeriodicallyKind -eq 'Hours' -and " +
+                        "[int]$current.PeriodicallyOptions.FullPeriod -eq 1 -and " +
+                        "[int]$current.PeriodicallyOptions.HourlyOffset -ge " + minute + " -and " +
+                        "[int]$current.PeriodicallyOptions.HourlyOffset -le 59",
+                "if (-not $currentValid) {",
+                "$busy=@(Get-VBRComputerBackupJobSession -ErrorAction Stop | Where-Object { [string]$_.JobId -eq [string]$job.Id -and [string]$_.State -ne 'Stopped' })",
+                "if ($busy.Count -ne 0) { throw 'Veeam parent Job is active; retry schedule configuration after it finishes' }",
+                "$period=New-VBRPeriodicallyOptions -FullPeriod 1 -PeriodicallyKind Hours -HourlyOffset " + minute,
+                "$schedule=if ($null -eq $job.ScheduleOptions) { New-VBRServerScheduleOptions -Type Periodically -PeriodicallyOptions $period } else { Set-VBRServerScheduleOptions -Options $job.ScheduleOptions -Type Periodically -PeriodicallyOptions $period }",
+                "if ($null -eq $schedule) { throw 'Veeam parent Job schedule options were not returned' }",
+                "Set-VBRComputerBackupJob -Job $job -ScheduleOptions $schedule -EnableSchedule | Out-Null",
+                "}",
+                "$verified=@(Get-VBRComputerBackupJob -ErrorAction Stop | Where-Object { [string]$_.Id -eq [string]$job.Id -and $_.Name -ceq $name })",
+                "if ($verified.Count -ne 1 -or $verified[0].ScheduleEnabled -ne $true) { throw 'Veeam parent Job schedule enable is unconfirmed' }",
+                "$actual=$verified[0].ScheduleOptions",
+                "if ($null -eq $actual -or [string]$actual.Type -ne 'Periodically' -or " +
+                        "[string]$actual.PeriodicallyOptions.PeriodicallyKind -ne 'Hours' -or " +
+                        "[int]$actual.PeriodicallyOptions.FullPeriod -ne 1 -or " +
+                        "[int]$actual.PeriodicallyOptions.HourlyOffset -lt " + minute + " -or " +
+                        "[int]$actual.PeriodicallyOptions.HourlyOffset -gt 59" +
+                        ") { throw 'Veeam parent Job must run after the Mold VM schedule' }",
+                "Write-Output 'SCHEDULE_ENABLED'");
+        final Pair<Boolean, String> response = executePowerShellCommands(commands);
+        if (response == null || !response.first() || !StringUtils.contains(response.second(), "SCHEDULE_ENABLED")) {
+            throw new CloudRuntimeException("Unable to confirm the Veeam parent Job hourly schedule for " + name);
+        }
+    }
+
     /**
      * List restore points for a VM display/object name via SSH/PowerShell.
      */

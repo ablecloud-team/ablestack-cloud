@@ -42,6 +42,7 @@
         <backup-schedule
           style="margin-top: 10px;"
           :dataSource="backupSchedules"
+          :showRetention="!externalRetentionManaged"
           :deleteFn="handleDeleteBackupSchedule" />
       </div>
 
@@ -65,6 +66,7 @@
 import InfiniteScrollSelect from '@/components/widgets/InfiniteScrollSelect'
 import BackupSchedule from '@views/compute/backup/BackupSchedule'
 import FormSchedule from '@views/compute/backup/FormSchedule'
+import { isExternalRetentionManaged } from '@/utils/backupOfferingOptions'
 
 export default {
   name: 'DeployInstanceBackupSelection',
@@ -103,6 +105,9 @@ export default {
   },
   emits: ['change-backup-offering', 'add-backup-schedule', 'delete-backup-schedule', 'update:backupOfferingId'],
   computed: {
+    externalRetentionManaged () {
+      return isExternalRetentionManaged(this.backupOffering?.provider)
+    },
     listBackupOfferingApiParams () {
       return {
         zoneid: this.zoneId

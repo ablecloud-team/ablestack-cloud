@@ -65,6 +65,12 @@ public class BackupScheduleVO implements BackupSchedule {
     @Column(name = "max_backups")
     private int maxBackups = 0;
 
+    @Column(name = "veeam_full_retention_days")
+    private Integer veeamFullRetentionDays;
+
+    @Column(name = "veeam_incremental_retention_days")
+    private Integer veeamIncrementalRetentionDays;
+
     @Column(name = "quiescevm")
     Boolean quiesceVM = false;
 
@@ -78,6 +84,24 @@ public class BackupScheduleVO implements BackupSchedule {
     private boolean isolated;
 
     public BackupScheduleVO() {
+    }
+
+    @Override
+    public Integer getVeeamFullRetentionDays() {
+        return veeamFullRetentionDays;
+    }
+
+    public void setVeeamFullRetentionDays(Integer days) {
+        veeamFullRetentionDays = days;
+    }
+
+    @Override
+    public Integer getVeeamIncrementalRetentionDays() {
+        return veeamIncrementalRetentionDays;
+    }
+
+    public void setVeeamIncrementalRetentionDays(Integer days) {
+        veeamIncrementalRetentionDays = days;
     }
 
     public BackupScheduleVO(Long vmId, DateUtil.IntervalType scheduleType, String schedule, String timezone, Date scheduledTimestamp, int maxBackups, Boolean quiesceVM,

@@ -32,6 +32,7 @@ import tempfile
 
 
 RESULT_PREFIX = "ABLESTACK_VEEAM_DEPLOY_RESULT="
+JOB_RESULT_PREFIX = "ABLESTACK_VEEAM_JOB_RESULT="
 
 
 class ScriptDeploymentError(RuntimeError):
@@ -223,6 +224,54 @@ try {
 '''
 
 
+WINDOWS_JOB_PROGRAM = r'''
+$ErrorActionPreference = 'Stop'
+if ($PSVersionTable.PSVersion.Major -ne 7) { throw 'Veeam Agent Job configuration requires PowerShell 7' }
+Import-Module Veeam.Backup.PowerShell -ErrorAction Stop
+$jobs = @(Get-VBRComputerBackupJob -ErrorAction Stop | Where-Object { $_.Name -ceq $p.job })
+if ($jobs.Count -ne 1) { throw 'Exactly one Veeam parent Job must match --job-name' }
+$job = $jobs[0]
+$options = @($job.ApplicationProcessingOptions)
+if ($options.Count -ne 1 -or [string]$options[0].BackupObject.Name -ine [string]$p.host) {
+    throw 'Veeam parent Job must have exactly one application processing object for this host'
+}
+foreach ($path in @($p.pre, $p.post)) {
+    if (-not [IO.File]::Exists($path)) { throw 'Deployed Veeam hook file is missing' }
+}
+$current = $options[0].ScriptProcessingOptions
+$ready = $job.ApplicationProcessingEnabled -eq $true -and $options[0].Enabled -eq $true -and
+    $null -ne $current -and [string]$current.ScriptPreJobCommand -ieq [string]$p.pre -and
+    [string]$current.ScriptPostJobCommand -ieq [string]$p.post -and
+    [string]$current.ProcessingAction -eq 'RequireSuccess'
+if (-not $ready) {
+    $busy = @(Get-VBRComputerBackupJobSession -ErrorAction Stop | Where-Object {
+        [string]$_.JobId -eq [string]$job.Id -and [string]$_.State -ne 'Stopped'
+    })
+    if ($busy.Count -ne 0) { throw 'Veeam parent Job is active; retry Agent script configuration after it finishes' }
+    if ($null -eq $current) {
+        $scripts = New-VBRScriptProcessingOptions -ProcessingAction RequireSuccess -ScriptPreJobCommand $p.pre -ScriptPostJobCommand $p.post
+    } else {
+        $scripts = Set-VBRScriptProcessingOptions -Options $current -ProcessingAction RequireSuccess -ScriptPreJobCommand $p.pre -ScriptPostJobCommand $p.post
+    }
+    $processing = Set-VBRApplicationProcessingOptions -Options $options[0] -ScriptProcessingOptions $scripts -Enable
+    Set-VBRComputerBackupJob -Job $job -ApplicationProcessingOptions $processing -EnableApplicationProcessing | Out-Null
+}
+$verified = @(Get-VBRComputerBackupJob -ErrorAction Stop | Where-Object { [string]$_.Id -eq [string]$job.Id -and $_.Name -ceq $p.job })
+if ($verified.Count -ne 1 -or $verified[0].ApplicationProcessingEnabled -ne $true) {
+    throw 'Veeam Agent script configuration could not be verified'
+}
+$configured = @($verified[0].ApplicationProcessingOptions)
+if ($configured.Count -ne 1 -or $configured[0].Enabled -ne $true -or
+    [string]$configured[0].BackupObject.Name -ine [string]$p.host -or
+    [string]$configured[0].ScriptProcessingOptions.ScriptPreJobCommand -ine [string]$p.pre -or
+    [string]$configured[0].ScriptProcessingOptions.ScriptPostJobCommand -ine [string]$p.post -or
+    [string]$configured[0].ScriptProcessingOptions.ProcessingAction -ne 'RequireSuccess') {
+    throw 'Veeam Agent script configuration could not be verified'
+}
+[Console]::Out.WriteLine('ABLESTACK_VEEAM_JOB_RESULT=' + (@{ job = $p.job; host = $p.host; configured = $true } | ConvertTo-Json -Compress))
+'''
+
+
 @contextmanager
 def ssh_auth(args):
     environment = os.environ.copy()
@@ -243,6 +292,31 @@ def ssh_auth(args):
         yield ["-o", "BatchMode=no", "-o", "PreferredAuthentications=password,keyboard-interactive"], environment
 
 
+def windows_bootstrap():
+    # Windows OpenSSH does not signal stdin EOF until the remote process exits, so ReadToEnd deadlocks.
+    # A length line lets PowerShell stop after the JSON without waiting for that EOF.
+    return ("$ErrorActionPreference='Stop';try{"
+            "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
+            "$inputStream=[Console]::OpenStandardInput();"
+            "$reader=New-Object IO.StreamReader($inputStream,[Text.UTF8Encoding]::new($false),$false,4096,$true);"
+            "$length=[int]$reader.ReadLine();"
+            "if($length -lt 2){throw 'truncated deployment payload'};"
+            "$buffer=New-Object char[] $length;"
+            "$read=0;"
+            "while($read -lt $length){"
+            "$count=$reader.Read($buffer,$read,$length-$read);"
+            "if($count -le 0){throw 'truncated deployment payload'};"
+            "$read+=$count};"
+            "$p=([string]::new($buffer))|ConvertFrom-Json;"
+            "& ([scriptblock]::Create($p.program))"
+            "}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}")
+
+
+def windows_payload(payload):
+    body = json.dumps(payload, ensure_ascii=True)
+    return f"{len(body)}\n{body}"
+
+
 def deploy_hooks(args, etc, host):
     validate_deployment(args)
     platform, directory = deployment_directory(args.veeam_script_dir)
@@ -258,22 +332,19 @@ def deploy_hooks(args, etc, host):
     payload = dict(directory=directory, owner=dict(host=host["name"], job=args.job_name), files=entries,
                    program=WINDOWS_PROGRAM if platform == "windows" else LINUX_PROGRAM)
     if platform == "windows":
-        bootstrap = ("$ErrorActionPreference='Stop';try{"
-                     "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);"
-                     "$p=[Console]::In.ReadToEnd()|ConvertFrom-Json;"
-                     "& ([scriptblock]::Create($p.program))"
-                     "}catch{[Console]::Error.WriteLine($_.Exception.Message);exit 1}")
-        encoded = base64.b64encode(bootstrap.encode("utf-16-le")).decode()
+        encoded = base64.b64encode(windows_bootstrap().encode("utf-16-le")).decode()
         command = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + encoded
+        remote_input = windows_payload(payload)
     else:
         command = "python3 -c " + shlex.quote("import json,sys; p=json.load(sys.stdin); exec(p.pop('program'))")
+        remote_input = json.dumps(payload, ensure_ascii=True)
     try:
         with ssh_auth(args) as (auth, environment):
             result = subprocess.run(
                 ["ssh", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15",
                  "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "NumberOfPasswordPrompts=1",
                  *auth, "-l", args.veeam_ssh_user, args.veeam_host, command],
-                input=json.dumps(payload, ensure_ascii=True), text=True, encoding="utf-8", errors="replace",
+                input=remote_input, text=True, encoding="utf-8", errors="replace",
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment, start_new_session=True, timeout=120)
     except subprocess.TimeoutExpired:
         raise ScriptDeploymentError("Veeam hook deployment timed out; completed files are retained. Rerun with the same --veeam-script-dir") from None
@@ -300,3 +371,42 @@ def deploy_hooks(args, etc, host):
     separator = "\\" if platform == "windows" else "/"
     by_name = {entry["name"]: entry for entry in actual}
     return [dict(path=directory + separator + entry["name"], changed=by_name[entry["name"]]["changed"]) for entry in entries]
+
+
+def configure_agent_hooks(args, host, deployed):
+    platform, _ = deployment_directory(args.veeam_script_dir)
+    if platform != "windows":
+        return False
+    if len(deployed) != 2:
+        raise ScriptDeploymentError("Both Veeam hook files must be verified before configuring the Job")
+    payload = dict(job=args.job_name, host=host["name"], pre=deployed[0]["path"],
+                   post=deployed[1]["path"], program=WINDOWS_JOB_PROGRAM)
+    command = '"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -NonInteractive -EncodedCommand ' + base64.b64encode(
+        windows_bootstrap().encode("utf-16-le")).decode()
+    try:
+        with ssh_auth(args) as (auth, environment):
+            result = subprocess.run(
+                ["ssh", "-T", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=15",
+                 "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", "-o", "NumberOfPasswordPrompts=1",
+                 *auth, "-l", args.veeam_ssh_user, args.veeam_host, command],
+                input=windows_payload(payload), text=True, encoding="utf-8", errors="replace",
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=environment, start_new_session=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        raise ScriptDeploymentError("Veeam Agent script configuration timed out; verify the Job and rerun") from None
+    if result.returncode:
+        detail = result.stderr
+        for secret in (args.veeam_password, args.admin_apikey, args.admin_secretkey):
+            if secret:
+                detail = detail.replace(secret, "[redacted]")
+        raise ScriptDeploymentError("Veeam Agent script configuration failed (exit {}): {}".format(
+            result.returncode, " ".join(detail.split())[:500]))
+    responses = [line[len(JOB_RESULT_PREFIX):] for line in result.stdout.splitlines() if line.startswith(JOB_RESULT_PREFIX)]
+    try:
+        if len(responses) != 1:
+            raise ValueError("missing Job receipt")
+        receipt = json.loads(responses[0])
+        if receipt != dict(job=args.job_name, host=host["name"], configured=True):
+            raise ValueError("invalid Job receipt")
+    except (TypeError, ValueError):
+        raise ScriptDeploymentError("Cannot verify Veeam Agent script configuration; inspect the Job and rerun") from None
+    return True

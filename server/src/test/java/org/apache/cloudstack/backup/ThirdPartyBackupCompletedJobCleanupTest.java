@@ -143,6 +143,21 @@ public class ThirdPartyBackupCompletedJobCleanupTest {
         details.put(ThirdPartyBackupAdmission.BACKUP_KEY, gson.toJson(admission));
     }
 
+    private String prepareVeeamIncremental() {
+        prepare("ablestack-veeam");
+        manifest.setBackupType("INCREMENTAL");
+        manifest.setParentBackupUuid("full-1");
+        ThirdPartyBackupManifest.Artifact full = new ThirdPartyBackupManifest.Artifact();
+        full.backupUuid = "full-1";
+        full.path = "/staging/ablestack-veeam/vm-1/full.qcow2";
+        full.sourceHost = "host-4";
+        full.completed = true;
+        full.jobId = full.externalId = "full-point";
+        manifest.getVolumes().get(0).chain.add(0, full);
+        details.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        return full.path;
+    }
+
     private void clean() {
         try (MockedStatic<Transaction> transactions = Mockito.mockStatic(Transaction.class)) {
             transactions.when(() -> Transaction.execute(Mockito.<TransactionCallback<Boolean>>any()))
@@ -451,6 +466,343 @@ public class ThirdPartyBackupCompletedJobCleanupTest {
         }
         assertEquals("PARTIAL", gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY), ThirdPartyBackupManifest.Catalog.class).state);
         assertEquals("RETAINED", details.get(ThirdPartyBackupManifest.CLEANUP_STATE_KEY));
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void confirmedMissingVeeamFullFailsIncrementalWithoutDeletingItsArtifacts() {
+        String fullPath = prepareVeeamIncremental();
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> !fullPath.equals(artifact.path),
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam artifacts must be retained"); });
+        }
+        ThirdPartyBackupManifest.Catalog catalog = gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                ThirdPartyBackupManifest.Catalog.class);
+        assertEquals("PARTIAL", catalog.state);
+        assertEquals(Collections.singletonList(fullPath), catalog.missing);
+        assertEquals(Backup.Status.Failed, backup.getStatus());
+        assertEquals("RETAINED", details.get(ThirdPartyBackupManifest.CLEANUP_STATE_KEY));
+        assertNull(details.get(ThirdPartyBackupManifest.DELETE_PROGRESS_KEY));
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void previouslyExpiredVeeamIncrementalBecomesFailedWhenFullIsMissing() {
+        String fullPath = prepareVeeamIncremental();
+        when(backup.getStatus()).thenReturn(Backup.Status.Expired);
+        details.put("veeam.mold.retention.expired", "true");
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> !fullPath.equals(artifact.path),
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam artifacts must be retained"); });
+        }
+        ThirdPartyBackupManifest.Catalog catalog = gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                ThirdPartyBackupManifest.Catalog.class);
+        assertEquals("PARTIAL", catalog.state);
+        assertEquals(Backup.Status.Failed, backup.getStatus());
+        assertEquals("RETAINED", details.get(ThirdPartyBackupManifest.CLEANUP_STATE_KEY));
+        assertNull(details.get(ThirdPartyBackupManifest.DELETE_PROGRESS_KEY));
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void veeamFullExpiresWhenVerifiedJobRetentionElapses() {
+        prepare("ablestack-veeam");
+        manifest.getOwnedArtifacts().forEach(artifact -> artifact.setProviderNumber("retentionDays", 1));
+        details.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        details.put("veeam.mold.retention.managed", "true");
+        details.put("veeam.mold.retention.completed.at", String.valueOf(System.currentTimeMillis() -
+                java.util.concurrent.TimeUnit.DAYS.toMillis(2)));
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> true,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam retains physical artifacts"); });
+            assertEquals(Backup.Status.Expired, backup.getStatus());
+            assertEquals("true", details.get("veeam.mold.retention.expired"));
+            assertEquals("AVAILABLE", gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                    ThirdPartyBackupManifest.Catalog.class).state);
+            service.reconcileCatalog(backup, artifact -> true,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam retains physical artifacts"); });
+            assertEquals(Backup.Status.Expired, backup.getStatus());
+        }
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void veeamGfs2Qcow2FullExpiresWhenVerifiedJobRetentionElapses() {
+        assertGfs2FullRetentionElapsed("qcow2", "QCOW2");
+    }
+
+    @Test
+    public void veeamGfs2RawFullExpiresWhenVerifiedJobRetentionElapses() {
+        assertGfs2FullRetentionElapsed("raw", "SHARED_RAW");
+    }
+
+    private void assertGfs2FullRetentionElapsed(String format, String engine) {
+        prepare("ablestack-veeam");
+        ThirdPartyBackupManifest.Volume volume = manifest.getVolumes().get(0);
+        volume.engine = engine;
+        BackupVolumeAllocation allocation = new BackupVolumeAllocation();
+        allocation.volumeUuid = volume.uuid;
+        allocation.bytes = volume.provisionedBytes;
+        allocation.backend = "GFS2";
+        allocation.format = format;
+        allocation.intent.putAll(com.cloud.storage.VolumeAllocationPolicy.request(
+                "raw".equals(format) ? "off" : "metadata", format, null));
+        volume.allocation = allocation;
+        manifest.getOwnedArtifacts().forEach(artifact -> artifact.setProviderNumber("retentionDays", 1));
+        details.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        details.put("veeam.mold.retention.managed", "true");
+        details.put("veeam.mold.retention.completed.at", String.valueOf(System.currentTimeMillis() -
+                java.util.concurrent.TimeUnit.DAYS.toMillis(2)));
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> true,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam retains physical artifacts"); });
+        }
+        assertEquals(Backup.Status.Expired, backup.getStatus());
+        assertEquals("true", details.get("veeam.mold.retention.expired"));
+        assertEquals("AVAILABLE", gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                ThirdPartyBackupManifest.Catalog.class).state);
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void veeamFullRemainsBackedUpBeforeVerifiedJobRetentionElapses() {
+        prepare("ablestack-veeam");
+        manifest.getOwnedArtifacts().forEach(artifact -> artifact.setProviderNumber("retentionDays", 2));
+        details.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        details.put("veeam.mold.retention.managed", "true");
+        details.put("veeam.mold.retention.completed.at", String.valueOf(System.currentTimeMillis() -
+                java.util.concurrent.TimeUnit.DAYS.toMillis(1)));
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> true,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam retains physical artifacts"); });
+        }
+        assertEquals(Backup.Status.BackedUp, backup.getStatus());
+        assertNull(details.get("veeam.mold.retention.expired"));
+    }
+
+    @Test
+    public void veeamIncrementalExpiresWithItsFullRetention() {
+        assertVeeamIncrementalExpiresWithItsFullRetention(false);
+    }
+
+    @Test
+    public void veeamGfs2IncrementalExpiresWithItsFullRetention() {
+        assertVeeamIncrementalExpiresWithItsFullRetention(true);
+    }
+
+    private void assertVeeamIncrementalExpiresWithItsFullRetention(boolean gfs2) {
+        prepareVeeamIncremental();
+        when(backup.getVmId()).thenReturn(9L);
+        ThirdPartyBackupManifest.Artifact root = manifest.getVolumes().get(0).chain.get(0);
+        root.setProviderNumber("retentionDays", 1);
+        if (gfs2) {
+            ThirdPartyBackupManifest.Volume volume = manifest.getVolumes().get(0);
+            BackupVolumeAllocation allocation = new BackupVolumeAllocation();
+            allocation.volumeUuid = volume.uuid;
+            allocation.bytes = volume.provisionedBytes;
+            allocation.backend = "GFS2";
+            allocation.format = "qcow2";
+            allocation.intent.putAll(com.cloud.storage.VolumeAllocationPolicy.request("metadata", "qcow2", null));
+            volume.allocation = allocation;
+        }
+        details.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        ThirdPartyBackupManifest fullManifest = ThirdPartyBackupManifest.create("ablestack-veeam", "full-1", "vm-1",
+                "2026.10.16.11.00.00", "FULL", "host-4", "/staging/ablestack-veeam/vm-1/full", "QCOW2",
+                Collections.singletonList(new Backup.VolumeInfo("volume-1", "root.qcow2", Volume.Type.ROOT,
+                        1073741824L, 0L, null, null, null)), null, null);
+        fullManifest.getVolumes().get(0).chain.set(0, root);
+        if (gfs2) {
+            fullManifest.getVolumes().get(0).allocation = manifest.getVolumes().get(0).allocation;
+        }
+        Map<String, String> fullDetails = new HashMap<>();
+        fullDetails.put(ThirdPartyBackupManifest.DETAIL_KEY, fullManifest.toJson());
+        fullDetails.put("veeam.mold.retention.managed", "true");
+        fullDetails.put("veeam.mold.retention.completed.at", String.valueOf(System.currentTimeMillis() -
+                java.util.concurrent.TimeUnit.DAYS.toMillis(2)));
+        BackupVO full = mock(BackupVO.class);
+        when(full.getVmId()).thenReturn(9L);
+        when(full.getDetail(anyString())).thenAnswer(call -> fullDetails.get(call.getArgument(0)));
+        when(backups.findByUuid("full-1")).thenReturn(full);
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> true,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam retains physical artifacts"); });
+        }
+        assertEquals(Backup.Status.Expired, backup.getStatus());
+        assertEquals("true", details.get("veeam.mold.retention.expired"));
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void confirmedMissingVeeamBackupRemovesOnlyItsMoldRowAfterGrace() throws Exception {
+        prepare("ablestack-veeam");
+        expiredCatalog(240000, Backup.Status.Expired);
+        when(backups.lockRow(1L, true)).thenReturn(backup);
+        when(backups.remove(1L)).thenReturn(true);
+        ReflectionTestUtils.setField(service, "resourceLimitService", mock(com.cloud.user.ResourceLimitService.class));
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class);
+                MockedStatic<Transaction> transactions = Mockito.mockStatic(Transaction.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            transactions.when(() -> Transaction.execute(Mockito.<TransactionCallback<Boolean>>any()))
+                    .thenAnswer(call -> call.<TransactionCallback<Boolean>>getArgument(0).doInTransaction(null));
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+        }
+        verify(backups).remove(1L);
+        verify(detailDao).removeDetails(1L);
+    }
+
+    @Test
+    public void missingVeeamFullMayBeRemovedAfterItsDependentIsConfirmedFailed() throws Exception {
+        prepare("ablestack-veeam");
+        expiredCatalog(240000, Backup.Status.Expired);
+        BackupVO child = mock(BackupVO.class);
+        when(child.getId()).thenReturn(2L);
+        when(child.getStatus()).thenReturn(Backup.Status.BackedUp);
+        ThirdPartyBackupManifest.Artifact root = manifest.getCurrentArtifacts().get(0);
+        ThirdPartyBackupManifest dependentManifest = ThirdPartyBackupManifest.create("ablestack-veeam", "child-2", "vm-1",
+                "2026.10.16.13.00.00", "INCREMENTAL", "host-4", "/staging/ablestack-veeam/vm-1/child", "QCOW2",
+                Collections.singletonList(new Backup.VolumeInfo("volume-1", "root.qcow2", Volume.Type.ROOT,
+                        1073741824L, 0L, null, null, null)), manifest.toJson(), manifest.getTimestamp());
+        ThirdPartyBackupManifest.Catalog childCatalog = new ThirdPartyBackupManifest.Catalog();
+        childCatalog.state = "PARTIAL";
+        childCatalog.missing.add(root.path);
+        Map<String, String> childDetails = new HashMap<>();
+        childDetails.put(ThirdPartyBackupManifest.MODE_KEY, ThirdPartyBackupManifest.VOLUME_MODE);
+        childDetails.put(ThirdPartyBackupManifest.DETAIL_KEY, dependentManifest.toJson());
+        childDetails.put(ThirdPartyBackupManifest.CATALOG_KEY, gson.toJson(childCatalog));
+        when(child.getDetail(anyString())).thenAnswer(call -> childDetails.get(call.getArgument(0)));
+        when(backups.listByVmId(Mockito.isNull(), Mockito.any())).thenReturn(Collections.singletonList(child));
+        when(backups.lockRow(1L, true)).thenReturn(backup);
+        when(backups.remove(1L)).thenReturn(true);
+        ReflectionTestUtils.setField(service, "resourceLimitService", mock(com.cloud.user.ResourceLimitService.class));
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class);
+                MockedStatic<Transaction> transactions = Mockito.mockStatic(Transaction.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            transactions.when(() -> Transaction.execute(Mockito.<TransactionCallback<Boolean>>any()))
+                    .thenAnswer(call -> call.<TransactionCallback<Boolean>>getArgument(0).doInTransaction(null));
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+            verify(backups, never()).remove(1L);
+            when(child.getStatus()).thenReturn(Backup.Status.Failed);
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+        }
+        verify(backups).remove(1L);
+        assertEquals(Backup.Status.Failed, child.getStatus());
+    }
+
+    @Test
+    public void missingVeeamFullWaitsForUnstartedFailedDependentCleanupBeforeRemovingItsRow() throws Exception {
+        prepare("ablestack-veeam");
+        expiredCatalog(240000, Backup.Status.Expired);
+        BackupVO child = mock(BackupVO.class);
+        when(child.getId()).thenReturn(2L);
+        when(child.getStatus()).thenReturn(Backup.Status.Failed);
+        ThirdPartyBackupManifest dependentManifest = ThirdPartyBackupManifest.create("ablestack-veeam", "child-2", "vm-1",
+                "2026.10.16.13.00.00", "INCREMENTAL", "host-4", "/staging/ablestack-veeam/vm-1/child", "QCOW2",
+                Collections.singletonList(new Backup.VolumeInfo("volume-1", "root.qcow2", Volume.Type.ROOT,
+                        1073741824L, 0L, null, null, null)), manifest.toJson(), manifest.getTimestamp());
+        Map<String, String> childDetails = new HashMap<>();
+        childDetails.put(ThirdPartyBackupManifest.MODE_KEY, ThirdPartyBackupManifest.VOLUME_MODE);
+        childDetails.put(ThirdPartyBackupManifest.DETAIL_KEY, dependentManifest.toJson());
+        childDetails.put(ThirdPartyBackupManifest.CLEANUP_STATE_KEY, "WAITING");
+        when(child.getDetail(anyString())).thenAnswer(call -> childDetails.get(call.getArgument(0)));
+        when(backups.listByVmId(Mockito.isNull(), Mockito.any())).thenReturn(Collections.singletonList(child));
+        when(backups.lockRow(1L, true)).thenReturn(backup);
+        when(backups.remove(1L)).thenReturn(true);
+        ReflectionTestUtils.setField(service, "resourceLimitService", mock(com.cloud.user.ResourceLimitService.class));
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class);
+                MockedStatic<Transaction> transactions = Mockito.mockStatic(Transaction.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            transactions.when(() -> Transaction.execute(Mockito.<TransactionCallback<Boolean>>any()))
+                    .thenAnswer(call -> call.<TransactionCallback<Boolean>>getArgument(0).doInTransaction(null));
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+            verify(backups, never()).remove(1L);
+            childDetails.put(ThirdPartyBackupManifest.CLEANUP_STATE_KEY, "COMPLETED");
+            dependentManifest.getCurrentArtifacts().get(0).submissionPending = true;
+            childDetails.put(ThirdPartyBackupManifest.DETAIL_KEY, dependentManifest.toJson());
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+            verify(backups, never()).remove(1L);
+            dependentManifest.getCurrentArtifacts().get(0).submissionPending = false;
+            childDetails.put(ThirdPartyBackupManifest.DETAIL_KEY, dependentManifest.toJson());
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Do not re-delete from Veeam"); });
+        }
+        verify(backups).remove(1L);
+        verify(detailDao).removeDetails(1L);
+    }
+
+    @Test
+    public void missingVeeamFullRemainsFailedWhenAnotherArtifactQueryFails() {
+        String fullPath = prepareVeeamIncremental();
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            assertThrows(CloudRuntimeException.class, () -> service.reconcileCatalog(backup, artifact -> {
+                if (fullPath.equals(artifact.path)) { return false; }
+                throw new CloudRuntimeException("Catalog query temporarily unavailable");
+            }, (artifact, metadata, ticket, expired) -> { throw new AssertionError("Unconfirmed artifacts must be retained"); }));
+        }
+        ThirdPartyBackupManifest.Catalog catalog = gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                ThirdPartyBackupManifest.Catalog.class);
+        assertEquals("PARTIAL", catalog.state);
+        assertEquals(Collections.singletonList(fullPath), catalog.missing);
+        assertEquals(Backup.Status.Failed, backup.getStatus());
+        assertEquals("RETAINED", details.get(ThirdPartyBackupManifest.CLEANUP_STATE_KEY));
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void missingVeeamFullAndChildStillFailsIncrementalWithoutExpirationCleanup() {
+        prepareVeeamIncremental();
+        when(backups.createForUpdate(1L)).thenReturn(backup);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            service.reconcileCatalog(backup, artifact -> false,
+                    (artifact, metadata, ticket, expired) -> { throw new AssertionError("Veeam artifacts must be retained"); });
+        }
+        ThirdPartyBackupManifest.Catalog catalog = gson.fromJson(details.get(ThirdPartyBackupManifest.CATALOG_KEY),
+                ThirdPartyBackupManifest.Catalog.class);
+        assertEquals("PARTIAL", catalog.state);
+        assertTrue(catalog.expiredSince > 0);
+        assertEquals(Backup.Status.Failed, backup.getStatus());
+        assertEquals("WAITING", details.get(ThirdPartyBackupManifest.CLEANUP_STATE_KEY));
+        assertNull(details.get(ThirdPartyBackupManifest.DELETE_PROGRESS_KEY));
         verifyNoInteractions(agent);
     }
 

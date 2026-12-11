@@ -36,7 +36,7 @@ export default {
     fields.push('zonename')
     return fields
   },
-  details: ['name', 'id', 'allocationstate', 'clustertype', 'managedstate', 'arch', 'hypervisortype', 'externalprovisioner', 'podname', 'zonename', 'drsimbalance', 'storageaccessgroups', 'podstorageaccessgroups', 'zonestorageaccessgroups', 'haenable', 'externaldetails'],
+  details: ['name', 'id', 'allocationstate', 'clustertype', 'managedstate', 'arch', 'hypervisortype', 'capacityadmission', 'externalprovisioner', 'podname', 'zonename', 'drsimbalance', 'storageaccessgroups', 'podstorageaccessgroups', 'zonestorageaccessgroups', 'haenable', 'externaldetails'],
   related: [{
     name: 'host',
     title: 'label.hosts',
@@ -50,10 +50,6 @@ export default {
   tabs: [{
     name: 'details',
     component: shallowRef(defineAsyncComponent(() => import('@/components/view/DetailsTab.vue')))
-  }, {
-    name: 'capacity.admission',
-    component: shallowRef(defineAsyncComponent(() => import('@/views/infra/CapacityAdmissionTab.vue'))),
-    show: resource => !!resource.capacityadmission
   }, {
     name: 'metrics',
     component: shallowRef(defineAsyncComponent(() => import('@/views/plugins/IFrameWall.vue')))

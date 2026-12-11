@@ -406,9 +406,9 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
         boolean sslEnabled = isSslEnabled(dataCenterId);
         proxy.setSslEnabled(sslEnabled);
         if (sslEnabled) {
-            proxy.setPort(443);
+            proxy.setPort(getHttpsPort(dataCenterId));
         } else {
-            proxy.setPort(80);
+            proxy.setPort(getHttpPort(dataCenterId));
         }
 
         return proxy;
@@ -1117,7 +1117,32 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
 
     @Override
     public int getVncPort(Long dataCenterId) {
-        return isSslEnabled(dataCenterId) && _ksDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME) != null ? 8443 : 8080;
+        return isVncSslEnabled(dataCenterId) ? getWssPort(dataCenterId) : getWsPort(dataCenterId);
+    }
+
+    int getHttpPort(Long dataCenterId) {
+        return resolvePort(ConsoleProxyHttpPort, dataCenterId, ConsoleProxyManager.DEFAULT_PROXY_URL_PORT);
+    }
+
+    int getHttpsPort(Long dataCenterId) {
+        return resolvePort(ConsoleProxyHttpsPort, dataCenterId, ConsoleProxyManager.DEFAULT_PROXY_HTTPS_PORT);
+    }
+
+    int getWsPort(Long dataCenterId) {
+        return resolvePort(ConsoleProxyWsPort, dataCenterId, ConsoleProxyManager.DEFAULT_PROXY_WS_PORT);
+    }
+
+    int getWssPort(Long dataCenterId) {
+        return resolvePort(ConsoleProxyWssPort, dataCenterId, ConsoleProxyManager.DEFAULT_PROXY_WSS_PORT);
+    }
+
+    boolean isVncSslEnabled(Long dataCenterId) {
+        return isSslEnabled(dataCenterId) && _ksDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME) != null;
+    }
+
+    private int resolvePort(ConfigKey<Integer> key, Long dataCenterId, int fallback) {
+        Integer port = key.valueIn(dataCenterId);
+        return (port != null && port > 0) ? port : fallback;
     }
 
     private String getAllocProxyLockName() {
@@ -1167,7 +1192,7 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
 
         staticPublicIp = configurationDao.getValue("consoleproxy.static.publicIp");
         if (staticPublicIp != null) {
-            staticPort = NumbersUtil.parseInt(configurationDao.getValue("consoleproxy.static.port"), 8443);
+            staticPort = NumbersUtil.parseInt(configurationDao.getValue("consoleproxy.static.port"), getWssPort(null));
         }
 
         if (logger.isInfoEnabled()) {
@@ -1265,6 +1290,9 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
         }
         if (VirtualMachine.Type.ConsoleProxy == profile.getVirtualMachine().getType()) {
             buf.append(" vncport=").append(getVncPort(datacenterId));
+            buf.append(" vncssl=").append(isVncSslEnabled(datacenterId));
+            buf.append(" httpport=").append(getHttpPort(datacenterId));
+            buf.append(" httpsport=").append(getHttpsPort(datacenterId));
         }
         buf.append(" keystore_password=").append(VirtualMachineGuru.getEncodedString(PasswordGenerator.generateRandomPassword(16)));
 
@@ -1582,7 +1610,8 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
 
     @Override
     public ConfigKey<?>[] getConfigKeys() {
-        return new ConfigKey<?>[] {ConsoleProxySslEnabled, NoVncConsoleDefault, NoVncConsoleSourceIpCheckEnabled, ConsoleProxyServiceOffering,
+        return new ConfigKey<?>[] {ConsoleProxyHttpPort, ConsoleProxyHttpsPort, ConsoleProxyWsPort, ConsoleProxyWssPort,
+                                   ConsoleProxySslEnabled, NoVncConsoleDefault, NoVncConsoleSourceIpCheckEnabled, ConsoleProxyServiceOffering,
                                    ConsoleProxyCapacityStandby, ConsoleProxyCapacityScanInterval, ConsoleProxyRestart, ConsoleProxyUrlDomain, ConsoleProxySessionMax, ConsoleProxySessionTimeout, ConsoleProxyDisableRpFilter, ConsoleProxyLaunchMax,
                                    ConsoleProxyManagementLastState, ConsoleProxyServiceManagementState, NoVncConsoleShowDot,
                                    ConsoleProxyVmUserData};

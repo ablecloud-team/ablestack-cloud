@@ -76,8 +76,17 @@ public class CreateBackupScheduleCmd extends BaseCmd {
     private String timezone;
 
     @Parameter(name = ApiConstants.MAX_BACKUPS, type = CommandType.INTEGER,
-            since = "4.21.0", description = ApiConstants.PARAMETER_DESCRIPTION_MAX_BACKUPS)
+            since = "4.21.0", description = ApiConstants.PARAMETER_DESCRIPTION_MAX_BACKUPS +
+                    " Not supported for NetBackup, Veeam or Commvault; omit or set to 0 and configure retention on the external solution.")
     private Integer maxBackups;
+
+    @Parameter(name = "veeamfullretentiondays", type = CommandType.INTEGER, since = "4.23.0",
+            description = "Deprecated and unsupported. Configure retention days on the Veeam Job instead.")
+    private Integer veeamFullRetentionDays;
+
+    @Parameter(name = "veeamincrementalretentiondays", type = CommandType.INTEGER, since = "4.23.0",
+            description = "Deprecated and unsupported. Configure retention days on the Veeam Job instead.")
+    private Integer veeamIncrementalRetentionDays;
 
     @Parameter(name = ApiConstants.QUIESCE_VM,
             type = CommandType.BOOLEAN,
@@ -120,6 +129,14 @@ public class CreateBackupScheduleCmd extends BaseCmd {
 
     public Integer getMaxBackups() {
         return maxBackups;
+    }
+
+    public Integer getVeeamFullRetentionDays() {
+        return veeamFullRetentionDays;
+    }
+
+    public Integer getVeeamIncrementalRetentionDays() {
+        return veeamIncrementalRetentionDays;
     }
 
     public Boolean getQuiesceVM() {

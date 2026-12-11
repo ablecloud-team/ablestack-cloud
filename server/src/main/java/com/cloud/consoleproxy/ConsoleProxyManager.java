@@ -41,11 +41,30 @@ public interface ConsoleProxyManager extends Manager, ConsoleProxyService {
 
     int DEFAULT_PROXY_CMD_PORT = 8001;
     int DEFAULT_PROXY_VNC_PORT = 0;
-    int DEFAULT_PROXY_URL_PORT = 80;
+    int DEFAULT_PROXY_URL_PORT = 10088;
+    int DEFAULT_PROXY_HTTPS_PORT = 10443;
+    int DEFAULT_PROXY_WS_PORT = 18080;
+    int DEFAULT_PROXY_WSS_PORT = 18443;
     int DEFAULT_PROXY_SESSION_TIMEOUT = 300000;        // 5 minutes
 
     String ALERT_SUBJECT = "proxy-alert";
     String CERTIFICATE_NAME = "CPVMCertificate";
+
+    ConfigKey<Integer> ConsoleProxyHttpPort = new ConfigKey<>(Integer.class, "consoleproxy.http.port", "Console Proxy",
+            String.valueOf(DEFAULT_PROXY_URL_PORT), "HTTP port used by console proxy VM viewer",
+            true, ConfigKey.Scope.Zone, null);
+
+    ConfigKey<Integer> ConsoleProxyHttpsPort = new ConfigKey<>(Integer.class, "consoleproxy.https.port", "Console Proxy",
+            String.valueOf(DEFAULT_PROXY_HTTPS_PORT), "HTTPS port used by console proxy VM viewer when SSL is enabled",
+            true, ConfigKey.Scope.Zone, null);
+
+    ConfigKey<Integer> ConsoleProxyWsPort = new ConfigKey<>(Integer.class, "consoleproxy.ws.port", "Console Proxy",
+            String.valueOf(DEFAULT_PROXY_WS_PORT), "WebSocket (WS) port used by console proxy VM noVNC server",
+            true, ConfigKey.Scope.Zone, null);
+
+    ConfigKey<Integer> ConsoleProxyWssPort = new ConfigKey<>(Integer.class, "consoleproxy.wss.port", "Console Proxy",
+            String.valueOf(DEFAULT_PROXY_WSS_PORT), "Secure WebSocket (WSS) port used by console proxy VM noVNC server when SSL is enabled",
+            true, ConfigKey.Scope.Zone, null);
 
     ConfigKey<Boolean> ConsoleProxySslEnabled = new ConfigKey<>(Boolean.class, "consoleproxy.sslEnabled",  ConfigKey.CATEGORY_ADVANCED, "false",
             "Enable SSL for console proxy", false, ConfigKey.Scope.Zone, null);

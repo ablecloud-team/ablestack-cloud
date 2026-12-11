@@ -5253,6 +5253,8 @@ public class ApiResponseHelper implements ResponseGenerator, ResourceIdSupport {
         response.setSchedule(schedule.getSchedule());
         response.setTimezone(schedule.getTimezone());
         response.setMaxBackups(schedule.getMaxBackups());
+        response.setVeeamFullRetentionDays(schedule.getVeeamFullRetentionDays());
+        response.setVeeamIncrementalRetentionDays(schedule.getVeeamIncrementalRetentionDays());
         response.setIsolated(schedule.isIsolated());
 
         if (schedule.getQuiesceVM() != null) {
@@ -5263,6 +5265,13 @@ public class ApiResponseHelper implements ResponseGenerator, ResourceIdSupport {
         if (vm != null) {
             response.setVmId(vm.getUuid());
             response.setVmName(vm.getHostName());
+            BackupOffering offering = vm.getBackupOfferingId() == null ? null : backupOfferingDao.findById(vm.getBackupOfferingId());
+            if (offering != null && org.apache.cloudstack.backup.BackupProviderNameUtils.isExternalRetentionManaged(offering.getProvider())) {
+                response.setRetentionManagedExternally(true);
+                response.setMaxBackups(null);
+                response.setVeeamFullRetentionDays(null);
+                response.setVeeamIncrementalRetentionDays(null);
+            }
         }
 
         response.setObjectName("backupschedule");

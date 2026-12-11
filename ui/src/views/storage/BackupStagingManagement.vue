@@ -154,6 +154,7 @@
                 {{ $t(retentionLabel) }}
                 <div v-if="info.retentionuntil">{{ $t('label.backup.retention.until') }}: {{ info.retentionuntil }}</div>
                 <div v-if="retentionHistorical">{{ $t('message.backup.retention.historical') }}</div>
+                <div v-else-if="info.retentionstate === 'WARNING'">{{ $t('message.backup.retention.warning') }}</div>
                 <div v-else-if="info.retentionstate !== 'COMPLETED'">{{ $t('message.backup.retention.pending') }}</div>
                 <div v-if="info.retentionreason">{{ info.retentionreason }}</div>
               </a-descriptions-item>
@@ -240,7 +241,9 @@ export default {
       if (this.isExpired) return { type: 'warning', title: 'state.expired', description: 'message.backup.image.expired' }
       if (this.endedNetBackup) return { type: 'warning', title: 'message.backup.staging.backup.ended.title', description: 'message.backup.image.ended' }
       if (!this.copyStatus && this.info?.retentionstate && this.info.retentionstate !== 'COMPLETED') {
-        return { type: 'warning', title: 'label.backup.retention.pending', description: 'message.backup.retention.pending' }
+        return this.info.retentionstate === 'WARNING'
+          ? { type: 'warning', title: 'label.backup.retention.warning', description: 'message.backup.retention.warning' }
+          : { type: 'warning', title: 'label.backup.retention.pending', description: 'message.backup.retention.pending' }
       }
       if (this.availabilityErrors.length) {
         return { type: 'warning', title: 'message.backup.staging.query.failed.title', description: 'message.backup.image.query.failed' }
@@ -259,6 +262,7 @@ export default {
     retentionHistorical () { return this.netBackupInspection && (this.endedNetBackup || this.isExpired) },
     retentionLabel () {
       if (this.retentionHistorical) return this.info?.retentionstate === 'COMPLETED' ? 'label.backup.retention.historical.verified' : 'label.backup.retention.historical.unconfirmed'
+      if (this.info?.retentionstate === 'WARNING') return 'label.backup.retention.warning'
       return this.info?.retentionstate === 'COMPLETED' ? 'label.backup.retention.protected' : 'label.backup.retention.pending'
     },
     cleanupReason () {
@@ -319,7 +323,9 @@ export default {
       } else if (this.endedNetBackup) {
         key = 'backup.ended'; type = 'warning'
       } else if (!this.copyStatus && this.info?.retentionstate && this.info.retentionstate !== 'COMPLETED') {
-        return { type: 'warning', title: 'label.backup.retention.pending', description: 'message.backup.retention.pending' }
+        return this.info.retentionstate === 'WARNING'
+          ? { type: 'warning', title: 'label.backup.retention.warning', description: 'message.backup.retention.warning' }
+          : { type: 'warning', title: 'label.backup.retention.pending', description: 'message.backup.retention.pending' }
       } else if (this.diagnosticErrors || this.availabilityErrors.length) {
         key = 'query.failed'; type = 'warning'
       } else if (this.unresolvedArtifacts.some(row => row.submissionpending)) {

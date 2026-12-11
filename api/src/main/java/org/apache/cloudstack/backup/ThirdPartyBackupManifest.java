@@ -17,6 +17,7 @@
 
 package org.apache.cloudstack.backup;
 
+import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,8 +31,18 @@ import java.util.Set;
 
 import com.cloud.utils.exception.CloudRuntimeException;
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
+import com.google.gson.annotations.JsonAdapter;
+import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
 
 /** Catalog for one logical VM backup. Image payloads are transferred independently of this metadata. */
+@JsonAdapter(ThirdPartyBackupManifest.ProviderRetentionAdapterFactory.class)
 public class ThirdPartyBackupManifest {
     public static final int VERSION = 1;
     public static final String FILE_NAME = "backup-manifest.json";
@@ -90,6 +101,7 @@ public class ThirdPartyBackupManifest {
         public String status;
     }
 
+    @JsonAdapter(ThirdPartyBackupManifest.ArtifactRetentionAdapterFactory.class)
     public static class Artifact {
         /** Optional additive entry for NetBackup UI file restores; older metadata directories remain supported. */
         public String restoreEntry;
@@ -104,6 +116,22 @@ public class ThirdPartyBackupManifest {
         public String externalJobId;
         public String externalJobName;
         public String backupTime;
+        private transient java.util.Map<String, Integer> providerNumbers;
+
+        public Integer getProviderNumber(String name) {
+            return providerNumbers == null ? null : providerNumbers.get(name);
+        }
+
+        public void setProviderNumber(String name, Integer value) {
+            if (providerNumbers == null) {
+                providerNumbers = new java.util.HashMap<>();
+            }
+            if (value == null) {
+                providerNumbers.remove(name);
+            } else {
+                providerNumbers.put(name, value);
+            }
+        }
         public String checkpointName;
         public String parentCheckpointName;
         public long size;
@@ -115,6 +143,47 @@ public class ThirdPartyBackupManifest {
         public long submittedAt;
     }
 
+    public static class ArtifactRetentionAdapterFactory implements TypeAdapterFactory {
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            if (type.getRawType() != Artifact.class) {
+                return null;
+            }
+            TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+            return new TypeAdapter<T>() {
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    JsonElement tree = delegate.toJsonTree(value);
+                    Integer days = value == null ? null : ((Artifact) value).getProviderNumber("retentionDays");
+                    if (tree != null && tree.isJsonObject() && days != null && days != 0) {
+                        tree.getAsJsonObject().addProperty("retentionDays", days);
+                    }
+                    gson.toJson(tree, out);
+                }
+
+                @Override
+                public T read(JsonReader in) throws IOException {
+                    JsonElement tree = JsonParser.parseReader(in);
+                    Integer days = extractRetention(tree);
+                    T value = delegate.fromJsonTree(tree);
+                    if (value != null && days != null) {
+                        ((Artifact) value).setProviderNumber("retentionDays", days);
+                    }
+                    return value;
+                }
+            };
+        }
+
+        private static Integer extractRetention(JsonElement tree) {
+            if (tree == null || !tree.isJsonObject()) {
+                return null;
+            }
+            JsonObject artifact = tree.getAsJsonObject();
+            JsonElement days = artifact.remove("retentionDays");
+            return days == null || days.isJsonNull() || "0".equals(days.getAsString()) ? null : days.getAsInt();
+        }
+    }
+
     public static class Volume {
         public BackupVolumeAllocation allocation;
         public String uuid;
@@ -122,6 +191,64 @@ public class ThirdPartyBackupManifest {
         public long provisionedBytes;
         public String engine;
         public List<Artifact> chain = new ArrayList<>();
+    }
+
+    public static class ProviderRetentionAdapterFactory implements TypeAdapterFactory {
+        @Override
+        public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> type) {
+            if (type.getRawType() != ThirdPartyBackupManifest.class) {
+                return null;
+            }
+            TypeAdapter<T> delegate = gson.getDelegateAdapter(this, type);
+            return new TypeAdapter<T>() {
+                @Override
+                public void write(JsonWriter out, T value) throws IOException {
+                    JsonElement tree = delegate.toJsonTree(value);
+                    stripNonVeeamRetention(tree);
+                    gson.toJson(tree, out);
+                }
+
+                @Override
+                public T read(JsonReader in) throws IOException {
+                    JsonElement tree = JsonParser.parseReader(in);
+                    stripNonVeeamRetention(tree);
+                    return delegate.fromJsonTree(tree);
+                }
+            };
+        }
+
+        private static void stripNonVeeamRetention(JsonElement tree) {
+            if (tree == null || !tree.isJsonObject()) {
+                return;
+            }
+            JsonObject manifest = tree.getAsJsonObject();
+            JsonElement provider = manifest.get("provider");
+            if (provider != null && provider.isJsonPrimitive() && "ablestack-veeam".equals(provider.getAsString())) {
+                return;
+            }
+            JsonElement metadata = manifest.get("metadata");
+            if (metadata != null && metadata.isJsonObject()) {
+                metadata.getAsJsonObject().remove("retentionDays");
+            }
+            JsonElement volumes = manifest.get("volumes");
+            if (volumes == null || !volumes.isJsonArray()) {
+                return;
+            }
+            for (JsonElement volume : volumes.getAsJsonArray()) {
+                if (volume == null || !volume.isJsonObject()) {
+                    continue;
+                }
+                JsonElement chain = volume.getAsJsonObject().get("chain");
+                if (chain == null || !chain.isJsonArray()) {
+                    continue;
+                }
+                for (JsonElement artifact : chain.getAsJsonArray()) {
+                    if (artifact != null && artifact.isJsonObject()) {
+                        artifact.getAsJsonObject().remove("retentionDays");
+                    }
+                }
+            }
+        }
     }
 
     public static ThirdPartyBackupManifest fromJson(String json) {

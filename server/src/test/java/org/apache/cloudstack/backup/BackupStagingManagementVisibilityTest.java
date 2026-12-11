@@ -47,6 +47,7 @@ public class BackupStagingManagementVisibilityTest {
     public void cleanedFailedBackupWithNoCatalogOrReleasedReservationIsHidden() {
         when(backup.getStatus()).thenReturn(Backup.Status.Failed);
         details.put(ThirdPartyBackupManifest.CLEANUP_STATE_KEY, "COMPLETED");
+        details.put(ThirdPartyBackupManifest.JOB_CLEANUP_STATE_KEY, "COMPLETED");
         details.put(ThirdPartyBackupAdmission.BACKUP_KEY, "{\"jobId\":\"backup-1\",\"state\":\"RELEASED\"}");
         details.put(ThirdPartyBackupStart.DETAIL_KEY, "{\"state\":\"START_FAILED\",\"reason\":\"Previous failure\"}");
 
@@ -65,10 +66,10 @@ public class BackupStagingManagementVisibilityTest {
     }
 
     @Test
-    public void retentionWaitingOrUnreadableReceiptKeepsRecheckVisibleAfterCleanup() {
+    public void retentionWarningWaitingOrUnreadableReceiptKeepsRecheckVisibleAfterCleanup() {
         when(backup.getStatus()).thenReturn(Backup.Status.BackedUp);
         details.put(ThirdPartyBackupManifest.CLEANUP_STATE_KEY, "COMPLETED");
-        for (String receipt : java.util.Arrays.asList("{\"state\":\"WAITING\"}", "{}", "null", "broken")) {
+        for (String receipt : java.util.Arrays.asList("{\"state\":\"WARNING\"}", "{\"state\":\"WAITING\"}", "{}", "null", "broken")) {
             details.put(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY, receipt);
             assertTrue(ThirdPartyBackupVolumeService.needsStagingManagement(backup, null));
         }

@@ -22,6 +22,11 @@ export function fixedBackupOfferingExternalId (provider) {
   }[(provider || '').toLowerCase()]
 }
 
+export function isExternalRetentionManaged (provider) {
+  return ['ablestack-netbackup', 'ablestack-veeam', 'ablestack-commvault']
+    .includes(String(provider || '').toLowerCase())
+}
+
 function externalIdKey (provider, value) {
   const id = String(value)
   return fixedBackupOfferingExternalId(provider) ? id.toLowerCase() : id

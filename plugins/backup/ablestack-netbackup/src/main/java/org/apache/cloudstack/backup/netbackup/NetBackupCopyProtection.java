@@ -128,16 +128,20 @@ public final class NetBackupCopyProtection {
         ordered.sort(Comparator.comparingInt(scope -> primary.contains(scope) ? 0 : 1));
         Set<String> protectedScopes = new LinkedHashSet<>();
         Map<String, String> failures = new LinkedHashMap<>();
+        Set<String> extensionWarnings = new LinkedHashSet<>();
         for (String scope : ordered) {
             try {
                 NetBackupChainRetention retention = new NetBackupChainRetention(client, backups, details, clock);
-                retention.protectRecovery(backup, 0, true, scope);
+                retention.protectAvailableRecovery(backup, 0, true, scope);
                 NetBackupChainRetention.State receipt = new Gson().fromJson(
                         backup.getDetail(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY), NetBackupChainRetention.State.class);
                 if (receipt == null || receipt.verifiedUntil == null || !Instant.parse(receipt.verifiedUntil).isAfter(clock.instant())) {
                     throw new CloudRuntimeException("NetBackup recovery scope has no confirmed future expiration");
                 }
-                protectedScopes.add(scope);
+                if ("WARNING".equals(receipt.state)) {
+                    extensionWarnings.add(scope);
+                    failures.put(scope, receipt.reason);
+                } else { protectedScopes.add(scope); }
                 if (!state.restoreAvailable) {
                     state.restoreAvailable = true; state.restoreScope = scope; state.verifiedUntil = receipt.verifiedUntil;
                 }
@@ -163,6 +167,10 @@ public final class NetBackupCopyProtection {
         if ((nativePending && !Boolean.FALSE.equals(state.offsiteConfigured)) || unknown
                 || (!state.restoreAvailable && !failures.isEmpty()) || "VERIFYING".equals(state.offsiteState)) {
             state.nextCheckAt = clock.instant().plusSeconds(POLL_SECONDS).toEpochMilli();
+        }
+        if (!extensionWarnings.isEmpty()) {
+            state.nextCheckAt = clock.instant().plusSeconds(300).toEpochMilli();
+            if (state.verifiedUntil != null) { state.nextCheckAt = Math.min(state.nextCheckAt, Instant.parse(state.verifiedUntil).toEpochMilli()); }
         }
         for (Backup owner : owners.values()) {
             NetBackupChainRetention.State receipt = new Gson().fromJson(owner.getDetail(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY),

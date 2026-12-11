@@ -17,13 +17,14 @@
 
 <template>
   <div class="backup-layout backup-schedule-wizard">
-    <a-tabs :key="`tabs-${resource?.id}-${innerRenderKey}`" defaultActiveKey="1" :animated="false">
+    <a-tabs :key="`tabs-${resource?.id}-${innerRenderKey}`" v-model:activeKey="activeTab" :animated="false">
       <a-tab-pane :tab="$t('label.schedule')" key="1">
         <FormSchedule
-          :key="`form-${resource?.id}-${innerRenderKey}`"
+          :key="`form-${resource?.id}-${innerRenderKey}-${editingSchedule?.id || 'new'}`"
           :loading="loading"
           :resource="resource"
           :dataSource="dataSource"
+          :editingSchedule="editingSchedule"
           @close-action="closeAction"
           @refresh="handleRefresh"/>
       </a-tab-pane>
@@ -33,6 +34,8 @@
           :loading="loading"
           :resource="resource"
           :dataSource="dataSource"
+          :editable="true"
+          @edit="handleEditSchedule"
           @refresh="handleRefresh"
           @close-action="closeAction" />
       </a-tab-pane>
@@ -61,7 +64,9 @@ export default {
     return {
       loading: false,
       dataSource: [],
-      innerRenderKey: 0
+      innerRenderKey: 0,
+      activeTab: '1',
+      editingSchedule: null
     }
   },
   provide () {
@@ -80,12 +85,18 @@ export default {
       immediate: false,
       handler () {
         this.dataSource = []
+        this.activeTab = '1'
+        this.editingSchedule = null
         this.innerRenderKey++
         this.fetchData()
       }
     }
   },
   methods: {
+    handleEditSchedule (schedule) {
+      this.editingSchedule = schedule
+      this.activeTab = '1'
+    },
     fetchData () {
       const params = {}
       this.dataSource = []

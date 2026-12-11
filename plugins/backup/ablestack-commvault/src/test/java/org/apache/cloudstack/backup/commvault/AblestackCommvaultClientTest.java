@@ -742,6 +742,93 @@ public class AblestackCommvaultClientTest {
         return new AblestackCommvaultClient("http://localhost:" + wireMockRule.port() + "/api", "admin", "password", true, 5);
     }
 
+    private long stubArtifactRetention() throws Exception {
+        capturedJobInventory();
+        ObjectNode job = capturedBackupJobDetails();
+        ((ObjectNode) job.at("/job/jobDetail/generalInfo")).putObject("commcell").put("commCellId", 7);
+        stubBackupJobDetails(job);
+        long until = java.time.Instant.now().plusSeconds(86400).getEpochSecond();
+        wireMockRule.stubFor(get(urlEqualTo("/api/Job/1186/AdvancedDetails?infoType=1"))
+                .willReturn(aResponse().withStatus(200).withBody("{\"jobRetention\":{\"storagePolicyRetentionInfoList\":["
+                        + "{\"storagePolicyId\":4,\"copyRetentionInfoList\":[{\"storagePolicyCopyId\":3,\"retentionDays\":" + until
+                        + "},{\"storagePolicyCopyId\":5,\"retentionDays\":" + (until + 1000) + "}]}]}}")));
+        for (int copy : List.of(3, 5)) {
+            wireMockRule.stubFor(get(urlEqualTo("/api/V2/StoragePolicy/4/Copy/" + copy))
+                    .willReturn(aResponse().withStatus(200).withBody("{\"copy\":{\"StoragePolicyCopy\":{\"copyId\":" + copy
+                            + "},\"isDefault\":" + (copy == 3 ? 1 : 0) + ",\"isSnapCopy\":0}}")));
+        }
+        return until;
+    }
+
+    @Test
+    public void retentionReadsTheVerifiedArtifactAndOnlyItsPrimaryCopy() throws Exception {
+        long until = stubArtifactRetention();
+        var result = newClient().artifactRetention(capturedJobArtifact(), "i-2-217-VM");
+        assertEquals("1186", result.jobId);
+        assertEquals("4", result.storagePolicyId);
+        assertEquals("3", result.copyId);
+        assertEquals("7", result.commcellId);
+        assertEquals(until, result.retainedUntil);
+        wireMockRule.verify(0, postRequestedFor(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations")));
+    }
+
+    @Test
+    public void retentionRejectsAnotherVmHostJobAndAnAbsentArtifactBeforeAnyWrite() throws Exception {
+        stubArtifactRetention();
+        AblestackCommvaultClient client = newClient();
+        var artifact = capturedJobArtifact();
+        assertThrows(CloudRuntimeException.class, () -> client.artifactRetention(artifact, "another-vm"));
+        artifact.sourceHost = "another-host";
+        assertThrows(CloudRuntimeException.class, () -> client.artifactRetention(artifact, "i-2-217-VM"));
+        artifact.sourceHost = "ablecube3";
+        artifact.externalId = "another-job";
+        assertThrows(CloudRuntimeException.class, () -> client.artifactRetention(artifact, "i-2-217-VM"));
+        artifact.externalId = artifact.jobId;
+        stubCatalogResponse(new ObjectMapper().readTree("{\"browseResponses\":[{\"respType\":0,\"browseResult\":{"
+                + "\"queryId\":\"dataQuery\",\"dataResultSet\":[]}},{\"respType\":0,\"browseResult\":{\"queryId\":\"countQuery\","
+                + "\"aggrResultSet\":{\"result\":0}}}]}"));
+        assertThrows(CloudRuntimeException.class, () -> client.artifactRetention(artifact, "i-2-217-VM"));
+        wireMockRule.verify(0, postRequestedFor(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations")));
+    }
+
+    @Test
+    public void retentionWritesOneExactCopyWithTheActualCommcellAndNeverTheSharedPlan() throws Exception {
+        long until = stubArtifactRetention();
+        AblestackCommvaultClient client = newClient();
+        var identity = client.artifactRetention(capturedJobArtifact(), "i-2-217-VM");
+        wireMockRule.stubFor(post(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations"))
+                .willReturn(aResponse().withStatus(200).withBody("{\"error\":{\"errorCode\":0}}")));
+        client.retainArtifact(identity, until + 86400);
+        wireMockRule.verify(1, postRequestedFor(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations"))
+                .withRequestBody(equalToJson("{\"opType\":\"RETAIN\",\"storagePolicyId\":4,\"copyId\":3,\"commcellId\":7,"
+                        + "\"jobIds\":[1186],\"retainUntilTime\":" + (until + 86400)
+                        + ",\"loadDependentJobs\":false,\"loadArchiverJobs\":false}")));
+        assertThrows(AblestackCommvaultClient.RetentionRejected.class, () -> client.retainArtifact(identity, until));
+        assertThrows(AblestackCommvaultClient.RetentionRejected.class, () -> client.retainArtifact(identity, 0));
+        wireMockRule.verify(1, postRequestedFor(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations")));
+    }
+
+    @Test
+    public void definiteRetentionRejectionsAreDifferentFromUncertainAcceptance() throws Exception {
+        long until = stubArtifactRetention();
+        AblestackCommvaultClient client = newClient();
+        var identity = client.artifactRetention(capturedJobArtifact(), "i-2-217-VM");
+        for (int status : List.of(400, 403, 404, 405)) {
+            wireMockRule.stubFor(post(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations"))
+                    .willReturn(aResponse().withStatus(status)));
+            assertThrows(AblestackCommvaultClient.RetentionRejected.class, () -> client.retainArtifact(identity, until + 86400));
+        }
+        for (int status : List.of(202, 500)) {
+            wireMockRule.stubFor(post(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations"))
+                    .willReturn(aResponse().withStatus(status)));
+            var error = assertThrows(CloudRuntimeException.class, () -> client.retainArtifact(identity, until + 86400));
+            assertFalse(error instanceof AblestackCommvaultClient.RetentionRejected);
+        }
+        wireMockRule.stubFor(post(urlEqualTo("/api/V4/Plan/BackupDestination/JobOperations"))
+                .willReturn(aResponse().withStatus(200).withBody("{\"error\":{\"errorCode\":19,\"errorMessage\":\"denied\"}}")));
+        assertThrows(AblestackCommvaultClient.RetentionRejected.class, () -> client.retainArtifact(identity, until + 86400));
+    }
+
     @Test
     public void offeringReassignmentReusesTheExistingBackupSetWithoutChangingContent() throws Exception {
         stubTokenRenewal();

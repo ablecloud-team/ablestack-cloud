@@ -49,20 +49,22 @@
               </a-button>
               <template #overlay>
                 <a-menu>
-                  <a-menu-item
+                  <MoldMenuItem
                     v-if="canEdit"
                     key="edit"
                     :disabled="jsEnabled === false || checkingJs || !rowsReady"
+                    :disabled-reason="$t(jsEnabled === false ? 'message.secondary.selector.js.disabled' : checkingJs || loading ? 'message.action.menu.wait' : 'message.secondary.selector.list.failed')"
                     @click="openEdit(activeRule, $refs.detailActions?.$el)">
                     <edit-outlined /> {{ $t('label.edit') }}
-                  </a-menu-item>
-                  <a-menu-item
+                  </MoldMenuItem>
+                  <MoldMenuItem
                     v-if="canRemove"
                     key="remove"
                     :disabled="!rowsReady"
+                    :disabled-reason="$t(loading ? 'message.action.menu.wait' : 'message.secondary.selector.list.failed')"
                     @click="openRemoval(activeRule, $refs.detailActions?.$el)">
                     <delete-outlined /> {{ $t('label.delete') }}
-                  </a-menu-item>
+                  </MoldMenuItem>
                 </a-menu>
               </template>
             </a-dropdown>
@@ -199,6 +201,7 @@
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { markRaw } from 'vue'
 import { Empty } from 'ant-design-vue'
 import { getAPI, postAPI } from '@/api'
@@ -217,7 +220,7 @@ import {
 
 export default {
   name: 'SecondaryStorageSelectors',
-  components: { Empty, Breadcrumb, ListView, ResourceView, MoldDialog, MoldDialogActions, SecondaryStorageSelectorDialog },
+  components: { MoldMenuItem, Empty, Breadcrumb, ListView, ResourceView, MoldDialog, MoldDialogActions, SecondaryStorageSelectorDialog },
   data () {
     return {
       zones: [],

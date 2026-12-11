@@ -927,6 +927,12 @@ parse_cmd_line() {
         vncport)
           export VNCPORT=$VALUE
           ;;
+        httpport)
+          export HTTPPORT=$VALUE
+          ;;
+        httpsport)
+          export HTTPSPORT=$VALUE
+          ;;
       esac
   done
   echo -e "\n\t}\n}" >> ${CHEF_TMP_FILE}

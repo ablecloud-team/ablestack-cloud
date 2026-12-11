@@ -17,14 +17,12 @@
 
 <template>
   <div>
-    <a-input-search
-      style="width: 25vw; float: right; margin-bottom: 10px; z-index: 8"
-      :placeholder="$t('label.search')"
-      v-model:value="filter"
-      @search="handleSearch" />
-    <a-button type="primary" @click="onCreateNetworkClick" style="float: right; margin-right: 5px; z-index: 8" v-if="showCreateButton && !this.vnf">
-      {{ $t('label.create.network') }}
-    </a-button>
+    <div class="wizard-network-toolbar">
+      <a-button v-if="showCreateButton && !vnf" type="primary" @click="showCreateForm = true">
+        {{ $t('label.create.network') }}
+      </a-button>
+      <a-input-search :placeholder="$t('label.search')" v-model:value="filter" @search="handleSearch" />
+    </div>
     <a-table
       :loading="loading"
       :columns="columns"
@@ -82,27 +80,37 @@
       </a-pagination>
     </div>
 
-    <a-modal
-      :visible="showCreateForm"
+    <mold-dialog
+      v-if="showCreateForm"
       :title="$t('label.add.network')"
-      :closable="true"
-      :maskClosable="false"
-      :footer="null"
-      @cancel="showCreateForm = false"
-      centered
-      width="auto">
-      <create-network
-        :resource="{ zoneid: zoneId }"
-        @refresh-data="handleSearch"
-        @close-action="showCreateForm = false"
-      />
-    </a-modal>
+      size="md"
+      :closable="!creatingNetwork"
+      :keyboard="!creatingNetwork"
+      form-actions
+      focus-guard
+      @cancel="showCreateForm = false">
+      <div class="wizard-network-scroll" v-scroll-activity="{ label: $t('label.add.network') }">
+        <create-network
+          ref="networkCreator"
+          :resource="{ zoneid: zoneId, ...creationOwner }"
+          :submit-handler="creationOwner ? createScopedNetwork : null"
+          @refresh-data="refreshAfterNetworkCreation"
+          @close-action="showCreateForm = false"
+        />
+      </div>
+      <template v-if="creationOwner" #footer>
+        <a-button :disabled="creatingNetwork" @click="showCreateForm = false">{{ $t('label.cancel') }}</a-button>
+        <a-button type="primary" :loading="creatingNetwork" @click="$refs.networkCreator.submit()">{{ $t('label.submit') }}</a-button>
+      </template>
+    </mold-dialog>
   </div>
 </template>
 
 <script>
 import _ from 'lodash'
-import { getAPI } from '@/api'
+import { getAPI, postAPI } from '@/api'
+import MoldDialog from '@/components/view/MoldDialog'
+import scrollActivity from '@/utils/scrollActivity'
 import { isAdmin } from '@/role'
 import store from '@/store'
 import CreateNetwork from '@/views/network/CreateNetwork'
@@ -110,11 +118,14 @@ import ResourceIcon from '@/components/view/ResourceIcon'
 
 export default {
   name: 'NetworkSelection',
+  directives: { scrollActivity },
   components: {
     CreateNetwork,
+    MoldDialog,
     ResourceIcon
   },
   props: {
+    creationOwner: { type: Object, default: null },
     localizeAutoScaleSupport: { type: Boolean, default: false },
     items: {
       type: Array,
@@ -167,7 +178,9 @@ export default {
         pageSize: 10,
         keyword: null
       },
-      networksBeforeCreate: null
+      networksBeforeCreate: null,
+      creatingNetwork: false,
+      createdNetworkId: null
     }
   },
   computed: {
@@ -226,6 +239,7 @@ export default {
       } else {
         return {
           type: 'checkbox',
+          preserveSelectedRowKeys: Boolean(this.creationOwner),
           selectedRowKeys: this.selectedRowKeys,
           onChange: (rows) => {
             this.selectedRowKeys = rows
@@ -288,7 +302,13 @@ export default {
     items: {
       deep: true,
       handler () {
-        if (this.preFillContent.networkids && this.items && this.items.length > 0) {
+        if (this.createdNetworkId && this.items.some(network => network.id === this.createdNetworkId)) {
+          this.selectedRowKeys = [...new Set([...this.selectedRowKeys, this.createdNetworkId])]
+          this.createdNetworkId = null
+          this.$emit('select-network-item', this.selectedRowKeys)
+          return
+        }
+        if (this.preFillContent.networkids && !this.createdNetworkId && this.items && this.items.length > 0) {
           this.applyPreFillSelection()
           return
         }
@@ -408,16 +428,48 @@ export default {
         })
       })
     },
-    onCreateNetworkClick () {
+    refreshAfterNetworkCreation () {
       this.networksBeforeCreate = this.items
-      this.showCreateForm = true
+      this.handleSearch('')
+    },
+    async createScopedNetwork (params) {
+      if (this.creatingNetwork) return
+      this.creatingNetwork = true
+      try {
+        const response = await postAPI('createNetwork', params, { preserveOnFailure: true })
+        const network = response.createnetworkresponse?.network
+        this.createdNetworkId = network?.id ?? null
+        this.showCreateForm = false
+        this.handleSearch(network?.name ?? '')
+      } catch (error) {
+        this.$notifyError(error)
+      } finally {
+        this.creatingNetwork = false
+      }
     }
   }
 }
 </script>
 
 <style lang="less" scoped>
+  .wizard-network-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-block-end: 12px;
+
+    .ant-input-search {
+      flex: 0 1 280px;
+    }
+  }
+
+  .wizard-network-scroll {
+    max-height: calc(100dvh - 180px);
+    overflow: auto;
+  }
+
   .ant-table-wrapper {
-    margin: 2rem 0;
+    margin-block-end: 16px;
   }
 </style>

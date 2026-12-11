@@ -1,6 +1,20 @@
-<!-- Licensed to the Apache Software Foundation (ASF) under one or more
-contributor license agreements. See NOTICE. Apache License, Version 2.0.
-http://www.apache.org/licenses/LICENSE-2.0 -->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <div class="shared-directory-policy">
     <div class="toolbar">
@@ -24,9 +38,9 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
               <a-button size="small" :disabled="guarded">{{ $t('label.actions') }}<DownOutlined /></a-button>
               <template #overlay>
                 <a-menu>
-                  <a-menu-item :disabled="record.observationstatus!=='APPLIED'" @click="sgidSelected=record">{{ $t('label.storage.inheritance.group.settings') }}</a-menu-item>
-                  <a-menu-item :disabled="!record.posixacl?.managedEntries?.length" @click="open(record, 'remove')">{{ $t('label.storage.directory.acl.remove') }}</a-menu-item>
-                  <a-menu-item :disabled="record.references?.length>0" @click="open(record, 'unregister')">{{ $t('label.storage.directory.unregister') }}</a-menu-item>
+                  <MoldMenuItem :disabled="record.observationstatus!=='APPLIED'" @click="sgidSelected=record" :disabled-reason="$t('message.action.menu.directory.apply')">{{ $t('label.storage.inheritance.group.settings') }}</MoldMenuItem>
+                  <MoldMenuItem :disabled="!record.posixacl?.managedEntries?.length" @click="open(record, 'remove')" :disabled-reason="$t('message.action.menu.directory.acl.empty')">{{ $t('label.storage.directory.acl.remove') }}</MoldMenuItem>
+                  <MoldMenuItem :disabled="record.references?.length > 0" :disabled-reason="$t('message.action.menu.directory.inuse')" @click="open(record, 'unregister')">{{ $t('label.storage.directory.unregister') }}</MoldMenuItem>
                 </a-menu>
               </template>
             </a-dropdown>
@@ -120,6 +134,7 @@ focus-guard
   </div>
 </template>
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import SharedFSTable from '@/components/storage/SharedFSTable.vue'
 import { getAPI, postAPI } from '@/api'
 import { PlusOutlined, ReloadOutlined, EditOutlined, DownOutlined } from '@ant-design/icons-vue'
@@ -135,7 +150,7 @@ import StorageDirectorySetgidDialog from '@/components/storage/StorageDirectoryS
 import StoragePosixAclFields from '@/components/storage/StoragePosixAclFields'
 export default {
   name: 'StorageDirectoryPolicyPanel',
-  components: { ATable: SharedFSTable, StoragePosixAclFields, SmbPublicationNotice, StorageDirectorySetgidDialog, PlusOutlined, ReloadOutlined, EditOutlined, DownOutlined, MoldDialog, MoldDialogActions, StorageConfigurationOperationPanel, StorageConfigurationPreflightPanel },
+  components: { MoldMenuItem, ATable: SharedFSTable, StoragePosixAclFields, SmbPublicationNotice, StorageDirectorySetgidDialog, PlusOutlined, ReloadOutlined, EditOutlined, DownOutlined, MoldDialog, MoldDialogActions, StorageConfigurationOperationPanel, StorageConfigurationPreflightPanel },
   props: { instance: { type: Object, required: true }, execute: { type: Function, required: true }, guarded: Boolean, operation: Object, refreshing: Boolean, refreshToken: Number },
   emits: ['refresh', 'loaded', 'resume'],
   data () { return { targetOpen: false, target: {}, volumes: [], targetBusy: false, targetError: '', aclRemoval: false, removeKeys: [], removeAck: false, rows: [], sgidSelected: null, readComplete: false, loading: false, error: '', selected: null, draft: {}, report: null, ack: false, checking: false, busy: false, modalError: '', read: 0, generation: 0, expiry: null, disposed: false } },

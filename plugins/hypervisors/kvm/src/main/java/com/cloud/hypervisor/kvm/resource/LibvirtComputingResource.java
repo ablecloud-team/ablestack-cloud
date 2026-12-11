@@ -4401,6 +4401,20 @@ public class LibvirtComputingResource extends ServerResourceBase implements Serv
                 final String name = isoPath.substring(index + 1);
                 final KVMStoragePool secondaryPool = storagePoolManager.getStoragePoolByURI(path);
                 final KVMPhysicalDisk isoVol = secondaryPool.getPhysicalDisk(name);
+                if (isoVol == null) {
+                    throw new CloudRuntimeException("ISO " + name + " is unavailable on secondary storage");
+                }
+                if (secondaryPool.getType() == StoragePoolType.NetworkFilesystem) {
+                    Script read = new Script("/usr/bin/dd", 3000L, LOGGER);
+                    read.add("if=" + isoVol.getPath());
+                    read.add("of=/dev/null");
+                    read.add("bs=2048");
+                    read.add("count=1");
+                    read.add("status=none");
+                    if (read.execute() != null) {
+                        throw new CloudRuntimeException("Unable to read ISO " + name + " on secondary NFS storage");
+                    }
+                }
                 return isoVol.getPath();
             }
         }

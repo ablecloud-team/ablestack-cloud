@@ -327,8 +327,13 @@ PY
   mold_backup_log info "API: ${cmd} (curl)" >&2
   # Show response body on errors for debugging.
   local tmp rc http_code body api_err
+  local curl_args=(--silent --show-error)
+  # Match preconfiguration for temporary Host-to-Mold HTTPS calls.
+  if [[ "${MOLD_API_SKIP_TLS_VERIFY:-true}" == "true" && "$url" == https://* ]]; then
+    curl_args+=(--insecure)
+  fi
   tmp="$(mktemp)"
-  http_code="$(curl -sS --connect-timeout 10 --max-time 120 -o "$tmp" -w '%{http_code}' "$url")" || {
+  http_code="$(curl "${curl_args[@]}" --connect-timeout 10 --max-time 120 -o "$tmp" -w '%{http_code}' "$url")" || {
     rc=$?
     rm -f "$tmp"
     return "$rc"

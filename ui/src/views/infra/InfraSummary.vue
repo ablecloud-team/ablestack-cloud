@@ -153,43 +153,76 @@
       </a-card>
     </a-col>
     <a-col :xs="24" class="workspace-panel" v-scroll-activity="{ label: $t('label.summary') }">
-      <div class="infra-summary-layout" :class="{ 'is-rack-expanded': rackVisualizationExpanded }">
-        <div class="summary-cards-pane" :aria-hidden="rackVisualizationExpanded">
-          <div
-            v-for="group in visibleSummaryGroups"
-            :key="group.key"
-            class="summary-group"
-          >
-            <div class="summary-group-header">
-              <span class="summary-group-title">{{ getSummaryGroupTitle(group) }}</span>
+      <div
+        ref="summaryLayout"
+        class="infra-summary-layout"
+        :class="{ 'is-rack-expanded': rackVisualizationExpanded, 'is-resizing': summaryResize }"
+        :style="{ '--summary-pane-width': summaryWidth + '%' }"
+      >
+        <div
+          v-show="!rackVisualizationExpanded"
+          id="infra-summary-cards"
+          class="summary-cards-pane"
+          v-scroll-activity="{ label: $t('label.summary') }"
+        >
+          <h2 class="summary-pane-heading summary-cards-heading">{{ $t('label.summary') }}</h2>
+          <div class="summary-cards-list">
+            <div
+              v-for="group in visibleSummaryGroups"
+              :key="group.key"
+              class="summary-group"
+            >
+              <div class="summary-group-header">
+                <span class="summary-group-title">{{ getSummaryGroupTitle(group) }}</span>
+              </div>
+              <a-row :gutter="12">
+                <a-col
+                  v-for="section in group.items"
+                  :key="section"
+                  :xs="12"
+                  :sm="8"
+                  :md="8"
+                  class="summary-mini-cell"
+                  :style="{ marginBottom: '12px' }"
+                >
+                  <chart-card :loading="loading" class="summary-mini-card">
+                    <div class="chart-card-inner">
+                      <router-link :to="{ name: section === 'backuprepositories' ? 'backuprepository' : section.substring(0, section.length - 1) }">
+                        <h2>{{ $t(routes[section].title) }}</h2>
+                        <h2><render-icon :icon="routes[section].icon" /> {{ stats[section] }}</h2>
+                      </router-link>
+                    </div>
+                  </chart-card>
+                </a-col>
+              </a-row>
             </div>
-            <a-row :gutter="12">
-              <a-col
-                v-for="section in group.items"
-                :key="section"
-                :xs="12"
-                :sm="8"
-                :md="8"
-                :style="{ marginBottom: '12px' }"
-              >
-                <chart-card :loading="loading" class="summary-mini-card">
-                  <div class="chart-card-inner">
-                    <router-link :to="{ name: section === 'backuprepositories' ? 'backuprepository' : section.substring(0, section.length - 1) }">
-                      <h2>{{ $t(routes[section].title) }}</h2>
-                      <h2><render-icon :icon="routes[section].icon" /> {{ stats[section] }}</h2>
-                    </router-link>
-                  </div>
-                </chart-card>
-              </a-col>
-            </a-row>
           </div>
         </div>
-        <div class="rack-visualization-pane">
+        <div
+          v-show="!rackVisualizationExpanded"
+          class="summary-pane-divider workspace-resize-handle"
+          role="separator"
+          tabindex="0"
+          aria-orientation="vertical"
+          aria-controls="infra-summary-cards"
+          :aria-label="$t('label.summary')"
+          :aria-valuemin="minSummaryWidth"
+          :aria-valuemax="maxSummaryWidth"
+          :aria-valuenow="Math.round(summaryWidth)"
+          @pointerdown="startSummaryResize"
+          @pointermove="resizeSummary"
+          @lostpointercapture="summaryResize = null"
+          @keydown="resizeSummaryWithKey"
+        >
+          <span class="workspace-resize-grip" aria-hidden="true"></span>
+        </div>
+        <div class="rack-visualization-pane" v-scroll-activity="{ label: $t('rackDiagram.title') }">
           <a-card :bordered="false" class="rack-visualization-card">
-            <template #title>{{ $t('rackDiagram.title') }}</template>
-            <rack-diagram-tab
-              @toggle-expand="rackVisualizationExpanded = $event"
-            />
+            <rack-diagram-tab @toggle-expand="rackVisualizationExpanded = $event">
+              <template #heading>
+                <h2 class="summary-pane-heading">{{ $t('rackDiagram.title') }}</h2>
+              </template>
+            </rack-diagram-tab>
           </a-card>
         </div>
       </div>
@@ -221,6 +254,10 @@ export default {
     return {
       loading: true,
       rackVisualizationExpanded: false,
+      summaryWidth: 34,
+      minSummaryWidth: 26,
+      maxSummaryWidth: 46,
+      summaryResize: null,
       routes: {},
       sections: ['zones', 'pods', 'clusters', 'hosts', 'storagepools', 'imagestores', 'backuprepositories', 'objectstores', 'systemvms', 'routers', 'cpusockets', 'managementservers', 'alerts', 'ilbvms', 'metrics'],
       summaryGroups: [
@@ -258,6 +295,37 @@ export default {
     }
   },
   methods: {
+    startSummaryResize (event) {
+      if (!event.isPrimary || event.button !== 0 || this.summaryResize) return
+      event.preventDefault()
+      event.currentTarget.focus({ preventScroll: true })
+      event.currentTarget.setPointerCapture(event.pointerId)
+      this.summaryResize = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startWidth: this.summaryWidth,
+        layoutWidth: this.$refs.summaryLayout.clientWidth
+      }
+    },
+    resizeSummary (event) {
+      if (this.summaryResize?.pointerId !== event.pointerId) return
+      const { startX, startWidth, layoutWidth } = this.summaryResize
+      this.setSummaryWidth(startWidth + (event.clientX - startX) / layoutWidth * 100)
+    },
+    resizeSummaryWithKey (event) {
+      const widths = {
+        ArrowLeft: this.summaryWidth - 2,
+        ArrowRight: this.summaryWidth + 2,
+        Home: this.minSummaryWidth,
+        End: this.maxSummaryWidth
+      }
+      if (!Object.prototype.hasOwnProperty.call(widths, event.key)) return
+      event.preventDefault()
+      this.setSummaryWidth(widths[event.key])
+    },
+    setSummaryWidth (width) {
+      this.summaryWidth = Math.min(this.maxSummaryWidth, Math.max(this.minSummaryWidth, width))
+    },
     getSummaryGroupTitle (group) {
       if (group.titleParts) {
         return group.titleParts.map(key => this.$t(key)).join(' ')
@@ -421,50 +489,89 @@ export default {
   }
 
   .infra-summary-layout {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    transition: gap 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    display: grid;
+    grid-template-columns: var(--summary-pane-width) 12px minmax(0, 1fr);
   }
+
+  .infra-summary-layout.is-rack-expanded {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .summary-cards-pane {
-    width: 34%;
-    max-width: 34%;
-    flex: 0 0 34%;
-    max-height: 5000px;
-    padding: 10px;
-    overflow: hidden;
+    min-width: 0;
     border-radius: 12px;
     border: 1px solid #dfe3e8;
     background: linear-gradient(180deg, #f8f9fb 0%, #f3f5f8 100%);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
-    transition:
-      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      padding 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 0.2s ease,
-      transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      visibility 0s linear;
   }
 
-  .infra-summary-layout.is-rack-expanded {
-    gap: 0;
+  .summary-pane-heading {
+    margin: 0;
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--ui-border);
+    border-radius: 11px 11px 0 0;
+    background: var(--summary-pane-heading-background, #f8f9fb);
+    color: var(--ui-text-primary);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
   }
 
-  .infra-summary-layout.is-rack-expanded .summary-cards-pane {
-    width: 0;
-    max-width: 0;
-    flex: 0 0 0;
-    max-height: 0;
-    padding: 0;
-    border-width: 0;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transform: translateX(-16px);
-    transition-delay: 0s, 0s, 0s, 0s, 0s, 0s, 0s, 0.28s;
+  .summary-cards-heading {
+    position: sticky;
+    top: 0;
+    z-index: 2;
   }
+
+  .summary-cards-list {
+    container: summary-cards / inline-size;
+    padding: 10px;
+  }
+
+  @container summary-cards (max-width: 440px) {
+    .summary-mini-cell {
+      flex: 0 0 50%;
+      max-width: 50%;
+    }
+  }
+
+  .summary-pane-divider {
+    cursor: col-resize;
+    touch-action: none;
+
+    &:focus-visible {
+      outline: none;
+    }
+
+    &:focus-visible > .workspace-resize-grip {
+      outline: 2px solid var(--ui-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .infra-summary-layout.is-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  @media (min-width: 1201px) {
+    .infra-summary-root > .workspace-panel {
+      overflow: hidden;
+    }
+
+    .infra-summary-layout {
+      height: 100%;
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    .summary-cards-pane,
+    .rack-visualization-pane {
+      overflow: auto;
+      min-height: 0;
+      overscroll-behavior: contain;
+    }
+  }
+
   .summary-group {
     padding: 10px 10px 0;
     border: 1px solid rgba(31, 41, 55, 0.08);
@@ -505,6 +612,9 @@ export default {
       background: linear-gradient(180deg, #17202b 0%, #131b24 100%);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
+    .summary-cards-heading {
+      --summary-pane-heading-background: #17202b;
+    }
     .summary-group {
       border-color: rgba(148, 163, 184, 0.18);
       background: rgba(15, 23, 42, 0.46);
@@ -517,31 +627,16 @@ export default {
       background: #4f8df7;
     }
     .rack-visualization-card {
+      --rack-content-background: #151b24;
+      --rack-content-inset: 4px;
+      --rack-toolbar-top: 4px;
+      --rack-content-bottom: 4px;
       border-color: #334155;
       background: #151b24;
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.24);
     }
-    .rack-visualization-card :deep(.ant-card-head) {
-      background: #1f2732;
-      border-bottom-color: #334155;
-      color: rgba(255, 255, 255, 0.88);
-    }
-    .rack-visualization-card :deep(.ant-card-body) {
-      padding: 4px;
-      background: #151b24;
-    }
   }
   .rack-visualization-pane {
-    width: 66%;
-    flex: 0 0 66%;
-    min-width: 320px;
-    transition:
-      width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-      flex-basis 0.28s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .infra-summary-layout.is-rack-expanded .rack-visualization-pane {
-    width: 100%;
-    flex: 1 1 100%;
     min-width: 0;
   }
   .chart-card-inner {
@@ -573,36 +668,32 @@ export default {
     margin-top: 4px;
     font-size: 28px;
   }
-  .rack-visualization-card :deep(.ant-card-body) {
-    padding: 10px 12px 12px;
-    background: #f6f8fb;
-    border-radius: 10px;
+  .rack-visualization-card > :deep(.ant-card-body) {
+    padding: 0;
+    background: var(--rack-content-background);
+    border-radius: inherit;
   }
   .rack-visualization-card {
+    --rack-content-background: #f6f8fb;
+    --summary-pane-heading-background: var(--rack-content-background);
+    --rack-content-inset: 12px;
+    --rack-toolbar-top: 10px;
+    --rack-content-bottom: 12px;
     border: 1px solid #dfe3e8;
     border-radius: 12px;
     box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
   }
   @media (max-width: 1200px) {
     .infra-summary-layout {
-      flex-direction: column;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
     }
-    .summary-cards-pane,
-    .rack-visualization-pane {
-      width: 100%;
-      max-width: 100%;
-      flex: 1 1 100%;
-      min-width: 0;
+
+    .summary-pane-divider {
+      display: none;
     }
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    .infra-summary-layout,
-    .summary-cards-pane,
-    .rack-visualization-pane {
-      transition: none;
-    }
-  }
   .intermediate-certificate {
     opacity: 1;
     transform: none;

@@ -32,10 +32,15 @@ setup_console_proxy() {
   public_ip=`getPublicIp`
   echo "$public_ip $NAME" >> /etc/hosts
 
-  log_it "Applying iptables rule for VNC port ${VNCPORT}"
-  sed -i "s/8080/${VNCPORT}/" /etc/iptables/rules.v4
+  HTTPPORT=${HTTPPORT:-80}
+  HTTPSPORT=${HTTPSPORT:-443}
+  VNCPORT=${VNCPORT:-8080}
+  log_it "Applying iptables rules for HTTP port ${HTTPPORT}, HTTPS port ${HTTPSPORT}, VNC port ${VNCPORT}"
+  sed -i -E "s/--dport (8080|18080)([[:space:]])/--dport ${VNCPORT}\2/; t; s/--dport 80([[:space:]])/--dport ${HTTPPORT}\1/; t; s/--dport 443([[:space:]])/--dport ${HTTPSPORT}\1/" /etc/iptables/rules.v4
   echo "${VNCPORT}" > /root/vncport
-  log_it "Creating VNC port ${VNCPORT} file for VNC server configuration"
+  echo "${HTTPPORT}" > /root/httpport
+  echo "${HTTPSPORT}" > /root/httpsport
+  log_it "Creating port files for console proxy configuration (http=${HTTPPORT}, https=${HTTPSPORT}, vnc=${VNCPORT})"
 
   disable_rpfilter
   enable_fwding 0

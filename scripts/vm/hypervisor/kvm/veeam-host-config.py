@@ -33,20 +33,21 @@ import re
 import shlex
 import shutil
 import socket
+import ssl
 import stat
 import subprocess
 import sys
 import tempfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote_plus, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 import uuid
 
 from ablestack_backup_secret import decrypt_secret, write_secret
 from veeam_runtime_config import fetch_runtime
 from ablestack_backup_secret_key import SecretKeyError, ensure_key
-from veeam_script_deploy import ScriptDeploymentError, deploy_hooks, deployment_directory, validate_deployment
+from veeam_script_deploy import ScriptDeploymentError, configure_agent_hooks, deploy_hooks, deployment_directory, validate_deployment
 
 
 PROVIDER = "ablestack-veeam"
@@ -101,7 +102,7 @@ def parse_args(argv=None):
     parser.add_argument("--update-veeam-credentials", action="store_true", help="explicitly replace an existing encrypted Mold Veeam password")
     parser.add_argument("--veeam-ssh-user", help="default: --veeam-user")
     parser.add_argument("--veeam-ssh-key", default="", help="optional SSH private key for the restore watcher and hook deployment")
-    parser.add_argument("--veeam-script-dir", help="create this directory on VBR and copy the generated Pre/Post wrappers over SSH; omit for manual copy")
+    parser.add_argument("--veeam-script-dir", help="copy Pre/Post wrappers to VBR over SSH; on Windows also configure the existing Agent Job; omit for manual setup")
     parser.add_argument("--kvm-hostname", default=socket.gethostname().split(".")[0], help="optional Mold host-name override")
     parser.add_argument("--kvm-ip", help="optional Mold host-IP override")
     parser.add_argument("--zone-id", help="optional verification of the discovered host Zone")
@@ -225,12 +226,13 @@ class MoldApi:
 
     def call(self, command, **params):
         data = {"command": command, "response": "json", "apikey": self.key, **params}
-        encoded = urlencode(data).replace("+", "%20")
-        canonical = "&".join(sorted(part.lower() for part in encoded.split("&")))
+        encoded = "&".join(f"{key}={quote_plus(str(value), safe='*').replace('~', '%7E').replace('+', '%20')}"
+                           for key, value in sorted(data.items()))
+        canonical = encoded.lower()
         data["signature"] = base64.b64encode(hmac.new(self.secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode()
-        request = Request(self.url, data=urlencode(data).encode(), headers={"Accept": "application/json"})
+        request = Request(self.url, data=urlencode(data, safe="*").encode(), headers={"Accept": "application/json"})
         try:
-            with urlopen(request, timeout=300) as response:
+            with urlopen(request, **request_options) as response:
                 result = json.load(response)
         except HTTPError as exc:
             detail = ""
@@ -783,6 +785,8 @@ def main(argv=None):
             if args.veeam_script_dir:
                 phase = "deploy Veeam Pre/Post scripts"
                 deployed = deploy_hooks(args, locations["etc"], host)
+                phase = "configure Veeam Agent Pre/Post scripts"
+                agent_hooks_configured = configure_agent_hooks(args, host, deployed)
             phase = "activate restore watcher"
             activate(files, locations, agent_changed)
             info("DONE: Veeam host configuration completed. Matching settings and files were reused.")
@@ -790,8 +794,12 @@ def main(argv=None):
             if deployed:
                 for hook, result in zip(("Pre-job", "Post-job"), deployed):
                     action = "copied and verified" if result["changed"] else "unchanged and verified"
-                    info(f"Veeam UI {hook}: {result['path']} ({action}). Select this file under Guest Processing > Scripts.")
-                info("Keep this directory and use the same --veeam-script-dir on reruns. Job script registration is a Veeam UI step.")
+                    info(f"Veeam {hook}: {result['path']} ({action}).")
+                if agent_hooks_configured:
+                    info("Veeam Agent Pre/Post job scripts enabled and verified under Guest Processing > Scripts.")
+                else:
+                    info("Select both scripts under Guest Processing > Scripts on the Linux Veeam server.")
+                info("Keep this directory and use the same --veeam-script-dir on reruns.")
             else:
                 info(f"Veeam UI: copy {locations['etc']}/{safe_name(args.job_name)}-pre-notify.sh and -post-notify.sh to VBR and select them under Guest Processing > Scripts; --veeam-script-dir enables automatic copy.")
             info(f"Parent Job SelectedFiles: {payload}. Configure the Job and its host schedule in Veeam UI.")

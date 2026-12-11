@@ -40,6 +40,8 @@ import com.cloud.dr.dao.DrRunDao;
 import com.cloud.dr.dao.DrSiteDao;
 import com.cloud.dr.dao.DrSyncCycleDao;
 import com.cloud.dr.dao.DrTestSessionDao;
+import com.cloud.dr.dao.DrTargetResourceClaimDao;
+import com.cloud.exception.InvalidParameterValueException;
 
 @RunWith(MockitoJUnitRunner.class)
 public class DrPlanServiceImplTest {
@@ -55,6 +57,10 @@ public class DrPlanServiceImplTest {
     private DrPlanViewCacheDao drPlanViewCacheDao;
     @Mock
     private DrReplicaDao drReplicaDao;
+    @Mock
+    private DrTargetResourceClaimDao drTargetResourceClaimDao;
+    @Mock
+    private DrTargetResourceOwnershipService drTargetResourceOwnershipService;
     @Mock
     private DrRestorePointDao drRestorePointDao;
     @Mock
@@ -112,6 +118,17 @@ public class DrPlanServiceImplTest {
 
         Mockito.verify(drSyncCycleDao).removeByPlanId(plan.getId());
         Mockito.verify(drPlanRuntimeDao).removeByPlanId(plan.getId());
+    }
+
+    @Test
+    public void normalDeletionRequiresReleaseOfOutstandingOwnership() {
+        DrPlanVO plan = new DrPlanVO("retained claim", 1L, 2L, DrConstants.DIRECTION_KVM_TO_KVM);
+        DrTargetResourceClaimVO claim = Mockito.mock(DrTargetResourceClaimVO.class);
+        Mockito.when(drPlanDao.findById(plan.getId())).thenReturn(plan);
+        Mockito.when(drTargetResourceClaimDao.listActiveByPlanId(plan.getId())).thenReturn(java.util.List.of(claim));
+        Assert.assertThrows(InvalidParameterValueException.class, () -> service.deletePlan(plan.getId()));
+        Mockito.verify(drPlanDao, Mockito.never()).remove(plan.getId());
+        Mockito.verifyNoInteractions(drTargetResourceOwnershipService);
     }
 
     @Test

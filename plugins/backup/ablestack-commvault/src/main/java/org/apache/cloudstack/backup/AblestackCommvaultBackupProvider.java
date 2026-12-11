@@ -69,6 +69,7 @@ import org.apache.cloudstack.storage.datastore.db.SnapshotDataStoreDao;
 import org.apache.cloudstack.storage.datastore.db.PrimaryDataStoreDao;
 import org.apache.cloudstack.storage.to.PrimaryDataStoreTO;
 import org.apache.cloudstack.backup.commvault.AblestackCommvaultClient;
+import org.apache.cloudstack.backup.commvault.CommvaultChainRetention;
 import org.apache.cloudstack.backup.dao.BackupDao;
 import org.apache.cloudstack.backup.dao.BackupDetailsDao;
 import org.apache.cloudstack.backup.dao.BackupOfferingDao;
@@ -79,6 +80,7 @@ import org.apache.cloudstack.framework.config.ConfigKey;
 import org.apache.cloudstack.framework.config.Configurable;
 import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
 import org.apache.commons.collections.CollectionUtils;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import org.apache.logging.log4j.Logger;
@@ -632,7 +634,7 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
 
     @Override
     public boolean supportsRetentionPlanUpdate() {
-        return true;
+        return false;
     }
 
     private boolean hasDependentBackups(Backup backup) {
@@ -1300,6 +1302,7 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         // Queue registration must precede another request's load comparison, including across management servers.
         try (ThirdPartyBackupVolumeService.Lease lifecycle = thirdPartyBackupVolumeService.acquireLifecycle(backup.getVmId());
                 ThirdPartyBackupVolumeService.Lease placement = thirdPartyBackupVolumeService.acquireRestorePlacement()) {
+            protectVolumeRetention(backup, true, true);
             long requiredBytes = singleVolume ? targets.get(0).getSize()
                     : ThirdPartyBackupManifest.fromJson(getBackupDetail(backup, ThirdPartyBackupManifest.DETAIL_KEY)).getRequiredStagingBytes();
             host = thirdPartyBackupVolumeService.selectRestoreHost(vm, getName(),
@@ -1352,6 +1355,16 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         return new ThirdPartyBackupVolumeService.RestoreTransfer() {
             @Override
             public ThirdPartyBackupRestore.Result restore(ThirdPartyBackupRestore.Request request, ThirdPartyBackupRestore.Result saved) {
+                try { protectVolumeRetention(backup, true, true); }
+                catch (RuntimeException error) {
+                    // An already submitted external Job must remain pollable and terminable.
+                    if (saved == null || (StringUtils.isBlank(saved.jobId) && !saved.recoveryOnly)) {
+                        // No restore request has reached Commvault. Do not leave a false
+                        // submission intent that can only search for a nonexistent Job.
+                        throw new ThirdPartyBackupSubmissionException("Commvault restore retention preflight failed: " + error.getMessage(), error);
+                    }
+                    LOG.warn("Commvault restore retention remains unconfirmed [{}]: {}", backup.getUuid(), error.getMessage());
+                }
                 return getClient(backup.getZoneId()).restoreVolumeArtifact(request, host.getName(), saved);
             }
 
@@ -1371,6 +1384,12 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         loadBackupDetailsIfNeeded(backup);
         String json = getBackupDetail(backup, ThirdPartyBackupRestore.PLAN_KEY);
         if (StringUtils.isBlank(json)) { return; }
+        if (!"COMPLETED".equals(backup.getDetail(ThirdPartyBackupRestore.CLEANUP_STATE_KEY))) {
+            try { protectVolumeRetention(backup, true, true); }
+            catch (RuntimeException error) {
+                LOG.warn("Commvault active restore protection remains pending [{}]: {}", backup.getUuid(), error.getMessage());
+            }
+        }
         ThirdPartyBackupRestore.Plan plan = new Gson().fromJson(json, ThirdPartyBackupRestore.Plan.class);
         Host host = hostDao.findById(plan.hostId);
         if (host != null) { thirdPartyBackupVolumeService.trackRestore(backup, host, volumeRestoreTransfer(backup, host)); }
@@ -1383,6 +1402,9 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
 
         loadBackupDetailsIfNeeded(backup);
         if (ThirdPartyBackupManifest.VOLUME_MODE.equals(getBackupDetail(backup, ThirdPartyBackupManifest.MODE_KEY))) {
+            if (backup.getStatus() == Backup.Status.Expired || CommvaultChainRetention.isExpired(backup)) {
+                throw new CloudRuntimeException("COMMVAULT_RETENTION_EXPIRED: the selected recovery point has expired");
+            }
             ThirdPartyBackupManifest.fromJson(getBackupDetail(backup, ThirdPartyBackupManifest.DETAIL_KEY)).validate(true);
             return;
         }
@@ -2410,7 +2432,10 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         }
         final AblestackCommvaultClient client = getClient(vm.getDataCenterId());
         final ThirdPartyBackupVolumeService.ArtifactInventory volumeInventory = client.volumeArtifactInventory(vm.getInstanceName());
-        for (final Backup backup : backupDao.listByVmId(vm.getDataCenterId(), vm.getId())) {
+        List<Backup> candidates = backupDao.listByVmId(vm.getDataCenterId(), vm.getId()).stream()
+                .filter(this::isBackupManagedByThisProvider).collect(Collectors.toList());
+        candidates.forEach(this::loadBackupDetailsIfNeeded);
+        for (final Backup backup : ThirdPartyBackupManifest.orderBackupsForCleanup(candidates)) {
             if (!isBackupManagedByThisProvider(backup)) {
                 continue;
             }
@@ -2513,10 +2538,37 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
     private void syncVolumeBackupRetention(Backup backup, AblestackCommvaultClient client,
             ThirdPartyBackupVolumeService.ArtifactInventory inventory) {
         try {
+            if (CommvaultChainRetention.isExpired(backup)) {
+                expireVolumeBackup(backup, client, inventory);
+                return;
+            }
+        } catch (RuntimeException error) {
+            LOG.warn("Commvault expiration receipt requires reconciliation [{}]: {}", backup.getUuid(), error.getMessage());
+            return;
+        }
+        if (backup.getStatus() == Backup.Status.BackedUp || backup.getStatus() == Backup.Status.Restoring) {
+            try {
+                protectVolumeRetention(backup, false, true);
+                if (CommvaultChainRetention.isExpired(backup)) { expireVolumeBackup(backup, client, inventory); return; }
+                CommvaultChainRetention.State retention = new Gson().fromJson(
+                        backup.getDetail(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY), CommvaultChainRetention.State.class);
+                if (backup.getStatus() == Backup.Status.BackedUp && retention != null && "COMPLETED".equals(retention.state)
+                        && retention.ownedUntil > 0 && retention.ownedUntil <= System.currentTimeMillis() / 1000
+                        && !CommvaultChainRetention.hasRestoreReaders(backup)) {
+                    expireVolumeBackup(backup, client, inventory);
+                    return;
+                }
+            }
+            catch (RuntimeException error) {
+                LOG.warn("Commvault chain retention remains pending [{}]: {}", backup.getUuid(), error.getMessage());
+            }
+        }
+        // Missing files must still reach catalog reconciliation even when extension cannot succeed.
+        try {
             final String vmName = ThirdPartyBackupManifest.fromJson(getBackupDetail(backup, ThirdPartyBackupManifest.DETAIL_KEY)).getVmName();
             thirdPartyBackupVolumeService.reconcileCatalog(backup, inventory, (artifact, metadata, ticket, policyExpiration) -> {
                 if (policyExpiration) {
-                    // Never issue DoEndUserErase from retention synchronization.
+                    // Catalog-confirmed absence needs no additional erase request.
                     return new ThirdPartyBackupVolumeService.DeleteResult(!inventory.exists(artifact), null);
                 }
                 return new ThirdPartyBackupVolumeService.DeleteResult((artifact.completed && !inventory.exists(artifact))
@@ -2525,6 +2577,97 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         } catch (RuntimeException e) {
             LOG.debug("Commvault volume backup [{}] catalog synchronization is pending: {}", backup.getUuid(), e.getMessage());
         }
+    }
+
+    private void expireVolumeBackup(Backup backup, AblestackCommvaultClient client,
+            ThirdPartyBackupVolumeService.ArtifactInventory inventory) {
+        boolean deleted = false;
+        try (ThirdPartyBackupVolumeService.Lease lifecycle = thirdPartyBackupVolumeService.acquireLifecycle(backup.getVmId());
+                CommvaultChainRetention.Guard retentionGuard = CommvaultChainRetention.acquire(backup.getVmId())) {
+            BackupVO current = backupDao.findById(backup.getId());
+            if (current == null) { return; }
+            backupDao.loadDetails(current);
+            if (CommvaultChainRetention.hasRestoreReaders(current) || current.getStatus() == Backup.Status.BackingUp) { return; }
+            ThirdPartyBackupManifest manifest = ThirdPartyBackupManifest.fromJson(current.getDetail(ThirdPartyBackupManifest.DETAIL_KEY));
+            manifest.validate(true);
+            if (!getName().equals(manifest.getProvider()) || !current.getUuid().equals(manifest.getBackupUuid())) {
+                throw new CloudRuntimeException("Commvault expiration manifest belongs to another recovery point");
+            }
+            CommvaultChainRetention.State receipt = new Gson().fromJson(
+                    current.getDetail(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY), CommvaultChainRetention.State.class);
+            boolean alreadyExpired = CommvaultChainRetention.isExpired(current);
+            if (!alreadyExpired) {
+                if (receipt == null || receipt.version != 1 || !current.getUuid().equals(receipt.backupUuid)
+                        || !"COMPLETED".equals(receipt.state) || receipt.leaseActive || receipt.ownedUntil <= 0
+                        || receipt.ownedUntil > System.currentTimeMillis() / 1000
+                        || receipt.checkedAt > System.currentTimeMillis() || System.currentTimeMillis() - receipt.checkedAt > 60000
+                        || !DigestUtils.sha256Hex(manifest.toJson() + ":false:true").equals(receipt.checkedManifest)) { return; }
+                for (Backup other : backupDao.listByVmId(null, current.getVmId())) {
+                    backupDao.loadDetails((BackupVO) other);
+                    if (other.getStatus() == Backup.Status.BackingUp || other.getStatus() == Backup.Status.Restoring
+                            || CommvaultChainRetention.hasRestoreReaders(other)) { return; }
+                }
+            }
+            String vmName = manifest.getVmName();
+            long earliest = Long.MAX_VALUE;
+            long latest = 0;
+            // Re-read every owned Job before persisting expiration. A policy extension
+            // or an unconfirmed query must not expire a point using an older snapshot.
+            for (ThirdPartyBackupManifest.Artifact artifact : manifest.getOwnedArtifacts()) {
+                if (!inventory.exists(artifact)) { continue; }
+                long until = confirmedArtifactRetention(client, receipt, artifact, vmName).retainedUntil;
+                earliest = Math.min(earliest, until);
+                latest = Math.max(latest, until);
+            }
+            if (!alreadyExpired) {
+                if (latest > 0 && earliest > System.currentTimeMillis() / 1000) { return; }
+                receipt.expired = true;
+                receipt.state = "EXPIRED";
+                receipt.reason = "Commvault effective retention elapsed; catalog cleanup is pending";
+                String expiration = new Gson().toJson(receipt);
+                backupDetailsDao.addDetail(current.getId(), ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY, expiration, false);
+                current.getDetails().put(ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY, expiration);
+            }
+            if (current.getStatus() != Backup.Status.Expired) {
+                BackupVO update = backupDao.createForUpdate(current.getId());
+                update.setStatus(Backup.Status.Expired);
+                backupDao.update(current.getId(), update);
+                current.setStatus(Backup.Status.Expired);
+            }
+            if (latest > System.currentTimeMillis() / 1000) {
+                throw new CloudRuntimeException("An owned Commvault Job is still retained; expiration cleanup is deferred");
+            }
+            // The common coordinator fences active readers and dependencies, persists progress,
+            // and deletes only this point's owned paths. Data Aging remains Commvault's concern.
+            deleted = thirdPartyBackupVolumeService.deleteOwnedArtifacts(current, (artifact, metadata, ticket, expiration) -> {
+                if (!inventory.exists(artifact)) { return new ThirdPartyBackupVolumeService.DeleteResult(true, null); }
+                if (confirmedArtifactRetention(client, receipt, artifact, vmName).retainedUntil > System.currentTimeMillis() / 1000) {
+                    throw new CloudRuntimeException("Commvault retention changed before catalog deletion; cleanup is deferred");
+                }
+                return new ThirdPartyBackupVolumeService.DeleteResult(client.deleteVolumeArtifact(artifact, vmName), null);
+            });
+        } catch (RuntimeException error) {
+            LOG.warn("Commvault expired backup cleanup remains pending [{}]: {}", backup.getUuid(), error.getMessage());
+        }
+        if (deleted) {
+            try { thirdPartyBackupVolumeService.removeDeletedBackup(backup); }
+            catch (RuntimeException error) {
+                LOG.warn("Commvault expired backup record cleanup remains pending [{}]: {}", backup.getUuid(), error.getMessage());
+            }
+        }
+    }
+
+    private AblestackCommvaultClient.ArtifactRetention confirmedArtifactRetention(AblestackCommvaultClient client, CommvaultChainRetention.State receipt,
+            ThirdPartyBackupManifest.Artifact artifact, String vmName) {
+        AblestackCommvaultClient.ArtifactRetention actual = client.artifactRetention(artifact, vmName);
+        CommvaultChainRetention.Copy copy = receipt == null || receipt.copies == null ? null : receipt.copies.get(artifact.externalId);
+        if (copy == null || !Objects.equals(copy.jobId, actual.jobId) || !Objects.equals(copy.path, artifact.path)
+                || !Objects.equals(copy.sourceHost, artifact.sourceHost) || !Objects.equals(copy.policyId, actual.storagePolicyId)
+                || !Objects.equals(copy.copyId, actual.copyId) || !Objects.equals(copy.commcellId, actual.commcellId)
+                || actual.retainedUntil <= 0) {
+            throw new CloudRuntimeException("Commvault retention changed; expiration cleanup requires revalidation");
+        }
+        return actual;
     }
 
     String resolvePrimaryStoragePolicyCopyId(Long zoneId, String storagePolicyId,
@@ -2674,6 +2817,17 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
     private ThirdPartyBackupVolumeService.Transfer volumeTransfer(final VirtualMachine vm, final Backup backup, final Host host) {
         return new ThirdPartyBackupVolumeService.Transfer() {
             @Override
+            public void beforeSourceStart(Backup current) { protectVolumeRetention(current, true, false); }
+
+            @Override
+            public void protectActiveBackup(Backup current) { protectVolumeRetention(current, true, false); }
+
+            @Override
+            public void committed(Backup current, ThirdPartyBackupManifest.Artifact artifact, boolean metadata) {
+                protectVolumeRetention(current, true, false);
+            }
+
+            @Override
             public ThirdPartyBackupManifest.Artifact backup(final ThirdPartyBackupManifest.Artifact artifact, final boolean metadata) {
                 final BackupOfferingVO offering = backupOfferingDao.findById(backup.getBackupOfferingId());
                 if (offering == null) {
@@ -2692,8 +2846,7 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
                 return getClient(backup.getZoneId()).linkVolumeArtifact(vm.getInstanceName(), artifact, jobId);
             }
 
-            @Override
-            public void completed(final Backup current) {
+            private void persistCheckpointMetadata(final Backup current) {
                 if (ThirdPartyBackupManifest.fromJson(current.getDetail(ThirdPartyBackupManifest.DETAIL_KEY)).getOfflineGuard() == null
                         && BACKUP_ENGINE_QCOW2.equals(getBackupDetail(current, DETAIL_BACKUP_ENGINE))
                         && StringUtils.isBlank(getBackupDetail(current, DETAIL_CHECKPOINT_XML))) {
@@ -2707,10 +2860,29 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
             }
 
             @Override
+            public boolean prepareStagingRelease(Backup current) {
+                persistCheckpointMetadata(current);
+                return true;
+            }
+
+            @Override
+            public void completed(Backup current) {
+                persistCheckpointMetadata(current);
+                protectVolumeRetention(current, false, true);
+            }
+
+            @Override
             public void failed(final Backup current) {
                 sealParentBackupChainIfIncremental(current, "failed-volume-child");
             }
         };
+    }
+
+    protected void protectVolumeRetention(Backup backup, boolean active, boolean complete) {
+        if (active && CommvaultChainRetention.isExpired(backup)) {
+            throw new CloudRuntimeException("COMMVAULT_RETENTION_EXPIRED: the selected recovery point has expired");
+        }
+        new CommvaultChainRetention(getClient(backup.getZoneId()), backupDao, backupDetailsDao).protectAvailable(backup, active, complete);
     }
 
     private void sealParentBackupChainIfIncremental(final Backup backup, final String reason) {
@@ -3211,8 +3383,11 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
 
     @Override
     public boolean importBackupPlan(final Long zoneId, final String retentionPeriod, final String externalId) {
+        if (retentionPeriod != null) {
+            throw new CloudRuntimeException("Configure Commvault Plan retention in the Commvault Web UI, not in Mold");
+        }
         final AblestackCommvaultClient client = getClient(zoneId);
-        // Reject unsupported copies before deleting schedules, changing retention or assigning the Plan to Hosts.
+        // Reject unsupported copies before deleting schedules or assigning the Plan to Hosts.
         client.validatePlanBackupDestinations(externalId);
         // 선택한 백업 정책의 RPO 편집 Commvault API 호출
         String type = "deleteRpo";
@@ -3227,7 +3402,7 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
                 throw new CloudRuntimeException("Failed to delete schedule policy commvault api");
             }
         }
-        // 선택한 백업 정책의 보존 기간 변경 Commvault API 호출
+        // Read the Plan identity for Host assignment; Plan retention remains operator-managed.
         type = "updateRpo";
         String planEntity = client.getScheduleTaskId(type, externalId);
         if (planEntity == null) {
@@ -3240,11 +3415,6 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         String planId = String.valueOf(jsonObject.get("planId"));
         JSONObject entityInfo = jsonObject.getJSONObject("entityInfo");
         String companyId = String.valueOf(entityInfo.get("companyId"));
-        // 선택한 백업 정책의 Primary Backup Destination retention period 변경
-        boolean result = client.updatePrimaryBackupDestinationRetention(planId, retentionPeriod);
-        if (!result) {
-            throw new CloudRuntimeException("Failed to update primary backup destination retention period commvault api");
-        }
         // 호스트에 선택한 백업 정책 설정 Commvault API 호출
         String path = "/";
         List<HostVO> Hosts = hostDao.findByDataCenterId(zoneId);
@@ -3261,17 +3431,7 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
 
     @Override
     public boolean updateBackupPlan(final Long zoneId, final String retentionPeriod, final String externalId) {
-        final AblestackCommvaultClient client = getClient(zoneId);
-        String type = "updateRpo";
-        String planEntity = client.getScheduleTaskId(type, externalId);
-        JSONObject jsonObject = new JSONObject(planEntity);
-        String planType = String.valueOf(jsonObject.get("planType"));
-        String planName = String.valueOf(jsonObject.get("planName"));
-        String planSubtype = String.valueOf(jsonObject.get("planSubtype"));
-        String planId = String.valueOf(jsonObject.get("planId"));
-        JSONObject entityInfo = jsonObject.getJSONObject("entityInfo");
-        String companyId = String.valueOf(entityInfo.get("companyId"));
-        return client.updatePrimaryBackupDestinationRetention(planId, retentionPeriod);
+        throw new CloudRuntimeException("Configure Commvault Plan retention in the Commvault Web UI, not in Mold");
     }
 
     private static String getUrlDomain(String url) throws URISyntaxException {

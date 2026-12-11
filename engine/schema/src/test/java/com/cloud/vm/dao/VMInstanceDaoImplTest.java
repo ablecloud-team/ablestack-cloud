@@ -20,6 +20,7 @@ package com.cloud.vm.dao;
 import static com.cloud.vm.VirtualMachine.State.Running;
 import static com.cloud.vm.VirtualMachine.State.Stopped;
 import static com.cloud.vm.dao.VMInstanceDaoImpl.MAX_CONSECUTIVE_SAME_STATE_UPDATE_COUNT;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,9 +31,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.PreparedStatement;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 import com.cloud.host.dao.HostDao;
 import org.joda.time.DateTime;
@@ -40,8 +44,10 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 import org.mockito.Spy;
@@ -50,6 +56,7 @@ import com.cloud.utils.Pair;
 import com.cloud.utils.db.Filter;
 import com.cloud.utils.db.SearchBuilder;
 import com.cloud.utils.db.SearchCriteria;
+import com.cloud.utils.db.TransactionLegacy;
 import com.cloud.vm.VMInstanceVO;
 import com.cloud.vm.VirtualMachine;
 import org.mockito.junit.MockitoJUnitRunner;
@@ -208,6 +215,33 @@ public class VMInstanceDaoImplTest {
         verify(vm, times(1)).setPowerStateUpdateTime(any(Date.class));
 
         assertTrue(result);
+    }
+
+    @Test
+    public void testBatchPowerStateUpdateUsesUtcAfterStoredTimestampExpires() throws Exception {
+        Date storedUpdateTime = new Date(2_000L);
+        Map<Long, VirtualMachine.PowerState> report = Map.of(1L, VirtualMachine.PowerState.PowerOff);
+        when(vm.getId()).thenReturn(1L);
+        when(vm.getPowerStateUpdateTime()).thenReturn(storedUpdateTime);
+        doReturn(List.of(vm)).when(vmInstanceDao).listSelectPowerStateByIds(List.of(1L));
+
+        try (MockedStatic<TransactionLegacy> transactions = Mockito.mockStatic(TransactionLegacy.class)) {
+            assertEquals(report, vmInstanceDao.updatePowerState(report, 1L, new Date(1_000L)));
+            transactions.verifyNoInteractions();
+
+            TransactionLegacy transaction = Mockito.mock(TransactionLegacy.class);
+            PreparedStatement statement = Mockito.mock(PreparedStatement.class);
+            transactions.when(TransactionLegacy::currentTxn).thenReturn(transaction);
+            when(transaction.prepareAutoCloseStatement(any(String.class))).thenReturn(statement);
+
+            assertTrue(vmInstanceDao.updatePowerState(report, 1L, new Date(3_000L)).isEmpty());
+
+            ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+            verify(transaction).prepareAutoCloseStatement(sql.capture());
+            assertTrue(sql.getValue().contains("`power_state_update_time` = UTC_TIMESTAMP()"));
+            verify(statement).setLong(1, 1L);
+            verify(statement).executeUpdate();
+        }
     }
 
     @Test

@@ -55,7 +55,10 @@ public class BackupDetailsDaoImplTest {
         List<BackupDetailVO> stale = new ArrayList<>();
         for (String key : List.of(AblestackSharedRawBackup.BACKUP_KEY, AblestackSharedRawBackup.BACKUP_KEY + ".released",
                 AblestackSharedRawBackup.BACKUP_KEY + ".prepareFailed", AblestackSharedRawBackup.BACKUP_KEY + ".unstarted",
-                AblestackSharedRawBackup.RETENTION_PENDING, ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY)) {
+                AblestackSharedRawBackup.RETENTION_PENDING, ThirdPartyBackupManifest.RETENTION_PROTECTION_KEY,
+                "veeam.mold.retention.intent", "veeam.mold.retention.days",
+                "veeam.mold.retention.completed.at", "veeam.mold.retention.managed",
+                "veeam.mold.retention.effective.until", "veeam.mold.retention.completed.chain.size")) {
             stale.add(new BackupDetailVO(60L, key, "stale", false));
         }
         stale.add(new BackupDetailVO(60L, "provider.name", "NAS", false));

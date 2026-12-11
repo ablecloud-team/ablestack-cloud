@@ -18,6 +18,9 @@
 
 """Retries retain remote resources and preserve local originals and credentials."""
 import contextlib
+import base64
+import hashlib
+import hmac
 import importlib.util
 import io
 import json
@@ -751,6 +754,19 @@ class MoldApiPaginationTest(unittest.TestCase):
         self.api.url = "http://mold.test/client/api"
         self.api.key = "synthetic-api-key"
         self.api.secret = "synthetic-api-secret"
+
+    def test_wildcard_parameter_uses_cloudstack_signature_encoding(self):
+        def response(request, **kwargs):
+            params = parse_qs(request.data.decode())
+            self.assertEqual(["*"], params["vminclude"])
+            canonical = "apikey=synthetic-api-key&command=listexternalbackupcandidates&response=json&vminclude=*"
+            expected = base64.b64encode(hmac.new(self.api.secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode()
+            self.assertEqual([expected], params["signature"])
+            body = {"listexternalbackupcandidatesresponse": {"externalbackupcandidates": {"selectionmode": "SCHEDULE", "candidate": []}}}
+            return io.BytesIO(json.dumps(body).encode())
+
+        with patch.object(config, "urlopen", side_effect=response):
+            self.assertEqual("SCHEDULE", self.api.call("listExternalBackupCandidates", vminclude="*")["externalbackupcandidates"]["selectionmode"])
 
     def test_required_page_size_preserves_inventory_with_small_server_limits(self):
         for command, entity in (("listHosts", "host"), ("listBackupOfferings", "backupoffering")):

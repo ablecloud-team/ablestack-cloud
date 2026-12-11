@@ -26,6 +26,7 @@ under the License.
 
 - [운영자용 백업 구성 요약](#운영자용-백업-구성-요약)
 - [설정 범위와 상속](#설정-범위와-상속)
+- [클러스터와 Host가 다른 환경의 확인 항목](#클러스터와-host가-다른-환경의-확인-항목)
 - [공유 볼륨 백업 제한](#공유-볼륨-백업-제한)
 - [GFS2 RAW 정지 상태 FULL 백업](#gfs2-raw-정지-상태-full-백업)
 - [배포 정책을 보존하는 백업·복원](#배포-정책을-보존하는-백업복원)
@@ -201,6 +202,34 @@ Zone 화면에 Global과 같은 값이 보인다는 이유만으로 Zone에 별�
 Host 백업 연동 UI의 **현재 값의 출처**와 그 출처의 적용값을 함께 확인한다.
 NetBackup UI·비상용 `--host-only`는 공통 설정을 읽고 유지하며 Zone·Cluster 값을 자동으로 추가하지 않는다.
 `--host-only` 없는 NetBackup 기존 CLI와 Veeam 구성 CLI는 설정을 변경할 수 있으므로 해당 절차와 구분한다.
+
+### 클러스터와 Host가 다른 환경의 확인 항목
+
+한 장비에서 백업·복원이 성공해도 다른 클러스터가 같은 저장소·정책·Agent를 사용한다고 가정하지 않는다.
+Commvault·NetBackup·ABLESTACK Veeam은 다음 조건을 함께 확인한다.
+
+| 차이가 날 수 있는 항목 | 적용 기준과 확인할 동작 |
+| --- | --- |
+| 증분 백업 설정 | `kvm.incremental.backup`은 ROOT 기본스토리지의 Cluster 값을 사용한다. Zone 공유 스토리지처럼 pool에 Cluster가 없으면 VM의 현재 Host, 마지막 Host 순으로 Cluster를 찾는다. Global과 Cluster 값이 다르면 Cluster의 유효값을 확인한다. |
+| 원본·복원 볼륨의 할당 정책 | 기존 볼륨은 볼륨에 저장된 정책을, 새 복원 볼륨은 선택한 디스크 오퍼링의 정책을 고정한다. 현재 오퍼링 설정이나 기존 `fat` 값으로 과거 볼륨의 정책을 추정하지 않는다. 정책이 있는 볼륨과 구형 볼륨이 섞인 VM도 볼륨별로 처리한다. |
+| RAW·QCOW2와 RBD | GFS2 RAW는 모든 공유 소유 VM의 정지와 FULL 백업이 필요하다. QCOW2와 RBD의 증분 가능 여부는 별도로 판단한다. 같은 VM에 RBD와 파일 기반 기본스토리지를 혼합한 구성은 현재 지원하지 않는다. |
+| 공유 RAW의 다른 Host·VM | Worker와 디스크가 같은 GFS2 Cluster에 있어야 하며 해당 Cluster의 모든 Routing Host에서 보호 확인을 받아야 한다. 한 Host의 통신 장애나 다른 소유 VM의 실행 상태를 무시하고 진행하지 않는다. |
+| 복원 공간과 선할당 | 명시적 할당 정책을 적용하는 대상은 체인 복원용 임시 볼륨과 정책 적용용 볼륨의 공간을 함께 예약한다. 확장한 대상 크기와 원본 파일의 스테이징 크기를 구분하고, 기본스토리지·스테이징이 같은 파일시스템이면 예약을 합산한다. |
+| 스테이징 종류·경로·마운트 | 현재 Global 공통 설정이며 Cluster별로 다른 종류·NFS source·경로를 저장하는 기능은 없다. 모든 대상 KVM Host에서 공통 구성을 사용할 수 있어야 한다. LOCAL은 같은 경로명이라도 Host별 실제 파일시스템과 여유 공간을 확인한다. |
+| 공유 저장소의 공간 예약 | 다른 Host·Cluster라도 같은 NFS export·GFS2 파일시스템·Ceph pool을 사용하면 같은 저장소의 예약을 합산한다. Host가 다르다는 이유만으로 여유 공간을 중복 배정하지 않는다. |
+| NFS export 구성 차이 | NFS 용량 식별은 export 루트의 공통 식별 파일을 사용한다. 하위 디렉터리의 bind mount는 별도 용량 영역으로 취급할 수 없으며, 서로 다른 export가 같은 공간을 겹쳐 제공하는 구성은 현재 지원하지 않는다. |
+| Worker와 외부 솔루션 Client | 모든 대상 기본스토리지 접근, Host 상태, 스테이징 사용 가능 여부와 솔루션별 Client 조건을 확인한다. 실행 중인 VM 또는 명시적으로 선택한 Host의 조건이 맞지 않으면 다른 Host로 임의 변경하지 않는다. |
+| 동시 실행 한도 | Host·Cluster·전체 한도의 **설정값은 Global**이다. Cluster별 사용량은 따로 세지만 전체 한도가 `1`이면 다른 Cluster도 함께 대기한다. 실행 자리가 있는 후보를 우선하고 모든 후보가 대기 대상이면 큐와 기존 Host 선호도를 사용한다. |
+| Host·정책 변경과 증분 기준 | QCOW2 bitmap·checkpoint 및 기존 Host/정책의 소유 관계를 확인한다. RBD는 별도 snapshot 기준을 사용한다. 특히 NetBackup·Veeam 고정 Host 정책의 과거 Host를 확인하지 못하면 임의 재배치나 FULL 재시도로 덮지 않고 보류한다. |
+| Agent 버전 차이 | 신규 할당 정책은 프로토콜·복사 방식의 지원 확인이 필요하다. 구형 Agent가 정책을 무시한 상태로 복원 완료를 반환하도록 허용하지 않는다. 관리 서버·Agent를 같은 변경 기준으로 배포한다. |
+| 경로 변경 후 재시작·정리 | 기존 백업·복원의 저장된 계획과 원래 스테이징 설정을 사용한다. 새 Global 경로를 기존 작업의 소유 경로로 간주하지 않는다. 진행 중이거나 정리가 확인되지 않은 작업이 있으면 경로 변경을 보류한다. |
+
+NetBackup 정책명에 `+`가 있으면 Host 구성·Mold의 경로 검증·외부 Backup Selection 동기화에서
+같은 문자를 유지한다. 예를 들어 `daily+gfs`와 `daily_gfs`는 서로 다른 정책과 경로다.
+Veeam Job 경로는 기존 이름 정규화 규칙을 유지한다.
+
+환경 전환 시에는 각 조합에서 **백업 완료 → 동일 백업으로 복원 → VM 복원 결과 `COMMITTED` → 필수 정리와 예약 `RELEASED`**까지 확인한다.
+코드·자동 테스트의 통과는 실제 NFS/GFS2/Ceph와 각 솔루션의 전송·복원을 확인하는 절차와 구분한다.
 
 ### VM 스토리지와 스테이징 스토리지 구분
 
@@ -2480,55 +2509,26 @@ VM 30대라도 Job 구성 수는 Host 수를 기준으로 늘고, 세션·보관
 
 #### Veeam 보존기간과 백업 삭제
 
-새 전송은 고정 Host 전송 Job에서 볼륨·메타데이터를 각각 백업하고 성공한 보관본을 Detach한다.
-이전 프로토콜의 보관본은 임시 Job 설정 제거 방식으로 유지한다. 두 방식 모두 보관 백업은 Veeam 저장소에 남는다.
-
-**연동 전 보존 설정**
-
-1. Veeam 콘솔의 `Home > Jobs > Backup`에서 Host별 기준 Linux Agent Job을 편집한다.
-2. `Storage` 단계의 `Keep backups for`를 운영 정책에 맞는 **일수(Days)**로 설정한다.
-   Mold에 별도의 VM별 보존기간을 설정하는 방식이 아니며, 사전 구성 명령도 이 값을 자동 지정하지 않는다.
-3. 고정 전송 Job은 최초 생성 시 기준 Job의 보존 설정을 상속한다. PowerShell의 `RetentionType`은 `RestoreDays`여야 하며
-   다른 값이면 새 전송을 시작하지 않는다. 기준 Job 변경을 이미 생성된 전송 Job에 자동 복제하지 않으므로
-   전송 Job의 보존 설정도 함께 확인·변경한다. 이미 분리된 백업은 생성 당시의 보존 설정을 기준으로 확인한다.
-   기준 Job 변경만으로 기존 Orphaned 백업의 보존기간까지 일괄 변경되었다고 판단하지 않는다.
-
-현재 사용하는 백업 서버 관리형 Linux Agent Job의 공식 구성 안내는 일수 기반이다.
-다른 Job 종류·버전 또는 기존 Job에서 Restore Point 개수 기반 설정이 제공되더라도
-이를 Mold VM 백업의 보관 개수로 해석하지 않는다. `Set-VBRComputerBackupJob`의 `RetentionType` 인자 존재만으로
-해당 빌드·Job의 UI에서 모든 보존 방식이 지원된다고 판단하지 않는다.
-Veeam 13 문서는 이후 13.x 빌드로 갱신될 수 있으므로 실제 설치 빌드와 Job 종류를 함께 확인한다.
+Veeam의 Linux Agent 기준 Job에 `RestoreDays` 보존일을 직접 설정한다. 원하는 Mold 백업 기간의
+약 두 배를 운영 가이드로 권장하지만, 이는 Veeam 서버 설정이며 Mold가 720일이나 730일로 덮어쓰지
+않는다. 고정 Host 전송 Job은 기준 Job의 일수 설정을 복제하고, 실제 적용된 값을 전송 영수증에 기록한다.
+이미 분리된 백업의 보존 설정은 소급 변경되지 않으므로 변경 전 백업의 만료 시각도 따로 확인한다.
 설정 위치는 공식 [Linux Agent Job 저장소 설정](https://helpcenter.veeam.com/docs/vbr/userguide/agent_job_target_set_linux.html)을 참고한다.
 
-| 항목 | Mold 연동에서의 의미 |
-| --- | --- |
-| 기준 Job의 Days | 새 볼륨·메타데이터 백업에 상속할 외부 보존기간 |
-| Job에서 분리된 일수 기반 백업 | Veeam 백그라운드 보존 처리로 만료·삭제하는 대상 |
-| Job에서 분리된 개수 기반 백업 | 개수 초과만으로 자동 만료되지 않으므로 별도 삭제가 필요함 |
-| Mold의 `backup-chain-size` | Full 전환을 위한 증분 체인 길이이며 보존일수나 VM 백업 보관 개수가 아님 |
-| Mold에서 선택한 백업 삭제 | 해당 논리 백업의 외부 볼륨·메타데이터 보관본을 대상으로 하는 명시적 삭제 |
+Mold 스케줄의 `유지`(`maxbackups`)는 NetBackup과 같은 체인 수 입력이다. Full 포함 7개 지점
+체인을 사용하려면 `kvm.backup.chain.size=7`을 확인한다. 이 값은 다른 KVM 백업에도 영향을 주는
+전역 설정이다. **Veeam에서 실제 보관 기간을 결정하는 것은 Veeam Job의 보존 설정**이다.
+Mold는 `유지=2`나 경과 일수만으로 Veeam 복원 지점을 삭제하지 않으며, Veeam Job이 체인을 먼저
+만료시키지 않는지도 운영자가 확인해야 한다. Veeam의 개별 복원 지점 만료일을 Mold가 변경하지 않는다.
 
-예를 들어 디스크 2개인 VM의 한 백업 시점은 볼륨 2개와 마지막 메타데이터의 독립 백업으로 구성된다.
-Veeam Restore Point 수와 Mold의 VM 백업 시점 수는 일치하지 않는다.
-Days 기반 분리 백업과 개수 기반 분리 백업의 차이는 공식
-[Agent 백업 분리와 보존](https://helpcenter.veeam.com/docs/vbr/userguide/agent_backup_detach.html)에 따른다.
+Veeam에서 Full 볼륨 아티팩트가 실제로 없어진 것이 확인되면 Mold는 그 Full을 참조하는 증분을
+`Failed`로 바꾸고 카탈로그 상태를 `PARTIAL`로 기록하여 복원을 막는다. Full이 아직 존재하면 Mold 자체 기한이 지나도 증분을
+만료 처리하지 않는다. 외부 카탈로그 조회 오류만으로 부재를 단정하지 않으며, 일부 아티팩트만
+누락된 경우에도 불완전한 백업의 복원을 허용하지 않는다. 이 동기화는 Veeam 저장소의 자료를
+삭제하지 않는다. NetBackup의 개별 이미지 만료일 연장과는 다른 동작이다.
 
-**만료와 수동 삭제**
-
-- 일수 경과 시각과 실제 저장소 삭제 시각은 같지 않다. Veeam의 백그라운드 보존 처리가 실행되어야 하며,
-  불변성 기간 또는 사용 중인 파일의 잠금 때문에 정리가 늦어질 수 있다.
-  정상 Job 체인의 최소 Restore Point 유지 규칙을 Orphaned 백업에도 그대로 적용하지 않는다.
-  일수 기반 Orphaned 백업은 만료 후 전체가 제거될 수 있다.
-  세부 조건은 공식 [Background Retention](https://helpcenter.veeam.com/docs/vbr/userguide/background_retention_job.html)을 참고한다.
-- Veeam에서 외부 자료가 만료되면 Mold의 카탈로그 동기화가 실제 존재 여부를 다시 확인한다.
-  일부 볼륨·부모 자료·메타데이터만 남은 상태를 복원 가능한 정상 백업으로 판단하지 않는다.
-- VM 백업 한 건을 명시적으로 삭제할 때는 Mold의 백업 삭제를 사용한다.
-  다른 복원 지점이 참조하는 Full·증분 자료는 의존성에 따라 삭제 대기로 남을 수 있다.
-  기준 Host Job이나 공유 저장소 디렉터리를 직접 지워서 VM 백업 삭제를 대신하지 않는다.
-- Veeam의 보존 처리는 Mold 증분 체인의 부모 참조를 해석하지 않는다.
-  Veeam에 저장된 파일 백업이 Full이어도 그 파일의 내용은 Mold 증분 데이터일 수 있다.
-  필요한 부모 Full·증분 자료가 먼저 만료되면 후속 메타데이터가 남아 있어도 복원할 수 없으므로,
-  Full 전환 주기와 보존일수를 함께 정하고 복원에 필요한 전체 체인의 카탈로그 상태를 확인한다.
+2차 저장소 복사는 Mold에서 구성·추적·삭제하지 않는다. 별도 Veeam Backup Copy Job을
+운영하는 경우 해당 Job의 보존 정책과 복사본은 Veeam에서 독립적으로 관리한다.
 
 #### Veeam 13.0 VM별 스케줄 구성 예시
 
@@ -2660,6 +2660,12 @@ Full/증분 정책과 VM 선택 방식은 별개이다.
 
 Veeam의 VM 스케줄 선택은 Mold 글로벌 `backup.plugin.ablestack-veeam.vm.schedule.enabled`를 따른다.
 `ablecube1`과 `veeam-ablecube1`을 포함한 모든 ABLESTACK Veeam Host Job에 공통 적용한다.
+VM 스케줄을 만들거나 수정하면 Mold는 해당 Host의 Veeam 부모 Job을 매시간 자동 실행으로 설정한다.
+같은 Host의 스케줄 중 가장 늦은 분보다 1분 뒤에 실행하며, 59분 스케줄은 다음 시각 1분에 실행한다.
+Veeam Job은 Host당 하나이므로 VM마다 별도 Job 일정이 생성되는 것은 아니다.
+기본 오퍼링은 Host 이름 또는 `veeam-<Host 이름>`과 정확히 일치하는 Job이 하나일 때만 사용한다.
+다른 이름의 Job은 오퍼링의 external ID에 정확한 이름을 지정해야 하며, Job이 실행 중이거나 이름이 모호하면
+Veeam 일정을 변경하지 않고 Mold 스케줄 등록도 실패한다. 스케줄 삭제는 기존 Veeam Job을 비활성화하지 않는다.
 스케줄 없이 실행된 VM을 조사할 때는 글로벌 설정, 실제 실행 Job의 필터와 `/var/log/mold/veeam-hook.log`의
 `pre-notify mode=SCHEDULE` 또는 `mode=CONFIG`를 함께 확인한다. 구성의 `LOG_FILE`을 바꿨다면 해당 경로를 사용한다.
 `true`이고 실행할 VM 스케줄이 없으면 대상은 0개다. 이미 시작한 백업은 이 설정 변경만으로 취소되지 않는다.
@@ -3522,6 +3528,7 @@ RBD export/export-diff의 실시간 대역폭 조정은 제공하지 않으며, 
 | 발생 현상 | 확인할 위치·항목 | 조치 | 정상 복귀 기준 |
 | --- | --- | --- | --- |
 | 여러 VM이 `WAITING` 상태 | Mold **스테이징 관리**의 대기 사유, 다른 백업·복원 작업의 실행 여부 | 앞 작업이 진행 중이면 순서 대기일 수 있다. 앞 작업 완료 후 다음 작업이 시작되는지 확인한다. | 앞 작업의 예약이 `RELEASED`로 바뀌고, 대기하던 작업이 실행 단계로 넘어간다. |
+| 복원이 `PREPARING_ADMISSION` 또는 정리 대기이며 `Invalid restore history sequence key` 발생 | 관리서버 버전과 해당 복원 UUID의 이력 키. `allocation`, `allocation.completed`, `sharedRaw`, `sharedRaw.prepareFailed`, `sharedRaw.released`는 정상 제어 기록 | 정상 제어 기록을 전송 순번과 구분하는 관리서버 수정본을 적용한다. 이력·할당·공유 RAW 보호 기록은 삭제하지 않는다. 대기 기한 내 작업은 재조정을 확인하고, 이미 종료됐다면 종료·정리를 확인한 뒤 같은 백업으로 다시 복원한다. 알 수 없는 키는 별도 조사한다. | 실제 전송 순번만 검증하며 복원과 정리가 진행된다. 이 오류만으로 백업을 다시 생성할 필요는 없다. |
 | `PREPARING` 또는 `START_CONFIRMATION`에서 멈춤 | **백업 체인 보존 상태**, 상세 오류, 부모 백업 UUID | `NETBACKUP_RETENTION_UNCONFIRMED`라면 NetBackup에서 해당 이미지의 존재 여부·만료일을 확인한다. 인증 오류나 승인 대기라면 먼저 해당 원인을 해소한다. | 필요한 체인의 보존이 확인되어 준비 단계에서 다음 단계로 진행한다. 만료·누락된 체인을 이어갈 수 없는 경우에는 기존 작업의 종료·정리 확인 후 독립 Full 백업으로 새 체인을 시작한다. |
 | 호스트는 `FAILED`인데 Mold는 `BackingUp` | 스테이징 관리의 호스트 상태와 Mold 상태, 관리서버 로그 | **작업 상태 다시 확인**을 실행한다. 계속 다르면 상태 반영 장애로 판단하고 로그와 적용 버전을 확인한다. | Mold에 실제 실패·취소 결과가 반영되고, 필요한 정리와 예약 해제 후 후속 백업이 진행된다. |
 | NetBackup Job은 완료됐는데 Mold가 끝나지 않음 | 볼륨별 Job, 메타데이터 전송, 호스트 최종 처리·정리 상태 | 모든 전송과 호스트 처리가 끝났는지 확인한 뒤 재조회한다. 외부 Job 완료만으로 Mold 백업 전체가 완료된 것은 아니다. | Mold가 `BackedUp`으로 바뀌고 최종 처리·필수 정리와 예약 해제가 완료된다. |
@@ -4405,6 +4412,19 @@ Commvault·NetBackup·Veeam의 볼륨별 백업·복원에 공통으로 제공�
 
 백업 하나의 실패를 정리할 때 공통 스테이징, 다른 VM의 파일이나 백업 정책을 직접 삭제하지 않는다.
 Host 작업 기록도 Mold의 정리 결과를 확인하기 전에 수동으로 지우지 않는다.
+
+## Mold HTTPS API 연결
+
+현재 NetBackup·Veeam KVM 연동은 Host에서 Mold HTTPS API를 호출할 때 인증서 체인과
+DNS 이름·IP 일치 검증을 생략한다. Agent 명령으로 전환하기 전의 임시 동작이며,
+HTTPS 암호화와 API key·서명 인증은 유지하지만 상대 서버의 인증서 신원은 확인하지 않는다.
+사전 점검·사전 구성의 Python 호출과 백업 Hook·복원 알림의 curl 호출에 동일하게 적용한다.
+이 동작은 Host→Mold API 호출에 한정하며 외부 백업 솔루션의 연결 설정은 별도로 유지한다.
+
+Mold API URL에는 Host에서 접속할 실제 주소를 입력한다. 예를 들어
+`https://10.10.22.10:18443/client/api`를 사용할 수 있다.
+사전 점검·사전 구성에 인증서 등록 단계는 없다.
+기존의 `MOLD_API_SKIP_TLS_VERIFY=false`를 지정한 shell 구성은 인증서 검증을 수행한다.
 
 ## NetBackup 및 Veeam 서비스 운영
 

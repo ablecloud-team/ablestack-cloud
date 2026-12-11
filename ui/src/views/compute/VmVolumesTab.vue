@@ -40,7 +40,7 @@
         <template v-else-if="column.key === 'actions'">
           <div class="volume-row-actions">
           <a-tooltip :title="reason('detachVolume', record) ? $t(reason('detachVolume', record)) : ''"><span><a-button v-if="allowed('detachVolume')" size="small" :disabled="busy || !!reason('detachVolume', record)" @click="openDetach(record)">{{ $t('label.action.detach.disk') }}</a-button></span></a-tooltip>
-          <a-dropdown :trigger="['click']"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu><a-menu-item v-if="allowed('detachVolume')" key="detach" :disabled="busy || !!reason('detachVolume', record)" @click="openDetach(record)">{{ $t('label.vmvolume.detach') }}</a-menu-item><a-menu-item key="details"><router-link :to="'/volume/' + record.id">{{ $t('label.details') }}</router-link></a-menu-item></a-menu></template></a-dropdown>
+          <a-dropdown :trigger="['click']"><a-button size="small" :aria-label="$t('label.actions')"><template #icon><down-outlined /></template></a-button><template #overlay><a-menu><MoldMenuItem v-if="allowed('detachVolume')" key="detach" :disabled="busy || !!reason('detachVolume', record)" @click="openDetach(record)" :disabled-reason="busy ? $t('message.action.menu.wait') : reason('detachVolume', record)">{{ $t('label.vmvolume.detach') }}</MoldMenuItem><a-menu-item key="details"><router-link :to="'/volume/' + record.id">{{ $t('label.details') }}</router-link></a-menu-item></a-menu></template></a-dropdown>
           </div>
         </template>
       </template>
@@ -94,6 +94,7 @@ wrap-class-name="vm-volume-modal"
 </template>
 
 <script>
+import MoldMenuItem from '@/components/view/MoldMenuItem'
 import { getAPI, postAPI } from '@/api'
 import { drVolumeOperationReason } from '@/utils/dr/volumeOperationPolicy'
 import { listRefreshMixin } from '@/utils/listRefreshMixin'
@@ -106,7 +107,7 @@ import AllocationSummary from '@/components/view/AllocationSummary'
 
 export default {
   name: 'VmVolumesTab',
-  components: { AllocationSummary, Status, CreateVolume },
+  components: { MoldMenuItem, AllocationSummary, Status, CreateVolume },
   props: { resource: { type: Object, required: true } },
   mixins: [listRefreshMixin(['fetchData'], { interval: 10000, active: vm => !!vm.resource.id })],
   data () { return { backupReason: 'message.vmvolume.backup.unknown', snapshots: null, snapshotChecking: false, snapshotRequest: 0, opening: false, rows: [], loading: false, search: '', form: '', selected: null, mode: 'preserve', candidates: [], candidatesLoading: false, candidateError: '', attachId: undefined, attachDeviceId: undefined, progressVisible: false } },

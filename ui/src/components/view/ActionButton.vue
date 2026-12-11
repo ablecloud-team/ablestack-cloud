@@ -234,10 +234,12 @@ export default {
       if (this.showConsoleButtons) {
         entries.push(this.createBuiltInMenuEntry('console', 'label.view.console', 'CodeOutlined', {
           disabled: this.consoleButtonDisabled,
+          tooltip: this.consoleButtonReason,
           handler: () => this.openConsole(false)
         }))
         entries.push(this.createBuiltInMenuEntry('copy-console-url', 'label.copy.consoleurl', 'CopyOutlined', {
           disabled: this.consoleButtonDisabled,
+          tooltip: this.consoleButtonReason,
           handler: () => this.openConsole(true)
         }))
       }
@@ -258,7 +260,7 @@ export default {
         entries.push(this.createExternalLinkEntry('genie', 'label.genie.portal.url', 'LaptopOutlined', this.genieUrl))
       }
       if (this.showOobmButton) {
-        entries.push(this.createExternalLinkEntry('oobm', 'label.oobm.portal.url', 'LaptopOutlined', this.oobmUrl, this.oobmButtonDisabled))
+        entries.push(this.createExternalLinkEntry('oobm', 'label.oobm.portal.url', 'LaptopOutlined', this.oobmUrl, this.oobmButtonDisabled, this.$t('message.action.menu.console.oobm')))
       }
       if (this.showCubeButton) {
         entries.push(this.createExternalLinkEntry('cube', 'label.cube.portal.url', 'BankOutlined', this.cubeUrl))
@@ -276,7 +278,6 @@ export default {
           danger: isDangerAction(action),
           disabled: this.isActionDisabled(action),
           tooltip: this.getActionTooltip(action),
-          showDisabledReason: !!this.drOperationTooltip(action),
           badge: action.showBadge && this.actionBadge[action.api] ? this.actionBadge[action.api].badgeNum : 0,
           action
         })
@@ -315,6 +316,12 @@ export default {
         return true
       }
       return ['Stopped', 'Error', 'Destroyed'].includes(this.resource.state) || this.resource.hostcontrolstate === 'Offline'
+    },
+    consoleButtonReason () {
+      if (!this.resource) return ''
+      if (this.resource.hostcontrolstate === 'Offline') return this.$t('message.action.menu.host.offline')
+      if (this.resource.state === 'Stopped') return this.$t('message.action.menu.console.stopped')
+      return this.$t('message.action.menu.console.state')
     },
     showWorksButton () {
       return this.resource && this.resource.id && this.resource.worksvmip &&
@@ -395,9 +402,10 @@ export default {
         handler: options.handler
       }
     },
-    createExternalLinkEntry (key, label, icon, url, disabled = false) {
+    createExternalLinkEntry (key, label, icon, url, disabled = false, tooltip = '') {
       return this.createBuiltInMenuEntry(key, label, icon, {
         disabled,
+        tooltip,
         handler: () => window.open(url, '_blank', 'noopener')
       })
     },

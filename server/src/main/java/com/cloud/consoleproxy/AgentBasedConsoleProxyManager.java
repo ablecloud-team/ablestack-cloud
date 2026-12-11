@@ -113,6 +113,9 @@ public class AgentBasedConsoleProxyManager extends ManagerBase implements Consol
         String value = configs.get("consoleproxy.url.port");
         if (value != null) {
             _consoleProxyUrlPort = NumbersUtil.parseInt(value, ConsoleProxyManager.DEFAULT_PROXY_URL_PORT);
+        } else {
+            _consoleProxyUrlPort = NumbersUtil.parseInt(_configDao.getValue(ConsoleProxyHttpPort.key()),
+                    ConsoleProxyManager.DEFAULT_PROXY_URL_PORT);
         }
 
         value = configs.get("consoleproxy.port");

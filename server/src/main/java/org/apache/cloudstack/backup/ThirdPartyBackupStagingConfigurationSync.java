@@ -161,7 +161,7 @@ public class ThirdPartyBackupStagingConfigurationSync extends ManagerBase {
                 throw new CloudRuntimeException("Invalid Host policy identity in staging synchronization response");
             }
             if (!binding.managed) { continue; } // Explicit Veeam paths remain operator-owned.
-            String name = binding.name.replaceAll("[^A-Za-z0-9._-]", "_");
+            String name = binding.name.replaceAll("ablestack-netbackup".equals(binding.provider) ? "[^A-Za-z0-9._+-]" : "[^A-Za-z0-9._-]", "_");
             if (List.of(".", "..").contains(name)) { throw new CloudRuntimeException("Invalid Host policy name"); }
             Path base = Path.of(target.request.configuration.rootPath, binding.provider, "bootstrap");
             String expected = ("ablestack-veeam".equals(binding.provider)

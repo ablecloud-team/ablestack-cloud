@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -101,6 +102,7 @@ import com.cloud.user.AccountManager;
 import com.cloud.user.User;
 import com.cloud.user.UserStatisticsVO;
 import com.cloud.user.dao.UserDao;
+import com.cloud.user.dao.UserDataDao;
 import com.cloud.user.dao.UserStatisticsDao;
 import com.cloud.uservm.UserVm;
 import com.cloud.utils.db.Filter;
@@ -170,6 +172,8 @@ public class UserVmJoinDaoImpl extends GenericDaoBaseWithTagInformation<UserVmJo
     private VgpuProfileDao vgpuProfileDao;
     @Inject
     VMTemplateDao vmTemplateDao;
+    @Inject
+    private UserDataDao userDataDao;
     @Inject
     VmIsoMapDao vmIsoMapDao;
     @Inject
@@ -576,6 +580,7 @@ public class UserVmJoinDaoImpl extends GenericDaoBaseWithTagInformation<UserVmJo
 
         if (BooleanUtils.isTrue(showUserData)) {
             userVmResponse.setUserData(userVm.getUserData());
+            userVmResponse.setUserDataTemplate(getUserDataTemplate(userVm));
             // Template-only and inline data have no library ID. Explicit
             // userdata reads still need their variables for a safe reset.
             userVmResponse.setUserDataDetails(userVm.getUserDataDetails());
@@ -691,6 +696,26 @@ public class UserVmJoinDaoImpl extends GenericDaoBaseWithTagInformation<UserVmJo
         }
 
         return userVmResponse;
+    }
+
+    Map<String, String> getUserDataTemplate(UserVmJoinVO vm) {
+        VMTemplateVO template = vmTemplateDao.findByIdIncludingRemoved(vm.getTemplateId());
+        if (template == null) {
+            return Map.of("status", "UNAVAILABLE");
+        }
+        if (template.getUserDataId() == null) {
+            return Map.of("status", "AVAILABLE", "name", template.getName());
+        }
+        var data = userDataDao.findById(template.getUserDataId());
+        if (data == null || template.getUserDataOverridePolicy() == null) {
+            return Map.of("status", "UNAVAILABLE");
+        }
+        // Return policy metadata only; template library contents have their own access checks.
+        return Map.of("status", "AVAILABLE", "name", template.getName(),
+                "linked", "true", "userdataparams", Objects.toString(data.getParams(), ""),
+                "matchesreference", Boolean.toString(Objects.equals(vm.getUserDataId(), data.getId())),
+                "userdatapolicy", template.getUserDataOverridePolicy().name(),
+                "matchesdefault", Boolean.toString(Objects.equals(vm.getUserData(), data.getUserData())));
     }
 
     protected boolean isFastCloneFlattenActive(VMInstanceDetailVO fastCloneStatus) {

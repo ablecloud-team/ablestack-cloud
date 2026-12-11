@@ -23,6 +23,7 @@ import static org.mockito.MockitoAnnotations.openMocks;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.Map;
 
 import com.cloud.storage.dao.VMTemplateDao;
 import com.cloud.storage.dao.VolumeDao;
@@ -43,7 +44,9 @@ import org.mockito.Mockito;
 import org.mockito.junit.MockitoJUnitRunner;
 
 import com.cloud.api.query.vo.UserVmJoinVO;
+import com.cloud.ftctl.FtctlLifecyclePolicy;
 import com.cloud.storage.Storage;
+import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.VnfTemplateDetailVO;
 import com.cloud.storage.VnfTemplateNicVO;
 import com.cloud.storage.dao.VnfTemplateDetailsDao;
@@ -51,7 +54,10 @@ import com.cloud.storage.dao.VnfTemplateNicDao;
 import com.cloud.user.Account;
 import com.cloud.user.AccountManager;
 import com.cloud.user.UserStatisticsVO;
+import com.cloud.user.UserData;
+import com.cloud.user.UserDataVO;
 import com.cloud.user.dao.UserDao;
+import com.cloud.user.dao.UserDataDao;
 import com.cloud.user.dao.UserStatisticsDao;
 import com.cloud.host.dao.HostDetailsDao;
 import com.cloud.utils.db.SearchBuilder;
@@ -91,6 +97,10 @@ public class UserVmJoinDaoImplTest extends GenericDaoBaseWithTagInformationBaseT
 
     @Mock
     private VMTemplateDao vmTemplateDao;
+    @Mock
+    private UserDataDao userDataDao;
+    @Mock
+    private FtctlLifecyclePolicy ftctlLifecyclePolicy;
     @Mock
     private VolumeDao _volsDao;
     @Mock
@@ -190,6 +200,26 @@ public class UserVmJoinDaoImplTest extends GenericDaoBaseWithTagInformationBaseT
         UserVmResponse response = _userVmJoinDaoImpl.newUserVmResponse(ResponseObject.ResponseView.Full, "virtualmachine", userVmMock,
                 EnumSet.of(ApiConstants.VMDetails.all), null, true, caller);
         Assert.assertEquals("{VAR1=한글, value=1}", response.getUserDataDetails());
+    }
+
+    @Test
+    public void storedUserDataCanReadPolicyOfAnAttachedTemplateWithoutReturningLibraryContent() {
+        VMTemplateVO template = Mockito.mock(VMTemplateVO.class);
+        UserDataVO library = Mockito.mock(UserDataVO.class);
+        Mockito.when(userVmMock.getTemplateId()).thenReturn(templateId);
+        Mockito.when(vmTemplateDao.findByIdIncludingRemoved(templateId)).thenReturn(template);
+        Mockito.when(template.getName()).thenReturn("import placeholder");
+        Mockito.when(template.getUserDataId()).thenReturn(73L);
+        Mockito.when(template.getUserDataOverridePolicy()).thenReturn(UserData.UserDataOverridePolicy.APPEND);
+        Mockito.when(userDataDao.findById(73L)).thenReturn(library);
+        Mockito.when(library.getId()).thenReturn(73L);
+        Mockito.when(library.getParams()).thenReturn("T");
+        Mockito.when(library.getUserData()).thenReturn("template content");
+        Mockito.when(userVmMock.getUserData()).thenReturn("template content");
+
+        Assert.assertEquals(Map.of("status", "AVAILABLE", "name", "import placeholder", "linked", "true",
+                "userdataparams", "T", "userdatapolicy", "APPEND", "matchesdefault", "true", "matchesreference", "false"),
+                _userVmJoinDaoImpl.getUserDataTemplate(userVmMock));
     }
 
     @Test

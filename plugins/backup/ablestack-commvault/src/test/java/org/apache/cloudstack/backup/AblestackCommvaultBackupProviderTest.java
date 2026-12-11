@@ -76,7 +76,7 @@ public class AblestackCommvaultBackupProviderTest {
                 .when(client).validatePlanBackupDestinations("2");
 
         CloudRuntimeException error = assertThrows(CloudRuntimeException.class,
-                () -> provider.importBackupPlan(1L, "7", "2"));
+                () -> provider.importBackupPlan(1L, null, "2"));
 
         assertTrue(error.getMessage().contains("Secondary Copy / Auxiliary Copy"));
         verify(client).validatePlanBackupDestinations("2");
@@ -85,7 +85,7 @@ public class AblestackCommvaultBackupProviderTest {
     }
 
     @Test
-    public void primaryPlanImportValidatesDestinationsBeforeUpdatingThePlanAndHosts() {
+    public void primaryPlanImportDisablesRpoAndAssignsHostsWithoutChangingPlanRetention() {
         AblestackCommvaultClient client = mock(AblestackCommvaultClient.class);
         AblestackCommvaultBackupProvider provider = new AblestackCommvaultBackupProvider() {
             @Override AblestackCommvaultClient getOrCreateClient(Long zoneId, ClientSettings settings) { return client; }
@@ -100,11 +100,10 @@ public class AblestackCommvaultBackupProviderTest {
         when(client.deleteSchedulePolicy("43", "45")).thenReturn(true);
         when(client.getScheduleTaskId("updateRpo", "2")).thenReturn("{\"planType\":2,\"planName\":\"backup\","
                 + "\"planSubtype\":33554437,\"planId\":2,\"entityInfo\":{\"companyId\":0}}");
-        when(client.updatePrimaryBackupDestinationRetention("2", "7")).thenReturn(true);
         when(client.getDefaultBackupSetId("ablecube4")).thenReturn("9");
         when(client.setBackupSet("/", "2", "backup", "33554437", "2", "0", "9")).thenReturn(true);
 
-        assertTrue(provider.importBackupPlan(1L, "7", "2"));
+        assertTrue(provider.importBackupPlan(1L, null, "2"));
 
         InOrder order = inOrder(client);
         order.verify(client).validatePlanBackupDestinations("2");
@@ -112,9 +111,21 @@ public class AblestackCommvaultBackupProviderTest {
         order.verify(client).getSubTaskId("43");
         order.verify(client).deleteSchedulePolicy("43", "45");
         order.verify(client).getScheduleTaskId("updateRpo", "2");
-        order.verify(client).updatePrimaryBackupDestinationRetention("2", "7");
         order.verify(client).getDefaultBackupSetId("ablecube4");
         order.verify(client).setBackupSet("/", "2", "backup", "33554437", "2", "0", "9");
+        verifyNoMoreInteractions(client);
+    }
+
+    @Test
+    public void planRetentionIsConfiguredOnlyThroughTheCommvaultWebUi() {
+        AblestackCommvaultClient client = mock(AblestackCommvaultClient.class);
+        AblestackCommvaultBackupProvider provider = new AblestackCommvaultBackupProvider() {
+            @Override AblestackCommvaultClient getOrCreateClient(Long zoneId, ClientSettings settings) { return client; }
+        };
+        assertFalse(provider.supportsRetentionPlanUpdate());
+        assertThrows(CloudRuntimeException.class, () -> provider.importBackupPlan(1L, "7", "2"));
+        assertThrows(CloudRuntimeException.class, () -> provider.updateBackupPlan(1L, "7", "2"));
+        verifyNoInteractions(client);
     }
 
     @Test
@@ -345,14 +356,14 @@ public class AblestackCommvaultBackupProviderTest {
 
         doThrow(new CloudRuntimeException("DB unavailable")).doNothing().when(detailsDao)
                 .addDetail(1L, "commvault.checkpoint.xml", xml, false);
-        assertThrows(CloudRuntimeException.class, () -> transfer.completed(backup));
+        assertThrows(CloudRuntimeException.class, () -> transfer.prepareStagingRelease(backup));
         assertEquals(null, details.get("commvault.checkpoint.xml"));
-        transfer.completed(backup);
+        transfer.prepareStagingRelease(backup);
         assertEquals(xml, details.get("commvault.checkpoint.xml"));
         // Simulate a lost finalization response: staging is now gone, metadata is durable.
         when(agent.send(eq(14L), any(AblestackCommvaultReadFileCommand.class)))
                 .thenThrow(new CloudRuntimeException("Staging was already removed"));
-        transfer.completed(backup);
+        transfer.prepareStagingRelease(backup);
         verify(agent, times(2)).send(eq(14L), any(AblestackCommvaultReadFileCommand.class));
         verify(detailsDao, times(2)).addDetail(1L, "commvault.checkpoint.xml", xml, false);
     }

@@ -26,6 +26,7 @@ CONFIG_ROOT="${CONFIG_ROOT:-/etc/ablestack/netbackup}"
 MOLD_RESTORE_API_METHOD="${MOLD_RESTORE_API_METHOD:-POST}"
 MOLD_RESTORE_MODE="${MOLD_RESTORE_MODE:-live}"
 MOLD_API_RESPONSE_FORMAT="${MOLD_API_RESPONSE_FORMAT:-json}"
+MOLD_API_SKIP_TLS_VERIFY="${MOLD_API_SKIP_TLS_VERIFY:-true}"
 MOLD_ASYNC_JOB_POLL_INTERVAL="${MOLD_ASYNC_JOB_POLL_INTERVAL:-5}"
 MOLD_ASYNC_JOB_TIMEOUT="${MOLD_ASYNC_JOB_TIMEOUT:-1800}"
 MOLD_URL="${MOLD_URL:-}"
@@ -102,6 +103,7 @@ load_config() {
 
     case "${key}" in
       MOLD_URL) [[ -n "${MOLD_URL}" ]] || MOLD_URL="${value}" ;;
+      MOLD_API_SKIP_TLS_VERIFY) MOLD_API_SKIP_TLS_VERIFY="${value}" ;;
       ADMIN_APIKEY) [[ -n "${ADMIN_APIKEY}" ]] || ADMIN_APIKEY="${value}" ;;
       LOG_FILE) [[ "${LOG_FILE}" == "/var/log/netbackup-mold-restore.log" ]] && LOG_FILE="${value}" ;;
       MOLD_SECRET_FILE) [[ -n "${MOLD_SECRET_FILE}" ]] || MOLD_SECRET_FILE="${value}" ;;
@@ -189,18 +191,23 @@ invoke_mold_api() {
   [[ -z "${extra_params}" ]] || api_params="${api_params}&${extra_params}"
   api_params="$(build_api_params "${command_name}" "${api_params}")"
   signed_url="$(build_signed_url "${api_params}")"
+  # Match the preflight and backup hooks for temporary Host-to-Mold HTTPS calls.
+  local curl_args=(--silent --show-error)
+  if [[ "${MOLD_API_SKIP_TLS_VERIFY}" == "true" && "${signed_url}" == https://* ]]; then
+    curl_args+=(--insecure)
+  fi
   # Ownership inventories for a VM with many disks can exceed the HTTP URI
   # limit. The already-signed parameters have the same API meaning in a POST
   # form body; never truncate a proof to fit the URL.
   if [[ "${method}" == "POST" && ${#signed_url} -gt 4096 ]]; then
-    response="$(curl -sS -X POST \
+    response="$(curl "${curl_args[@]}" -X POST \
       -H 'Accept: application/json' \
       -H 'Content-type: application/x-www-form-urlencoded' \
       --data-binary "${signed_url#*\?}" \
       -w '\n%{http_code}' \
       "${signed_url%%\?*}" 2>&1)"
   else
-    response="$(curl -sS -X "${method}" \
+    response="$(curl "${curl_args[@]}" -X "${method}" \
       -H 'Accept: application/json' \
       -H 'Content-type: application/x-www-form-urlencoded' \
       -w '\n%{http_code}' \

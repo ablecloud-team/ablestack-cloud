@@ -848,7 +848,7 @@
               <template #title>{{ $t('label.memory') }}</template>
               <font-awesome-icon :icon="['fa-solid', 'fa-memory']" class="resource-icon" />
             </a-tooltip>
-            <span class="resource-value">{{ record.memory }} MB</span>
+            <span class="resource-value">{{ $route.meta.name === 'vm' ? formatAllocatedMemory(record.memory) : `${record.memory} MB` }}</span>
           </span>
         </div>
       </template>
@@ -2718,6 +2718,12 @@ export default {
     },
     hasValue (value) {
       return value !== undefined && value !== null && value !== ''
+    },
+    formatAllocatedMemory (memoryMb) {
+      const memoryGb = Number(memoryMb) / 1024
+      const useTb = memoryGb >= 1024
+      const value = useTb ? memoryGb / 1024 : memoryGb
+      return `${Number(value.toFixed(3))} ${useTb ? 'TB' : 'GB'}`
     },
     getRemainingLeaseText (leaseDuration) {
       if (leaseDuration > 0) {

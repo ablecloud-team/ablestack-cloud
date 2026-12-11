@@ -841,6 +841,56 @@ public class ThirdPartyBackupArtifactPersistenceTest {
     }
 
     @Test
+    public void recoveredCompletedMetadataPersistsTheLogicalBackupWithoutResubmission() throws Exception {
+        prepare("ablestack-veeam");
+        ThirdPartyBackupManifest.Artifact volume = manifest.getCurrentArtifacts().get(0);
+        volume.jobId = "volume-session";
+        volume.externalId = "volume-point";
+        volume.completed = true;
+        ThirdPartyBackupManifest.Artifact metadata = new ThirdPartyBackupManifest.Artifact();
+        metadata.backupUuid = JOB_ID;
+        metadata.path = backup.getExternalId();
+        metadata.sourceHost = "host";
+        metadata.submissionPending = true;
+        manifest.setMetadata(metadata);
+        persisted.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        loaded.put(ThirdPartyBackupManifest.DETAIL_KEY, manifest.toJson());
+        String request = new Gson().toJson(Map.of("index", 1, "metadata", true, "backupUuid", JOB_ID,
+                "artifact", metadata));
+        when(agentManager.send(eq(HOST_ID), any(AblestackVolumeStagingCommand.class))).thenAnswer(invocation -> {
+            AblestackVolumeStagingCommand command = invocation.getArgument(1);
+            return new Answer(command, true, "STATUS".equals(command.getAction()) ? request : "ok");
+        });
+        ThirdPartyBackupVolumeService.Transfer transfer = mock(ThirdPartyBackupVolumeService.Transfer.class);
+        when(transfer.ready()).thenReturn(true);
+        when(transfer.recover(any(), eq(true))).thenAnswer(invocation -> {
+            ThirdPartyBackupManifest.Artifact requested = invocation.getArgument(0);
+            ThirdPartyBackupManifest.Artifact recovered = new Gson().fromJson(new Gson().toJson(requested),
+                    ThirdPartyBackupManifest.Artifact.class);
+            recovered.jobId = "metadata-session";
+            recovered.externalId = "metadata-point";
+            recovered.completed = true;
+            recovered.externalTerminal = true;
+            return recovered;
+        });
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(Mockito.anyInt())).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = Mockito.mockStatic(GlobalLock.class);
+                MockedStatic<Transaction> transactions = Mockito.mockStatic(Transaction.class)) {
+            locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
+            transactions.when(() -> Transaction.execute(Mockito.<TransactionCallback<Boolean>>any()))
+                    .thenAnswer(invocation -> invocation.<TransactionCallback<Boolean>>getArgument(0).doInTransaction(null));
+            assertTrue(service.reconcile(backup, host, transfer));
+        }
+        ThirdPartyBackupManifest saved = ThirdPartyBackupManifest.fromJson(persisted.get(ThirdPartyBackupManifest.DETAIL_KEY));
+        verify(transfer).recover(any(), eq(true));
+        assertTrue(saved.isComplete());
+        saved.validate(true);
+        assertEquals("metadata-point", persisted.get("ablestack.veeam.restore.point.id"));
+        verify(transfer, never()).backup(any(), eq(true));
+    }
+
+    @Test
     public void failedMetadataTransactionDoesNotPublishCompletionOrExternalId() throws Exception {
         prepare("ablestack-commvault");
         String original = loaded.get(ThirdPartyBackupManifest.DETAIL_KEY);

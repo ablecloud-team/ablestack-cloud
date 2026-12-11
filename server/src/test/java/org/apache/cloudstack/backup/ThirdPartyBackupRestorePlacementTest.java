@@ -32,6 +32,9 @@ import com.cloud.utils.exception.CloudRuntimeException;
 import com.cloud.vm.VirtualMachine;
 import com.google.gson.Gson;
 import org.apache.cloudstack.backup.dao.BackupDetailsDao;
+import org.apache.cloudstack.framework.config.ConfigKey;
+import org.apache.cloudstack.framework.config.impl.ConfigDepotImpl;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
@@ -59,9 +62,17 @@ public class ThirdPartyBackupRestorePlacementTest {
     private final List<BackupDetailVO> jobs = new ArrayList<>();
     private HostVO first;
     private HostVO second;
+    private ConfigDepotImpl originalDepot;
+    private ConfigDepotImpl depot;
 
     @Before
     public void setup() {
+        originalDepot = (ConfigDepotImpl) ReflectionTestUtils.getField(BackupManager.ThirdPartyStagingConcurrentHost, "s_depot");
+        depot = mock(ConfigDepotImpl.class);
+        ConfigKey.init(depot);
+        limit(BackupManager.ThirdPartyStagingConcurrentHost, 1);
+        limit(BackupManager.ThirdPartyStagingConcurrentCluster, 10);
+        limit(BackupManager.ThirdPartyStagingConcurrentTotal, 10);
         ReflectionTestUtils.setField(service, "stagingService", staging);
         ReflectionTestUtils.setField(service, "hostDao", hosts);
         ReflectionTestUtils.setField(service, "poolHostDao", pools);
@@ -77,11 +88,19 @@ public class ThirdPartyBackupRestorePlacementTest {
         second = host(2L);
     }
 
+    @After
+    public void restoreConfig() { ConfigKey.init(originalDepot); }
+
+    private void limit(ConfigKey<Integer> key, int value) {
+        when(depot.getConfigStringValue(key.key(), ConfigKey.Scope.Global, null)).thenReturn(String.valueOf(value));
+    }
+
     private HostVO host(long id) {
         HostVO host = mock(HostVO.class);
         when(host.getId()).thenReturn(id);
         when(host.getName()).thenReturn("ablecube" + id);
         when(host.getDataCenterId()).thenReturn(1L);
+        when(host.getClusterId()).thenReturn(10L);
         when(host.getStatus()).thenReturn(Status.Up);
         when(host.getResourceState()).thenReturn(ResourceState.Enabled);
         when(host.getHypervisorType()).thenReturn(HypervisorType.KVM);
@@ -93,6 +112,7 @@ public class ThirdPartyBackupRestorePlacementTest {
     private void job(long hostId, String state) {
         ThirdPartyBackupAdmission.Entry entry = new ThirdPartyBackupAdmission.Entry();
         entry.hostId = hostId;
+        entry.clusterId = hosts.findById(hostId).getClusterId();
         entry.operation = "RESTORE";
         entry.state = state;
         jobs.add(new BackupDetailVO(jobs.size() + 1L, ThirdPartyBackupAdmission.RESTORE_KEY, new Gson().toJson(entry), false));
@@ -130,6 +150,32 @@ public class ThirdPartyBackupRestorePlacementTest {
         job(2L, "WAITING");
         job(2L, "WAITING");
         assertSame(second, select("ablestack-netbackup"));
+    }
+
+    @Test
+    public void aClusterLimitPrefersAnotherClusterEvenWhenTheFirstHostHasAnAvailableSlot() {
+        limit(BackupManager.ThirdPartyStagingConcurrentHost, 2);
+        limit(BackupManager.ThirdPartyStagingConcurrentCluster, 1);
+        when(second.getClusterId()).thenReturn(20L);
+        job(1L, "ADMITTED");
+        job(2L, "WAITING");
+        job(2L, "WAITING");
+        for (String provider : List.of("ablestack-netbackup", "ablestack-veeam", "ablestack-commvault")) {
+            assertSame(second, select(provider));
+        }
+    }
+
+    @Test
+    public void aGlobalLimitRanksEligibleWorkersByQueueWhenEveryClusterIsBusy() {
+        limit(BackupManager.ThirdPartyStagingConcurrentTotal, 1);
+        when(second.getClusterId()).thenReturn(20L);
+        job(1L, "ADMITTED");
+        job(2L, "WAITING");
+        job(2L, "WAITING");
+        for (String provider : List.of("ablestack-netbackup", "ablestack-veeam", "ablestack-commvault")) {
+            assertSame(first, select(provider));
+            assertSame(second, service.selectRestoreHost(vm, provider, List.of(10L), null, 100L, host -> host.getId() == 2L));
+        }
     }
 
     @Test

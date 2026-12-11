@@ -134,6 +134,7 @@
 .mold-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .mold-form-full { grid-column: ~"1 / -1"; }
 /* Keep vertical grid fields stacked when AntD applies mobile column flex-basis. */
+.create-wizard-scroll-layout .ant-form-vertical .mold-form-grid > .ant-form-item,
 .mold-form-dialog.ant-form-vertical .mold-form-grid > .ant-form-item {
   flex-wrap: nowrap;
   > .ant-form-item-label,
@@ -164,12 +165,19 @@ body .mold-dialog.network-rule-dialog .form__item--full { grid-column: ~"1 / -1"
 .kubernetes-wizard-steps { flex: 0 0 auto; margin-bottom: 24px; }
 .kubernetes-wizard-body { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 24px; align-items: start; }
 .kubernetes-wizard-main { min-width: 0; }
+.kubernetes-wizard-main .kubernetes-owner-fields { display: contents; }
 .kubernetes-create-summary { border-left: 1px solid var(--ui-border); padding-left: 22px; color: var(--ui-text-primary); }
 .kubernetes-create-summary .network-form-group-label { margin-top: 0; }
 .kubernetes-summary-name { display: flex; gap: 12px; align-items: center; font-weight: 600; overflow-wrap: anywhere; }
 .kubernetes-summary-name .anticon { font-size: 28px; }
 .kubernetes-summary-item { margin-bottom: 18px; overflow-wrap: anywhere; }
 .kubernetes-summary-item strong { display: block; margin-bottom: 6px; }
+.mold-dialog .kubernetes-create-review {
+  .ant-descriptions-view > table { table-layout: fixed; }
+  .ant-descriptions-item-label { width: 34%; min-width: 0; }
+  .ant-descriptions-item-label,
+  .ant-descriptions-item-content { overflow-wrap: anywhere; }
+}
 .kubernetes-summary-mobile { display: none; }
 .kubernetes-scale-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
 .kubernetes-scale-summary .ant-card-body { padding: 12px; color: var(--ui-text-primary); }
@@ -182,6 +190,77 @@ body .mold-dialog.network-rule-dialog .form__item--full { grid-column: ~"1 / -1"
   .kubernetes-summary-mobile .kubernetes-create-summary { padding: 12px 0 0; border-left: 0; max-height: 180px; overflow: auto; }
   .kubernetes-wizard-steps { max-height: 100px; overflow: auto; }
   .kubernetes-scale-summary { grid-template-columns: 1fr; }
+}
+
+.mold-dialog .ant-modal-body:has(.create-wizard-scroll-layout) {
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+
+  > .mold-dialog-focus-content,
+  > .form-layout,
+  .form-layout > .ant-spin-nested-loading,
+  .form-layout > .ant-spin-nested-loading > .ant-spin-container {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+.create-wizard-scroll-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: calc(100dvh - 180px);
+  max-height: calc(100dvh - 180px);
+
+  .kubernetes-wizard-body {
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    overflow: clip;
+  }
+
+  .kubernetes-wizard-step-viewport {
+    flex: 0 0 auto;
+    overflow: auto;
+    margin-bottom: 24px;
+    padding: 2px;
+
+    .kubernetes-wizard-steps {
+      min-width: 100%;
+      width: max-content;
+      max-height: none;
+      margin-bottom: 0;
+      overflow: visible;
+    }
+  }
+
+  .kubernetes-wizard-main,
+  .resource-create-summary-viewport,
+  .resource-create-mobile-summary {
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .kubernetes-wizard-main { align-content: start; padding-inline-end: 8px; }
+  .resource-create-summary-viewport { padding-inline-end: 6px; }
+  .resource-create-mobile-summary { max-height: 180px; }
+  .resource-create-mobile-summary .kubernetes-create-summary { max-height: none; overflow: visible; }
+}
+
+@media (max-width: 765px) {
+  .create-wizard-scroll-layout .kubernetes-wizard-step-viewport { max-height: 100px; }
+  .create-wizard-scroll-layout .kubernetes-wizard-step-viewport .ant-steps-vertical { width: 100%; min-width: 0; }
+  .create-wizard-scroll-layout .kubernetes-wizard-main { height: 100%; }
+  .create-wizard-scroll-layout .resource-create-summary-viewport { display: none; }
+}
+
+@media (max-width: 576px) {
+  .create-wizard-scroll-layout {
+    height: calc(100dvh - 160px);
+    max-height: calc(100dvh - 160px);
+  }
 }
 
 .mold-dialog .action-button { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }

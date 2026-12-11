@@ -1,21 +1,20 @@
-<!--
-  Licensed to the Apache Software Foundation (ASF) under one
-  or more contributor license agreements.  See the NOTICE file
-  distributed with this work for additional information
-  regarding copyright ownership.  The ASF licenses this file
-  to you under the Apache License, Version 2.0 (the
-  "License"); you may not use this file except in compliance
-  with the License.  You may obtain a copy of the License at
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
 
-  http://www.apache.org/licenses/LICENSE-2.0
-
-  Unless required by applicable law or agreed to in writing,
-  software distributed under the License is distributed on an
-  "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
-  KIND, either express or implied.  See the License for the
-  specific language governing permissions and limitations
-  under the License.
--->
 <template>
   <teleport to="body">
     <div
@@ -94,14 +93,19 @@ export default {
     document.addEventListener('keydown', this.handleKeydown)
     window.addEventListener('resize', this.close)
     window.addEventListener('scroll', this.handleWindowScroll, true)
+    if (typeof ResizeObserver !== 'undefined') {
+      this.menuResizeObserver = new ResizeObserver(this.clampToViewport)
+      this.menuResizeObserver.observe(this.$refs.menu)
+    }
     this.$nextTick(() => {
       this.clampToViewport()
       const first = this.$refs.menu?.querySelector('[role="menuitem"]:not([aria-disabled="true"])')
-      if (first) first.focus()
+      if (first) first.focus({ preventScroll: true })
     })
   },
   beforeUnmount () {
-    if (this.previousFocus?.isConnected) this.previousFocus.focus()
+    if (this.menuResizeObserver) this.menuResizeObserver.disconnect()
+    if (this.previousFocus?.isConnected) this.previousFocus.focus({ preventScroll: true })
     document.removeEventListener('pointerdown', this.handleDocumentPointerDown, true)
     document.removeEventListener('keydown', this.handleKeydown)
     window.removeEventListener('resize', this.close)
@@ -131,9 +135,12 @@ export default {
       const menu = this.$refs.menu
       if (!menu) return
       const rect = menu.getBoundingClientRect()
-      this.resolvedPosition = {
+      const clampedPosition = {
         x: Math.max(VIEWPORT_PADDING, Math.min(this.position.x, (document.documentElement.clientWidth || window.innerWidth) - rect.width - VIEWPORT_PADDING)),
         y: Math.max(VIEWPORT_PADDING, Math.min(this.position.y, (document.documentElement.clientHeight || window.innerHeight) - rect.height - VIEWPORT_PADDING))
+      }
+      if (clampedPosition.x !== this.resolvedPosition.x || clampedPosition.y !== this.resolvedPosition.y) {
+        this.resolvedPosition = clampedPosition
       }
     }
   }

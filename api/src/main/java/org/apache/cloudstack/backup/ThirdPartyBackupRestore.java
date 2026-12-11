@@ -19,6 +19,12 @@ package org.apache.cloudstack.backup;
 
 import java.util.List;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+
 /** Persisted restore destination and exact catalog selections, independent of the source Host. */
 public final class ThirdPartyBackupRestore {
     public static final String PLAN_KEY = "thirdparty.volume.restore.plan";
@@ -91,6 +97,29 @@ public final class ThirdPartyBackupRestore {
         /** Exact restored file/directory; providers restore its basename into its parent. */
         public String destination;
         public ThirdPartyBackupManifest.Artifact artifact;
+    }
+
+    public static boolean matchesRequestJson(Request expected, String actualJson) {
+        if (expected == null || actualJson == null) {
+            return false;
+        }
+        try {
+            Gson gson = new Gson();
+            JsonElement actual = JsonParser.parseString(actualJson);
+            if (!actual.isJsonObject()) {
+                return false;
+            }
+            JsonObject artifact = actual.getAsJsonObject().getAsJsonObject("artifact");
+            if (artifact != null) {
+                JsonElement days = artifact.get("retentionDays");
+                if (days != null && (days.isJsonNull() || days.isJsonPrimitive() && "0".equals(days.getAsString()))) {
+                    artifact.remove("retentionDays");
+                }
+            }
+            return gson.toJsonTree(expected).equals(actual);
+        } catch (JsonParseException | IllegalStateException e) {
+            return false;
+        }
     }
 
     /** Each attempt keeps its original worker/destination even after a later attempt starts. */

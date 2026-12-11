@@ -716,7 +716,7 @@ final class LibvirtAblestackVolumeRestoreHelper {
                 throw new CloudRuntimeException("Volume restore interrupted", e);
             }
         }
-        if (!new Gson().toJson(request).equals(Files.readString(acknowledgment))) {
+        if (!ThirdPartyBackupRestore.matchesRequestJson(request, Files.readString(acknowledgment))) {
             throw new CloudRuntimeException("Restore transfer acknowledgment does not match its request");
         }
         transferUncertain = false;

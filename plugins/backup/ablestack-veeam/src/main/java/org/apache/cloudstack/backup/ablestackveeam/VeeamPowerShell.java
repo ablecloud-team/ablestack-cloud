@@ -76,6 +76,7 @@ final class VeeamPowerShell {
         String path = "$path=Join-Path ([IO.Path]::GetTempPath()) '" + fileName + "'\n";
         byte[] bytes = script.getBytes(StandardCharsets.UTF_8);
         String digest = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes));
+        boolean invocationAttempted = false;
         try {
             for (int offset = 0; offset < bytes.length; offset += SCRIPT_CHUNK_BYTES) {
                 int end = Math.min(offset + SCRIPT_CHUNK_BYTES, bytes.length);
@@ -96,25 +97,30 @@ final class VeeamPowerShell {
                 }
             }
             String invoke = path
+                    + "try {\n"
                     + "$bytes=[IO.File]::ReadAllBytes($path)\n"
                     + "$hash=[Security.Cryptography.SHA256]::Create()\n"
                     + "try { $digest=[Convert]::ToBase64String($hash.ComputeHash($bytes)) } finally { $hash.Dispose() }\n"
                     + "if ($bytes.Length -ne " + bytes.length + " -or $digest -cne '" + digest
                     + "') { throw 'PowerShell staged script verification failed' }\n"
                     + "$script=[Text.Encoding]::UTF8.GetString($bytes)\n"
-                    + "Remove-Item -LiteralPath $path -Force -ErrorAction Stop\n"
+                    + "} finally { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop } }\n"
                     + "& ([ScriptBlock]::Create($script))";
             // Once invocation is attempted, a lost response cannot justify resubmission.
+            // The invocation removes its own staged file before running; another SSH cleanup can outlive it.
+            invocationAttempted = true;
             return executor.execute(command(executable, transportScript(invoke)));
         } finally {
-            try {
-                Pair<Boolean, String> cleanup = executor.execute(command(executable, transportScript(path
-                        + "if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }")));
-                if (cleanup == null || !Boolean.TRUE.equals(cleanup.first())) {
-                    logger.warn("Unable to confirm Veeam PowerShell temporary script cleanup [{}]", fileName);
+            if (!invocationAttempted) {
+                try {
+                    Pair<Boolean, String> cleanup = executor.execute(command(executable, transportScript(path
+                            + "if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }")));
+                    if (cleanup == null || !Boolean.TRUE.equals(cleanup.first())) {
+                        logger.warn("Unable to confirm Veeam PowerShell temporary script cleanup [{}]", fileName);
+                    }
+                } catch (Exception e) {
+                    logger.warn("Unable to clean up Veeam PowerShell temporary script [{}]: {}", fileName, e.getMessage());
                 }
-            } catch (Exception e) {
-                logger.warn("Unable to clean up Veeam PowerShell temporary script [{}]: {}", fileName, e.getMessage());
             }
         }
     }

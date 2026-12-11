@@ -1989,6 +1989,7 @@ export default {
       if (!isVmIdentityRoute(this.$route) || !this.currentAction.component || this.currentAction.selfManagedDialog) return ''
       switch (this.currentAction.api) {
         case 'cloneVirtualMachine': return 'xl'
+        case 'assignVirtualMachine': return 'md'
         case 'scaleVirtualMachine':
         case 'migrateVirtualMachine':
         case 'restoreVirtualMachine': return 'lg'
