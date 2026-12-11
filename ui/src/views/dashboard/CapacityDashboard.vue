@@ -176,12 +176,15 @@
         <template #title>
           <div class="center">
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
-            <a-switch
-              :checked-children="$t('label.allocated') + ' ' + $t('label.capacity')"
-              :un-checked-children="$t('label.used') + ' ' + $t('label.capacity')"
-              v-model:checked="this.displayAllocatedCompute"
-              @change="val => { this.displayAllocatedCompute = val }"
-            />
+            <a-radio-group
+              v-model:value="displayAllocatedCompute"
+              :aria-label="$t('label.compute') + ' ' + $t('label.capacity')"
+              size="small"
+              button-style="solid"
+            >
+              <a-radio-button :value="false">{{ $t('label.used') }} {{ $t('label.capacity') }}</a-radio-button>
+              <a-radio-button :value="true">{{ $t('label.allocated') }} {{ $t('label.capacity') }}</a-radio-button>
+            </a-radio-group>
           </div>
         </template>
         <div>
