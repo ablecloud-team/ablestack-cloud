@@ -185,11 +185,19 @@
               <a-radio-button :value="false">{{ $t('label.dashboard.compute.capacity.used') }}</a-radio-button>
               <a-radio-button :value="true">{{ $t('label.dashboard.compute.capacity.allocated') }}</a-radio-button>
             </a-radio-group>
-            <a-tooltip :trigger="['hover', 'focus']">
+            <a-tooltip :trigger="['hover', 'focus']" :overlay-style="{ maxWidth: '320px' }">
               <template #title>
                 <div class="capacity-tooltip">
-                  <span><strong>{{ $t('label.dashboard.compute.capacity.used') }}</strong><br>{{ $t('message.dashboard.compute.capacity.used') }}</span>
-                  <span><strong>{{ $t('label.dashboard.compute.capacity.allocated') }}</strong><br>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
+                  <div class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.dashboard.compute.capacity.used') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.used') }}</span>
+                  </div>
+                  <div class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.dashboard.compute.capacity.allocated') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
+                  </div>
+                  <hr class="compute-capacity-tooltip-divider">
+                  <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
                   <span v-if="computeCapacityTypes.includes('GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
                 </div>
               </template>
@@ -733,6 +741,19 @@ export default {
 .capacity-tooltip {
   display: grid;
   gap: 8px;
+}
+
+.compute-capacity-tooltip-item {
+  display: grid;
+  gap: 4px;
+}
+
+.compute-capacity-tooltip-divider {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid currentColor;
+  opacity: 0.3;
 }
 
 .capacity-info {
