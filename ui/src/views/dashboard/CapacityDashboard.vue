@@ -200,7 +200,6 @@
                   </div>
                   <hr class="compute-capacity-tooltip-divider">
                   <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
-                  <span v-if="computeCapacityBars.some(bar => bar.type === 'CPU_CORE')">{{ $t('message.dashboard.compute.capacity.cores') }}</span>
                   <span v-if="computeCapacityBars.some(bar => bar.type === 'GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
                 </div>
               </template>
@@ -405,7 +404,6 @@ export default {
       zones: [],
       zoneSelected: {},
       statsMap: {},
-      physicalCompute: null,
       admissionMode: null,
       displayAllocatedCompute: false,
       data: {
@@ -447,10 +445,9 @@ export default {
       const amountLabel = this.displayAllocatedCompute ? 'label.allocated' : 'label.used'
       return bars.map(({ type, label }) => {
         const stat = this.statsMap[type]
-        const measured = !this.displayAllocatedCompute && (type === 'CPU' || type === 'MEMORY')
-        if (!measured && !stat) return null
-        // listCapacity already applies each cluster's overcommit ratio to the allocation denominator.
-        const { value, total } = measured ? (this.physicalCompute?.totals?.[type] || {}) : { value: stat[field], total: stat.capacitytotal }
+        if (!stat) return null
+        const value = stat[field]
+        const total = stat.capacitytotal
         const available = Number.isFinite(value) && Number.isFinite(total) && total > 0
         return {
           type,
@@ -460,7 +457,7 @@ export default {
           total,
           available,
           percent: available ? 100 * value / total : 0,
-          reason: measured ? (this.physicalCompute?.reason || 'label.capacity.admission.state.missing') : 'label.dashboard.compute.capacity.unavailable'
+          reason: 'label.dashboard.compute.capacity.unavailable'
         }
       }).filter(Boolean)
     },
@@ -476,9 +473,6 @@ export default {
     this.fetchData()
   },
   watch: {
-    dashboardScope () {
-      this.physicalCompute = null
-    },
     '$route' (to, from) {
       if (to.name === 'dashboard') {
         this.fetchData()
@@ -538,61 +532,12 @@ export default {
       this.listAlerts()
       this.listEvents()
     },
-    summarizePhysicalCompute (clusters) {
-      const selected = clusters.filter(cluster => cluster.allocationstate !== 'Disabled')
-        .map(cluster => cluster.capacityadmission)
-      // A disconnected host is excluded from eligiblehosts, including when the entire cluster is offline.
-      if (selected.some(observation => observation?.reason === 'AGENT_CONNECTION_LOST')) {
-        return { reason: 'label.dashboard.compute.agent.connection.failed' }
-      }
-      const observations = selected.filter(observation => observation?.eligiblehosts !== 0)
-      if (observations.some(observation => observation?.state === 'PARTIAL')) {
-        return { reason: 'label.capacity.admission.state.partial' }
-      }
-      if (!observations.length) return { reason: 'label.capacity.admission.state.missing' }
-
-      const totals = { CPU: { value: 0, total: 0 }, MEMORY: { value: 0, total: 0 } }
-      for (const observation of observations) {
-        if (observation?.state !== 'READY') return { reason: 'label.capacity.admission.state.missing' }
-        const { physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused } = observation
-        if (![physicalcpu, physicalcpuused, physicalmemory, physicalmemoryused].every(Number.isFinite)) {
-          return { reason: 'label.capacity.admission.state.missing' }
-        }
-        totals.CPU.value += physicalcpuused
-        totals.CPU.total += physicalcpu
-        totals.MEMORY.value += physicalmemoryused
-        totals.MEMORY.total += physicalmemory
-      }
-      return { totals }
-    },
-    async listClusterCapacity (zone, capacities) {
-      const clusters = new Map()
-      for (let page = 1; ; page++) {
-        let response
-        await this.readDashboard('listClusters', { zoneid: zone.id, page, pagesize: 100 }, json => {
-          response = json?.listclustersresponse
-        })
+    listClusterCount (zone, capacities) {
+      return this.readDashboard('listClusters', { zoneid: zone.id, page: 1, pagesize: 1 }, json => {
         if (capacities !== this.statsMap) return
-        if (!response) {
-          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
-          return
-        }
-        const entries = response.cluster || []
-        const count = response.count ?? entries.length
-        this.data.clusters = count
-        const previousSize = clusters.size
-        for (const cluster of entries) {
-          clusters.set(cluster.id, cluster)
-        }
-        if (clusters.size >= count) {
-          this.physicalCompute = this.summarizePhysicalCompute([...clusters.values()])
-          return
-        }
-        if (clusters.size === previousSize) {
-          this.physicalCompute = { reason: 'label.dashboard.compute.read.failed' }
-          return
-        }
-      }
+        const response = json?.listclustersresponse
+        this.data.clusters = response?.count ?? response?.cluster?.length ?? 0
+      })
     },
     listCapacity (zone, latest, capacities) {
       return this.readDashboard('listCapacity', { zoneid: zone.id, fetchlatest: latest }, json => {
@@ -612,13 +557,12 @@ export default {
     },
     updateData (zone, latest = false) {
       this.statsMap = {}
-      this.physicalCompute = null
       this.capacityLoading = true
       const capacities = this.statsMap
       const zones = zone.id ? [zone] : this.zones.slice(1)
       Promise.all([
         ...zones.map(item => this.listCapacity(item, latest, capacities)),
-        this.listClusterCapacity(zone, capacities)
+        this.listClusterCount(zone, capacities)
       ]).finally(() => {
         if (capacities === this.statsMap) this.capacityLoading = false
       })
