@@ -200,7 +200,10 @@
                   </div>
                   <hr class="compute-capacity-tooltip-divider">
                   <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
-                  <span v-if="computeCapacityBars.some(bar => bar.type === 'GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                  <div v-if="computeCapacityBars.some(bar => bar.type === 'GPU')" class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.gpu') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                  </div>
                 </div>
               </template>
               <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.compute.capacity.help')">
