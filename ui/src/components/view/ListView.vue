@@ -78,11 +78,11 @@
       <TableOverflowText v-else-if="isUsageList || (kmsTable && column.key !== 'filtercolumn')" :text="column.title" />
       <span v-else-if="isVmMainList && column.key === 'qemuagentversion'" class="vm-agent-column-heading">
         <TableOverflowText :text="column.title" />
-        <keyboard-tooltip :title="$t('message.qemuagentversion.description')" placement="top">
+        <keyboard-tooltip :title="$t('message.qemuagentstatus.description')" placement="top">
           <button
             type="button"
             class="vm-agent-column-help"
-            :aria-label="$t('label.qemuagentversion.help')"
+            :aria-label="$t('label.qemuagentstatus.help')"
             @click.stop
             @keydown.enter.stop
             @keydown.space.stop
@@ -830,7 +830,8 @@
       </template>
       <template v-if="column.key === 'qemuagentversion'">
         <a-badge v-if="text === 'Not Installed'" status="error" :text="$t('label.state.qemuagentversion.notinstalled')" />
-        <a-badge v-else-if="text" status="success" :text="text" />
+        <a-badge v-else-if="text" status="success" :text="isVmMainList ? $t('label.state.qemuagentversion.installed') : text" />
+        <span v-else-if="isVmMainList">—</span>
       </template>
       <template v-if="column.key === 'resources'">
         <span v-if="$route.meta.name === 'kubernetes' && record.clustertype === 'ExternalManaged'">N/A</span>

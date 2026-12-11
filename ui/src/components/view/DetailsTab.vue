@@ -181,6 +181,9 @@
           <a-tooltip v-if="$route.meta.name === 'volume' && item === 'physicalsize'" :title="$t('message.volume.physicalsize.meaning')" :trigger="['hover', 'focus']" placement="top">
             <span tabindex="0" :aria-label="$t('message.volume.physicalsize.meaning')" style="margin-left: 8px"><info-circle-outlined /></span>
           </a-tooltip>
+          <a-tooltip v-if="$route.meta.name === 'vm' && item === 'qemuagentversion'" :title="$t('message.qemuagentversion.description')" :trigger="['hover', 'focus']" placement="top">
+            <span tabindex="0" :aria-label="$t('label.qemuagentversion.help')" style="margin-left: 8px"><info-circle-outlined /></span>
+          </a-tooltip>
           <br/>
           <S2sGatewayValue v-if="$route.meta.name === 's2svpn'" :resource="dataResource" :field="item" />
           <public-ip-detail-value v-else-if="$route.meta.name === 'publicip' && publicIpDetailFields.includes(item)" :resource="dataResource" :field="item" />
