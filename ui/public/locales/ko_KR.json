@@ -6138,6 +6138,7 @@
   "message.alert.qemuagentversion": "해당 가상머신은 에이전트가 설치되지 않은 상태입니다.",
   "label.state.qemuagentversion.notinstalled": "미설치",
   "label.state.qemuagentversion.installed": "설치",
+  "label.state.qemuagentversion.noversion": "버전 정보 없음",
   "label.deploy.vm.number": "생성할 가상머신 수",
   "message.deploy.vm.number": "네트워크의 IP 또는 Mac 주소를 입력한 경우 1개의 가상머신만 생성이 가능합니다.",
   "label.create.type.rbd.image": "볼륨 생성",
