@@ -21,7 +21,7 @@ under the License.
 ## 범위와 원칙
 
 - 실행 중인 KVM VM 및 정상 연결된 호스트만 할당한다. HA VM은 외부 IPMI 전원 제어와 충돌하므로 제외한다.
-- Europa는 Cloud가 중지 시 제거한 libvirt 도메인을 IPMI로 재생성하지 않는다. 중지·이동·삭제·복원 및 HA 활성화 전에 VBMC를 제거한다. 안정적인 이동/HA endpoint는 #1161 범위다.
+- Europa는 Cloud가 중지 시 제거한 libvirt 도메인을 IPMI로 재생성하지 않는다. Mold에서 시작·중지·이동·삭제·복원 및 HA 활성화 전에 VBMC를 제거한다. 안정적인 이동/HA endpoint는 #1161 범위다.
 - 테스트는 31번 클러스터이며 허용 IPMI 클라이언트 대역은 운영자가 지정한 `10.10.0.0/16`이다. 제품 기본값은 `127.0.0.1/32`로 외부 접근을 열지 않는다.
 - 방화벽은 **firewalld + iptables backend**를 전제로 한다. 중지된 테스트 서비스는 활성화한다. 제품은 다른 backend로 자동 전환하지 않는다.
 
@@ -45,10 +45,16 @@ under the License.
 ## 호스트 구현
 
 - 기존 관리 외 vbmcd와 분리된 daemon/config/제어 포트를 사용한다. systemd가 관리하며 재부팅 시 소유한 endpoint만 복구한다.
-- 호스트 로컬 flock과 토큰으로 다른 할당의 endpoint를 삭제하지 않는다. libvirt UUID가 변경되거나 도메인이 사라지면 해당 endpoint를 중지한다.
+- 호스트 로컬 flock과 토큰으로 다른 할당의 endpoint를 삭제하지 않는다. libvirt UUID가 바뀌거나 도메인 부재의 원인을 확인할 수 없으면 해당 endpoint를 중지한다.
 - firewalld direct 규칙을 permanent/runtime에 각각 적용한다. 목적지 주소·UDP 포트별로 허용 대역 외 DROP을 먼저, 허용 대역 ACCEPT를 다음에 적용한다. 기존 ABLESTACK 서비스의 광역 포트 허용보다 앞서 적용된다.
 - 전체 방화벽 reload/flush를 수행하지 않는다. 이미 열린 다른 서비스와 libvirt 규칙은 유지한다. firewalld 중지 시 전용 daemon도 중지한다.
 - 프로세스·포트·구성 삭제를 확인하고 소유 방화벽 규칙을 제거한 뒤 manifest를 삭제한다. 어느 단계든 불확실하면 identity를 남겨 재시도한다.
+
+## IPMI 전원 차단 확인 (#2219)
+
+Cloud 소유 데몬은 할당된 이름, 포트, 주소와 libvirt UUID를 확인한 뒤 전원을 끈다. 같은 도메인이 실행 중이지 않음을 확인하면 해당 할당의 전원 차단 기록을 저장한다. 일시적 도메인이 이름과 UUID 모두로 조회되지 않을 때 이 기록이 일치해야 IPMI에 꺼짐 상태를 응답한다. libvirt 연결 실패나 도메인 이름·UUID 불일치는 꺼짐으로 처리하지 않는다. 상태 확인과 주기 점검은 전원 차단이 확인된 접속점을 유지하고, 할당을 해제하면 기록도 제거한다.
+
+Pacemaker에서는 외부 전원 차단을 사용하는 시나리오에 off 동작을 지정한다. VM을 다시 시작할 때는 Mold에서 접속점을 해제한 뒤 시작한다. 같은 VM에 다시 펜싱을 적용하려면 새 접속점을 할당한다. 모든 관리 서버에 시작 제한을 배포한 뒤 KVM 호스트의 Cloud 소유 데몬을 업데이트한다. 호스트 초기 설정과 기존 유닛 교체는 /usr/share/cloudstack-common/scripts/vm/hypervisor/kvm/ablestack_vbmc.py의 setup 작업을 사용한다. 이 작업은 Cloud 소유 데몬과 타이머를 활성화한 뒤 전용 제어 채널을 확인한다.
 
 ## 검증 계획
 
