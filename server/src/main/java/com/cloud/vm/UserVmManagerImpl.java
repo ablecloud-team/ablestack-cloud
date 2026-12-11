@@ -12832,8 +12832,9 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
             }
             try {
                 for (VbmcVO endpoint : vbmcDao.listByVmId(vm.getId())) {
-                    boolean ready = vm.getState() == State.Running && java.util.Objects.equals(vm.getHostId(), endpoint.getHostId())
-                            && sendVbmc(endpoint, "check", null);
+                    boolean onAssignedHost = vm.getState() == State.Running && Objects.equals(vm.getHostId(), endpoint.getHostId());
+                    boolean stoppedOnAssignedHost = vm.getState() == State.Stopped && Objects.equals(vm.getLastHostId(), endpoint.getHostId());
+                    boolean ready = (onAssignedHost || stoppedOnAssignedHost) && sendVbmc(endpoint, "check", null);
                     saveVbmc(endpoint, ready ? "Ready" : "CleanupRequired",
                             ready ? null : "Endpoint health could not be confirmed; remove and reallocate");
                 }

@@ -41,6 +41,7 @@ import org.junit.Test;
 import org.mockito.MockedStatic;
 import org.apache.cloudstack.context.CallContext;
 import org.apache.cloudstack.api.command.user.vm.AllocateVbmcToVMCmd;
+import org.apache.cloudstack.api.command.user.vm.CheckVbmcToVMCmd;
 import org.apache.cloudstack.api.command.user.vm.RemoveVbmcToVMCmd;
 import com.cloud.agent.AgentManager;
 import com.cloud.agent.api.Answer;
@@ -178,6 +179,46 @@ public class VbmcLifecycleTest {
         });
         manager.allocateVbmcToVM(allocate());
         verify(dao, never()).findAblePort();
+    }
+
+    @Test
+    public void stoppedVmChecksEndpointOnLastHost() throws Exception {
+        when(vm.getState()).thenReturn(VirtualMachine.State.Stopped);
+        when(vm.getHostId()).thenReturn(null);
+        when(vm.getLastHostId()).thenReturn(2L);
+        when(agent.send(eq(2L), any(VbmcCommand.class))).thenAnswer(i -> {
+            assertEquals("check", ((VbmcCommand) i.getArgument(1)).getAction());
+            return new Answer(i.getArgument(1), true, null);
+        });
+        CheckVbmcToVMCmd cmd = mock(CheckVbmcToVMCmd.class);
+        when(cmd.getVmId()).thenReturn(99L);
+
+        manager.checkVbmcToVM(cmd);
+
+        assertEquals(Collections.singletonList("Ready:99"), states);
+    }
+
+    @Test
+    public void stoppedVmOnDifferentHostDoesNotCheckOldEndpoint() {
+        when(vm.getState()).thenReturn(VirtualMachine.State.Stopped);
+        when(vm.getHostId()).thenReturn(null);
+        when(vm.getLastHostId()).thenReturn(3L);
+        CheckVbmcToVMCmd cmd = mock(CheckVbmcToVMCmd.class);
+        when(cmd.getVmId()).thenReturn(99L);
+
+        manager.checkVbmcToVM(cmd);
+
+        assertEquals(Collections.singletonList("CleanupRequired:99"), states);
+        verifyNoInteractions(agent);
+    }
+
+    @Test
+    public void startRequiresRemovingAllocatedEndpoint() {
+        when(vm.getType()).thenReturn(VirtualMachine.Type.User);
+        UserVmStateListener listener = new UserVmStateListener(null, null, null, null, null, null, null, dao);
+        assertThrows(com.cloud.utils.exception.CloudRuntimeException.class,
+                () -> listener.preStateTransitionEvent(VirtualMachine.State.Stopped, VirtualMachine.Event.StartRequested,
+                        VirtualMachine.State.Starting, vm, true, null));
     }
 
     @Test

@@ -17,6 +17,7 @@
 # under the License.
 """Owned, restricted VirtualBMC lifecycle. Never prints library errors or credentials."""
 import configparser
+from contextlib import contextmanager
 import fcntl
 import ipaddress
 import json
@@ -41,7 +42,7 @@ def run(args, check=True, env=None, data=None):
 
 
 def atomic(path, content):
-    tmp = path.with_suffix('.tmp')
+    tmp = path.with_name(path.name + '.tmp')
     with open(tmp, 'w', encoding='utf8') as stream:
         os.chmod(tmp, 0o600)
         stream.write(content)
@@ -65,7 +66,7 @@ def vbmc(args, password=None):
     code = ("import os,sys; from virtualbmc.cmd.vbmc import main; "
             "a=sys.argv[1:]; p=os.environ.pop('CLOUD_VBMC_PASSWORD',None); "
             "a.extend(['--password',p] if p else []); sys.exit(main(a))")
-    return run([sys.executable, '-c', code] + args, env=env)
+    return run([sys.executable, '-c', code, '--no-daemon'] + args, env=env)
 
 
 def records():
@@ -122,8 +123,151 @@ def config(item):
     return parser['VirtualBMC']
 
 
+def lookup_owned_domain(conn, item):
+    import libvirt
+
+    try:
+        guest = conn.lookupByName(item['name'])
+    except libvirt.libvirtError as exc:
+        if exc.get_error_code() != libvirt.VIR_ERR_NO_DOMAIN:
+            raise
+        try:
+            conn.lookupByUUIDString(item['uuid'])
+        except libvirt.libvirtError as uuid_error:
+            if uuid_error.get_error_code() == libvirt.VIR_ERR_NO_DOMAIN:
+                return None
+            raise
+        raise RuntimeError('registered UUID is present under another name')
+    if guest.UUIDString() != item['uuid']:
+        raise RuntimeError('domain UUID changed')
+    return guest
+
+
+def fence_record(item):
+    return ROOT / (str(item['port']) + '.off')
+
+
+def fence_lock_path(item):
+    return fence_record(item).with_suffix('.off.lock')
+
+
+@contextmanager
+def fence_lock(item):
+    # Status queries can invalidate an older record while the daemon writes a
+    # new one. Serialize that operation with power off for each endpoint.
+    with open(fence_lock_path(item), 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def confirmed_power_off(item):
+    try:
+        return json.loads(fence_record(item).read_text(encoding='utf8')) == item
+    except FileNotFoundError:
+        return False
+
+
+def local_power_state(item):
+    from virtualbmc.utils import libvirt_open
+
+    with fence_lock(item), libvirt_open('qemu:///system', readonly=True) as conn:
+        guest = lookup_owned_domain(conn, item)
+        if guest is not None:
+            if guest.isActive():
+                fence_record(item).unlink(missing_ok=True)
+                return True
+            return False
+        # For a transient guest, absence only confirms a fence that this
+        # endpoint already performed for the same allocation and UUID.
+        if confirmed_power_off(item):
+            return False
+    raise RuntimeError('domain power state could not be confirmed')
+
+
+def fence_power_off(item):
+    from virtualbmc.utils import libvirt_open
+
+    with fence_lock(item), libvirt_open('qemu:///system') as conn:
+        guest = lookup_owned_domain(conn, item)
+        if guest is None:
+            if confirmed_power_off(item):
+                return
+            raise RuntimeError('domain power state could not be confirmed')
+        fence_record(item).unlink(missing_ok=True)
+        if guest.isActive():
+            guest.destroy()
+        remaining = lookup_owned_domain(conn, item)
+        if remaining is not None and remaining.isActive():
+            raise RuntimeError('domain is still active')
+        atomic(fence_record(item), json.dumps(item))
+
+
+def daemon():
+    from virtualbmc import manager
+    from virtualbmc.cmd import vbmcd
+    from virtualbmc.vbmc import IPMI_COMMAND_NODE_BUSY, VirtualBMC
+
+    class CloudVirtualBMC(VirtualBMC):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.bind_address = kwargs['address']
+            self.manifest = ROOT / (str(self.port) + '.json')
+            self.allocation = self.read_allocation()
+
+        def read_allocation(self):
+            item = json.loads(self.manifest.read_text(encoding='utf8'))
+            if (item['name'], item['port'], item['address']) != (self.domain_name, self.port, self.bind_address):
+                raise RuntimeError('endpoint ownership mismatch')
+            return item
+
+        def current_allocation(self):
+            if self.read_allocation() != self.allocation:
+                raise RuntimeError('endpoint allocation changed')
+            return self.allocation
+
+        def handle_raw_request(self, request, session):
+            if request['netfn'] == 0:
+                command = request['command']
+                other_control = command == 2 and request['data'] and request['data'][0] not in (0, 1)
+                if command in (8, 9) or other_control:
+                    try:
+                        if not local_power_state(self.current_allocation()):
+                            return session.send_ipmi_response(code=IPMI_COMMAND_NODE_BUSY)
+                    except Exception:
+                        return session.send_ipmi_response(code=IPMI_COMMAND_NODE_BUSY)
+            return super().handle_raw_request(request, session)
+
+        def get_chassis_status(self, session):
+            try:
+                active = local_power_state(self.current_allocation())
+            except Exception:
+                return session.send_ipmi_response(code=IPMI_COMMAND_NODE_BUSY)
+            return session.send_ipmi_response(data=[int(active), 0, 0])
+
+        def power_off(self):
+            try:
+                fence_power_off(self.current_allocation())
+            except Exception:
+                return IPMI_COMMAND_NODE_BUSY
+
+        def power_on(self):
+            try:
+                if local_power_state(self.current_allocation()):
+                    return
+            except Exception:
+                pass
+            # Cloud owns VM placement and start. An allocated endpoint cannot
+            # release a fence by recreating or starting a stopped domain.
+            return IPMI_COMMAND_NODE_BUSY
+
+    # Scope the adapter to Cloud's daemon. Independently managed vbmcd
+    # instances keep the upstream implementation.
+    manager.VirtualBMC = CloudVirtualBMC
+    return vbmcd.main(['--foreground'])
+
+
 def health(item):
-    domain(item)
+    local_power_state(item)
     c = config(item)
     if int(c['port']) != item['port'] or c['address'] != item['address']:
         raise RuntimeError('endpoint ownership mismatch')
@@ -133,7 +277,7 @@ def health(item):
          '-U', c['username'], '-E', '-N', '2', '-R', '1', 'chassis', 'power', 'status'], env=env)
 
 
-def setup():
+def setup(restart=False):
     (ROOT / "instances").mkdir(mode=0o700, exist_ok=True)
     for command in ['firewall-cmd', 'virsh', 'ipmitool', 'systemctl', 'vbmcd']:
         if not shutil.which(command):
@@ -145,9 +289,12 @@ def setup():
     # Isolated daemon/config: never adopt or terminate an unmanaged vbmcd.
     unit = ('[Unit]\nDescription=CloudStack owned Virtual BMC\nAfter=network.target libvirtd.service firewalld.service\nBindsTo=firewalld.service\n'
             '[Service]\nType=simple\nUMask=0077\nEnvironment=VIRTUALBMC_CONFIG=' + str(CONF) +
-            '\nExecStartPre=/usr/bin/python3 ' + helper + ' firewall\nExecStart=' + shutil.which('vbmcd') +
-            ' --foreground\nRestart=on-failure\nRestartSec=5\n[Install]\nWantedBy=multi-user.target\n')
-    atomic(Path('/etc/systemd/system/cloudstack-vbmcd.service'), unit)
+            '\nExecStartPre=/usr/bin/python3 ' + helper + ' firewall\nExecStart=/usr/bin/python3 ' + helper +
+            ' daemon\nRestart=on-failure\nRestartSec=5\n[Install]\nWantedBy=multi-user.target\n')
+    unit_path = Path('/etc/systemd/system/cloudstack-vbmcd.service')
+    changed = not unit_path.exists() or unit_path.read_text() != unit
+    was_running = run(['systemctl', 'is-active', 'cloudstack-vbmcd.service'], check=False).returncode == 0
+    atomic(unit_path, unit)
     atomic(Path('/etc/systemd/system/cloudstack-vbmc-reconcile.service'),
            '[Unit]\nDescription=Reconcile CloudStack VBMC endpoints\nAfter=cloudstack-vbmcd.service\n'
            '[Service]\nType=oneshot\nUMask=0077\nExecStart=/usr/bin/python3 ' + helper + ' reconcile\n')
@@ -157,6 +304,8 @@ def setup():
     run(['systemctl', 'daemon-reload'])
     # The pre-start firewall command must not acquire the lifecycle lock.
     run(['systemctl', 'enable', '--now', 'cloudstack-vbmcd.service', 'cloudstack-vbmc-reconcile.timer'])
+    if was_running and (changed or restart):
+        run(['systemctl', 'restart', 'cloudstack-vbmcd.service'])
 
 
 def delete(item, path):
@@ -174,6 +323,8 @@ def delete(item, path):
         raise RuntimeError('port is still listening')
     # A failed removal keeps identity and reservation available for an exact retry.
     firewall_rule(item, remove=True)
+    fence_record(item).unlink(missing_ok=True)
+    fence_lock_path(item).unlink(missing_ok=True)
     path.unlink()
 
 
@@ -229,6 +380,8 @@ def execute(action, name, port, token, address, cidr, password):
 def main():
     os.umask(0o077)
     os.environ['LC_ALL'] = 'C'
+    if sys.argv[1:] == ['daemon']:
+        sys.exit(daemon())
     ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(ROOT, 0o700)
     if sys.argv[1:] == ['firewall']:
@@ -237,7 +390,7 @@ def main():
         # A recreated domain with the same name must never inherit power control.
         for item in records():
             try:
-                domain(item)
+                local_power_state(item)
             except Exception:
                 cfg = ROOT / 'instances' / item['name'] / 'config'
                 if cfg.exists():
@@ -251,15 +404,20 @@ def main():
         return
     with open(ROOT / 'lock', 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if sys.argv[1:] == ['setup']:
+            firewall()
+            setup(restart=True)
+            vbmc(['list'])
+            return
         if sys.argv[1:] == ['reconcile']:
             firewall()
             if records():
                 run(['systemctl', 'start', 'cloudstack-vbmcd.service'])
             for item in records():
                 try:
-                    domain(item)
+                    local_power_state(item)
                 except Exception:
-                    # Cloud defines/undefines domains; never recreate or power on a VM.
+                    # Unconfirmed absence or identity cannot leave an active endpoint.
                     vbmc(['stop', item['name']])
             return
         if len(sys.argv) != 7:

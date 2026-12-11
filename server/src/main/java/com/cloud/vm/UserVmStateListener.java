@@ -74,7 +74,7 @@ public class UserVmStateListener implements StateListener<State, VirtualMachine.
 
     @Override
     public boolean preStateTransitionEvent(State oldState, Event event, State newState, VirtualMachine vo, boolean status, Object opaque) {
-        if (vo.getType() == VirtualMachine.Type.User && java.util.EnumSet.of(Event.StopRequested,
+        if (vo.getType() == VirtualMachine.Type.User && java.util.EnumSet.of(Event.StartRequested, Event.StopRequested,
                 Event.DestroyRequested, Event.MigrationRequested, Event.StorageMigrationRequested,
                 Event.ExpungeOperation, Event.RestoringRequested).contains(event)
                 && !vbmcDao.listByVmId(vo.getId()).isEmpty()) {

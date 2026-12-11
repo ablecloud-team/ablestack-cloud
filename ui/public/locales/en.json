@@ -9870,7 +9870,7 @@
   "message.vbmc.cidr": "Enter the source IPv4 CIDR of connecting clients, not the VBMC destination address.",
   "message.vbmc.dynamic": "Changing client IPs are allowed within the specified range. Host-only access uses 127.0.0.1/32.",
   "message.vbmc.command": "Enter the password at the command prompt. Agent health checks do not guarantee external network reachability.",
-  "message.vbmc.limits": "Allocation requires a running KVM VM with HA disabled. Remove before stopping, migrating, destroying, restoring, enabling HA or renaming the instance. IPMI cannot recreate a VM stopped by Cloud.",
+  "message.vbmc.limits": "Allocation requires a running KVM VM with HA disabled. Remove before starting, stopping, migrating, destroying, restoring, enabling HA or renaming the VM in Mold. The endpoint can report power off after a confirmed IPMI power-off.",
   "message.vbmc.credentials": "Passwords cannot be retrieved. Changing credentials or access requires removal and reallocation.",
   "message.vbmc.permission": "Only permitted actions are shown. The server validates permissions again.",
   "message.vbmc.remove": "The VM keeps running and IPMI access ends. The port is released only after cleanup on its original host is confirmed.",
