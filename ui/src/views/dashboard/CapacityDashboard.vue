@@ -178,6 +178,15 @@
         <template #title>
           <div class="center">
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
+            <a-radio-group
+              v-model:value="displayAllocatedCompute"
+              :aria-label="$t('label.compute') + ' ' + $t('label.capacity')"
+              size="small"
+              button-style="solid"
+            >
+              <a-radio-button :value="false">{{ $t('label.dashboard.compute.capacity.used') }}</a-radio-button>
+              <a-radio-button :value="true">{{ $t('label.dashboard.compute.capacity.allocated') }}</a-radio-button>
+            </a-radio-group>
             <a-tooltip :trigger="['hover', 'focus']" :overlay-style="{ maxWidth: '320px' }">
               <template #title>
                 <div class="capacity-tooltip">
@@ -191,6 +200,7 @@
                   </div>
                   <hr class="compute-capacity-tooltip-divider">
                   <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
+                  <span v-if="computeCapacityBars.some(bar => bar.type === 'CPU_CORE')">{{ $t('message.dashboard.compute.capacity.cores') }}</span>
                   <span v-if="computeCapacityBars.some(bar => bar.type === 'GPU')">{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
                 </div>
               </template>
@@ -202,26 +212,26 @@
         </template>
         <div
           v-for="bar in computeCapacityBars"
-          :key="bar.label"
+          :key="bar.type"
           class="capacity-dashboard-compute-bar"
           role="group"
-          :aria-labelledby="'compute-' + bar.label"
-          :aria-describedby="'compute-details-' + bar.label">
-          <strong :id="'compute-' + bar.label">{{ $t(bar.label) }}</strong>
-          <div class="capacity-dashboard-compute-track">
-            <a-progress
-              status="active"
-              :percent="bar.percent"
-              :show-info="false"
-              aria-hidden="true"
-              stroke-color="#52c41a"
-              size="small"
-            />
-            <span v-if="bar.available">{{ bar.total > 0 ? bar.percent.toFixed(2) + '%' : '0%' }}</span>
+          :aria-labelledby="'compute-' + bar.type"
+          :aria-describedby="'compute-details-' + bar.type">
+          <div>
+            <strong :id="'compute-' + bar.type">{{ $t(bar.label) }}</strong>
           </div>
-          <div :id="'compute-details-' + bar.label" class="capacity-dashboard-compute-details">
+          <a-progress
+            status="active"
+            :percent="bar.percent"
+            :format="() => bar.available ? bar.percent.toFixed(2) + '%' : ''"
+            stroke-color="#52c41a"
+            size="small"
+            style="width:95%; float: left"
+          />
+          <br/>
+          <div :id="'compute-details-' + bar.type" class="capacity-dashboard-compute-details">
             <template v-if="bar.available">
-              {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t(bar.totalLabel) }}
+              {{ displayData(bar.type, bar.value) }} {{ $t(bar.amountLabel) }} | {{ displayData(bar.type, bar.total) }} {{ $t('label.total') }}
             </template>
             <template v-else>
               {{ $t(bar.reason) }}
@@ -397,6 +407,7 @@ export default {
       statsMap: {},
       physicalCompute: null,
       admissionMode: null,
+      displayAllocatedCompute: false,
       data: {
         pods: 0,
         clusters: 0,
@@ -425,35 +436,33 @@ export default {
   computed: {
     computeCapacityBars () {
       const bars = [
-        { type: 'CPU', field: 'capacityused', label: 'label.cpuusedghz', amountLabel: 'label.used' },
-        { type: 'CPU', field: 'capacityallocated', label: 'label.cpuallocatedghz', amountLabel: 'label.allocated' },
-        { type: 'MEMORY', field: 'capacityused', label: 'label.memory.used', amountLabel: 'label.used' },
-        { type: 'MEMORY', field: 'capacityallocated', label: 'label.memoryallocated', amountLabel: 'label.allocated' }
+        { type: 'MEMORY', label: 'label.memory' },
+        { type: 'CPU', label: 'label.cpu' },
+        { type: 'CPU_CORE', label: 'label.cpunumber' }
       ]
       if (this.statsMap.GPU?.capacitytotal > 0) {
-        bars.push({ type: 'GPU', field: 'capacityused', label: 'label.gpu', amountLabel: 'label.used' })
+        bars.push({ type: 'GPU', label: 'label.gpu' })
       }
-      return bars.filter(({ type, field }) => field === 'capacityused' || this.statsMap[type]).map(({ type, field, label, amountLabel }) => {
+      const field = this.displayAllocatedCompute ? 'capacityallocated' : 'capacityused'
+      const amountLabel = this.displayAllocatedCompute ? 'label.allocated' : 'label.used'
+      return bars.map(({ type, label }) => {
         const stat = this.statsMap[type]
-        const measured = type !== 'GPU' && field === 'capacityused'
+        const measured = !this.displayAllocatedCompute && (type === 'CPU' || type === 'MEMORY')
+        if (!measured && !stat) return null
         // listCapacity already applies each cluster's overcommit ratio to the allocation denominator.
-        const capacity = measured ? this.physicalCompute?.totals?.[type] : { value: stat[field] ?? 0, total: stat.capacitytotal }
-        const totalLabel = type === 'GPU' ? 'label.total' : measured
-          ? 'label.capacity.admission.physical.total'
-          : 'label.capacity.admission.allocated.limit'
-        const { value, total } = capacity || {}
+        const { value, total } = measured ? (this.physicalCompute?.totals?.[type] || {}) : { value: stat[field], total: stat.capacitytotal }
+        const available = Number.isFinite(value) && Number.isFinite(total) && total > 0
         return {
           type,
           label,
           amountLabel,
-          totalLabel,
           value,
           total,
-          available: !!capacity,
-          percent: total > 0 ? 100 * value / total : 0,
-          reason: this.physicalCompute?.reason || 'label.capacity.admission.state.missing'
+          available,
+          percent: available ? 100 * value / total : 0,
+          reason: measured ? (this.physicalCompute?.reason || 'label.capacity.admission.state.missing') : 'label.dashboard.compute.capacity.unavailable'
         }
-      })
+      }).filter(Boolean)
     },
     zoneSelectedKey () {
       if (this.zones.length === 0) {
@@ -754,15 +763,6 @@ export default {
      text-align: center;
      white-space: nowrap;
      overflow: hidden;
-  }
-
-  &-compute-track {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 5em;
-    min-height: 22px;
-    align-items: center;
-    gap: 8px;
-    font-variant-numeric: tabular-nums;
   }
 
   &-compute-details {

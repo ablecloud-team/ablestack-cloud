@@ -34,7 +34,7 @@ const Progress = {
   template: '<output :data-percent="percent"><template v-if="showInfo !== false">{{ format(percent) }}</template></output>'
 }
 
-test('uses measured physical capacity and overprovisioned allocated capacity independently', async () => {
+test('switches the original resource rows between measured usage and allocated capacity', async () => {
   const gib = 1024 ** 3
   const wrapper = shallowMount(Dashboard, {
     global: {
@@ -54,49 +54,63 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
       CPU: { capacityused: 9000, capacityallocated: 24000, capacitytotal: 40000 },
       MEMORY: { capacityused: 14 * gib, capacityallocated: 24 * gib, capacitytotal: 48 * gib },
       CPU_CORE: { capacityused: 1, capacityallocated: 4, capacitytotal: 8 },
-      GPU: { capacityused: 1, capacityallocated: 3, capacitytotal: 4 }
+      GPU: { capacityused: 1, capacityallocated: 1, capacitytotal: 4 }
     }
   })
   const compute = wrapper.findAll('section').find(card => card.find('h3').exists() && card.find('h3').text() === 'label.compute')
-  expect(compute.findAll('strong').map(label => label.text())).toEqual([
-    'label.cpuusedghz', 'label.cpuallocatedghz', 'label.memory.used', 'label.memoryallocated', 'label.gpu'
-  ])
-  expect(compute.findAll('.capacity-dashboard-compute-track').map(bar => bar.text())).toEqual(['25.00%', '60.00%', '25.00%', '50.00%', '25.00%'])
-  expect(compute.text()).toContain('5.00 GHz label.used | 20.00 GHz label.capacity.admission.physical.total')
-  expect(compute.text()).toContain('24.00 GHz label.allocated | 40.00 GHz label.capacity.admission.allocated.limit')
-  expect(compute.text()).toContain('8.00 GiB label.used | 32.00 GiB label.capacity.admission.physical.total')
-  expect(compute.text()).toContain('24.00 GiB label.allocated | 48.00 GiB label.capacity.admission.allocated.limit')
-  expect(compute.text()).toContain('1 label.used | 4 label.total')
-  expect(compute.find('a-switch').exists()).toBe(false)
-
-  wrapper.vm.statsMap.GPU = { capacityused: 0, capacityallocated: 0, capacitytotal: 0 }
-  await wrapper.vm.$nextTick()
-  expect(compute.findAll('strong').map(label => label.text())).not.toContain('label.gpu')
-  expect(compute.findAll('output')).toHaveLength(4)
-
   const bars = () => compute.findAll('.capacity-dashboard-compute-bar')
   const tracks = () => bars().map(bar => bar.find('output').element)
-  const ratios = () => bars().map(bar => bar.find('.capacity-dashboard-compute-track').text())
+  const ratios = () => bars().map(bar => bar.find('output').text())
   const descriptions = () => bars().map(bar => bar.find('.capacity-dashboard-compute-details').text())
   const originalTracks = tracks()
-  wrapper.vm.physicalCompute = { reason: 'label.dashboard.compute.agent.connection.failed' }
-  await wrapper.vm.$nextTick()
+
+  expect(bars().map(bar => bar.find('strong').text())).toEqual(['label.memory', 'label.cpu', 'label.cpunumber', 'label.gpu'])
+  expect(ratios()).toEqual(['25.00%', '25.00%', '12.50%', '25.00%'])
+  expect(descriptions()).toEqual([
+    '8.00 GiB label.used | 32.00 GiB label.total',
+    '5.00 GHz label.used | 20.00 GHz label.total',
+    '1 label.used | 8 label.total',
+    '1 label.used | 4 label.total'
+  ])
+
+  await wrapper.setData({ displayAllocatedCompute: true })
   tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
-  expect(ratios()).toEqual(['', '60.00%', '', '50.00%'])
-  expect(bars().map(bar => bar.find('output').attributes('data-percent'))).toEqual(['0', '60', '0', '50'])
+  expect(ratios()).toEqual(['50.00%', '60.00%', '50.00%', '25.00%'])
+  expect(descriptions()).toEqual([
+    '24.00 GiB label.allocated | 48.00 GiB label.total',
+    '24.00 GHz label.allocated | 40.00 GHz label.total',
+    '4 label.allocated | 8 label.total',
+    '1 label.allocated | 4 label.total'
+  ])
+
+  wrapper.vm.physicalCompute = { reason: 'label.dashboard.compute.agent.connection.failed' }
+  await wrapper.setData({ displayAllocatedCompute: false })
+  tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
+  expect(ratios()).toEqual(['', '', '12.50%', '25.00%'])
+  expect(bars().map(bar => bar.find('output').attributes('data-percent'))).toEqual(['0', '0', '12.5', '25'])
   expect(descriptions()[0]).toBe('label.dashboard.compute.agent.connection.failed')
-  expect(descriptions()[2]).toBe(descriptions()[0])
+  expect(descriptions()[1]).toBe(descriptions()[0])
   expect(compute.text()).not.toContain('9.00 GHz')
 
   wrapper.vm.physicalCompute = { totals: { CPU: { value: 0, total: 20000 }, MEMORY: { value: 8 * gib, total: 32 * gib } } }
+  wrapper.vm.statsMap.GPU = { capacityused: 0, capacityallocated: 0, capacitytotal: 4 }
   await wrapper.vm.$nextTick()
   tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
-  expect(ratios()).toEqual(['0.00%', '60.00%', '25.00%', '50.00%'])
-  expect(descriptions()[0]).toBe('0.00 GHz label.used | 20.00 GHz label.capacity.admission.physical.total')
+  expect(ratios()).toEqual(['25.00%', '0.00%', '12.50%', '0.00%'])
+  expect(descriptions()[1]).toBe('0.00 GHz label.used | 20.00 GHz label.total')
 
-  wrapper.vm.physicalCompute = null
-  wrapper.vm.statsMap = {}
+  wrapper.vm.statsMap.CPU = { capacitytotal: 40000 }
+  await wrapper.setData({ displayAllocatedCompute: true })
+  expect(ratios()[1]).toBe('')
+  expect(descriptions()[1]).toBe('label.dashboard.compute.capacity.unavailable')
+  expect(ratios()[3]).toBe('0.00%')
+
+  wrapper.vm.statsMap.GPU = { capacityused: 0, capacityallocated: 0, capacitytotal: 0 }
   await wrapper.vm.$nextTick()
+  expect(bars()).toHaveLength(3)
+
+  wrapper.vm.statsMap = {}
+  await wrapper.setData({ displayAllocatedCompute: false, physicalCompute: null })
   expect(bars()).toHaveLength(2)
   expect(ratios()).toEqual(['', ''])
   expect(descriptions()).toEqual(Array(2).fill('label.capacity.admission.state.missing'))
