@@ -185,6 +185,18 @@
               <a-radio-button :value="false">{{ $t('label.used') }} {{ $t('label.capacity') }}</a-radio-button>
               <a-radio-button :value="true">{{ $t('label.allocated') }} {{ $t('label.capacity') }}</a-radio-button>
             </a-radio-group>
+            <a-tooltip :trigger="['hover', 'focus']">
+              <template #title>
+                <div class="capacity-tooltip">
+                  <span><strong>{{ $t('label.used') }} {{ $t('label.capacity') }}</strong><br>{{ $t('message.dashboard.compute.capacity.used') }}</span>
+                  <span><strong>{{ $t('label.allocated') }} {{ $t('label.capacity') }}</strong><br>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
+                  <span>{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                </div>
+              </template>
+              <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.compute.capacity.help')">
+                <info-circle-outlined />
+              </button>
+            </a-tooltip>
           </div>
         </template>
         <div>
@@ -261,13 +273,13 @@
                   :trigger="['hover', 'click']"
                 >
                   <template #title>
-                    <div class="network-capacity-tooltip">
+                    <div class="capacity-tooltip">
                       <span>{{ $t('message.dashboard.public.ip.pool') }}</span>
                       <span>{{ $t('message.dashboard.public.ip.pool.scope') }}</span>
                       <span>{{ $t('message.dashboard.public.ip.pool.projects') }}</span>
                     </div>
                   </template>
-                  <button type="button" class="network-capacity-info" :aria-label="$t('label.dashboard.public.ip.pool.help')">
+                  <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.public.ip.pool.help')">
                     <info-circle-outlined />
                   </button>
                 </a-tooltip>
@@ -718,12 +730,12 @@ export default {
   text-align: center;
 }
 
-.network-capacity-tooltip {
+.capacity-tooltip {
   display: grid;
   gap: 8px;
 }
 
-.network-capacity-info {
+.capacity-info {
   display: inline-grid;
   place-items: center;
   inline-size: 20px;
