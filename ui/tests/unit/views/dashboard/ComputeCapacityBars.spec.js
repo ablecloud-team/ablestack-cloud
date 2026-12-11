@@ -69,6 +69,15 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
   expect(compute.text()).toContain('1 label.used | 4 label.total')
   expect(compute.find('a-switch').exists()).toBe(false)
 
+  const visibleRatios = () => compute.findAll('.capacity-dashboard-compute-bar')
+    .filter(bar => bar.isVisible())
+    .map(bar => bar.find('.capacity-dashboard-compute-track').text())
+  expect(visibleRatios()).toEqual(['25.00%', '25.00%', '25.00%'])
+  await wrapper.setData({ displayAllocatedCompute: true })
+  expect(visibleRatios()).toEqual(['60.00%', '50.00%', '25.00%'])
+  await wrapper.setData({ displayAllocatedCompute: false })
+  expect(visibleRatios()).toEqual(['25.00%', '25.00%', '25.00%'])
+
   wrapper.vm.statsMap.GPU = { capacityused: 0, capacityallocated: 0, capacitytotal: 0 }
   await wrapper.vm.$nextTick()
   expect(compute.findAll('strong').map(label => label.text())).not.toContain('label.gpu')
@@ -83,6 +92,10 @@ test('uses measured physical capacity and overprovisioned allocated capacity ind
   await wrapper.vm.$nextTick()
   tracks().forEach((track, index) => expect(track).toBe(originalTracks[index]))
   expect(ratios()).toEqual(['', '60.00%', '', '50.00%'])
+  expect(visibleRatios()).toEqual(['', ''])
+  await wrapper.setData({ displayAllocatedCompute: true })
+  expect(visibleRatios()).toEqual(['60.00%', '50.00%'])
+  await wrapper.setData({ displayAllocatedCompute: false })
   expect(bars().map(bar => bar.find('output').attributes('data-percent'))).toEqual(['0', '60', '0', '50'])
   expect(descriptions()[0]).toBe('label.dashboard.compute.agent.connection.failed')
   expect(descriptions()[2]).toBe(descriptions()[0])

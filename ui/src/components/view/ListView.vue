@@ -76,6 +76,32 @@
       </a-popover>
       <keyboard-tooltip v-else-if="isKubernetesIsoMainList && typeof column.title === 'string' && column.title" :title="column.title"><span tabindex="0" class="kubernetes-iso-header-text">{{ column.title }}</span></keyboard-tooltip>
       <TableOverflowText v-else-if="isUsageList || (kmsTable && column.key !== 'filtercolumn')" :text="column.title" />
+      <span v-else-if="isVmMainList && column.key === 'qemuagentversion'" class="vm-agent-column-heading">
+        <TableOverflowText :text="column.title" />
+        <keyboard-tooltip :title="$t('message.qemuagentstatus.description')" placement="top">
+          <button
+            type="button"
+            class="vm-agent-column-help"
+            :aria-label="$t('label.qemuagentstatus.help')"
+            @click.stop
+            @keydown.enter.stop
+            @keydown.space.stop
+          ><info-circle-outlined /></button>
+        </keyboard-tooltip>
+      </span>
+      <span v-else-if="$route.path === '/volume' && !resourcePath && column.key === 'physicalsize'" class="volume-size-column-heading">
+        <TableOverflowText :text="column.title" />
+        <keyboard-tooltip :title="$t('message.volume.physicalsize.meaning')" placement="top">
+          <button
+            type="button"
+            class="volume-size-column-help"
+            :aria-label="$t('message.volume.physicalsize.meaning')"
+            @click.stop
+            @keydown.enter.stop
+            @keydown.space.stop
+          ><info-circle-outlined /></button>
+        </keyboard-tooltip>
+      </span>
       <TableOverflowText v-else-if="isVmMainList && typeof column.title === 'string' && column.title" :text="column.title" />
       <a-tooltip v-else-if="isIsoMainList && column.sorter" :title="$t('message.iso.search.sort.page')" :trigger="['hover', 'focus']"><span tabindex="0">{{ column.title }}</span></a-tooltip>
       <TableOverflowText v-else-if="standardTable && typeof column.title === 'string' && column.title" :text="column.title" />
@@ -804,7 +830,8 @@
       </template>
       <template v-if="column.key === 'qemuagentversion'">
         <a-badge v-if="text === 'Not Installed'" status="error" :text="$t('label.state.qemuagentversion.notinstalled')" />
-        <a-badge v-else-if="text" status="success" :text="text" />
+        <a-badge v-else-if="text" status="success" :text="isVmMainList ? $t('label.state.qemuagentversion.installed') : text" />
+        <span v-else-if="isVmMainList">{{ $t('label.state.qemuagentversion.noversion') }}</span>
       </template>
       <template v-if="column.key === 'resources'">
         <span v-if="$route.meta.name === 'kubernetes' && record.clustertype === 'ExternalManaged'">N/A</span>
@@ -1212,11 +1239,6 @@
       <template v-if="column.key === 'kvdoenable'">
         <status :text="record.kvdoenable ? 'enabled' : 'disabled'" displayText/>
       </template>
-      <template v-if="column.key === 'usedfsbytes'">
-        <span v-if="text">
-          {{ isNaN(text) ? text : (parseFloat(parseFloat(text) / 1024.0 / 1024.0 / 1024.0).toFixed(2) + ' GiB') }}
-        </span>
-      </template>
       <template v-if="['cluster', 'zone'].includes($route.meta.name) && column.key === 'haenable'">
         <status :text="zoneFeatureState(record.resourcedetails?.resourceHAEnabled ?? false)" :display-label="$t(zoneFeatureLabel(record.resourcedetails?.resourceHAEnabled ?? false))" display-text />
       </template>
@@ -1547,7 +1569,7 @@ const vmColumnWidths = {
   instancename: 112,
   state: 116,
   resources: 176,
-  qemuagentversion: 92,
+  qemuagentversion: 136,
   ipaddress: 182,
   templatetype: 90,
   backupofferingname: 112,
@@ -2899,6 +2921,24 @@ export default {
     outline: 2px solid var(--ui-focus);
     outline-offset: -2px;
   }
+}
+
+.vm-agent-column-heading,
+.volume-size-column-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vm-agent-column-help,
+.volume-size-column-help {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-text-muted);
+  line-height: 1;
+  cursor: help;
 }
 
 .vm-list-name {

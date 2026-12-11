@@ -176,6 +176,6 @@ test('a list without group operations selects only the last row', async () => {
 test('the VM name receives room from compact secondary columns', () => {
   const { wrapper } = mountTable()
   const widths = Object.fromEntries(wrapper.vm.displayColumns.map(column => [column.key, column.width]))
-  expect(widths).toEqual({ displayname: 252, state: 116, qemuagentversion: 92, templatetype: 90, arch: 84, resources: 176 })
+  expect(widths).toEqual({ displayname: 252, state: 116, qemuagentversion: 136, templatetype: 90, arch: 84, resources: 176 })
   wrapper.unmount()
 })

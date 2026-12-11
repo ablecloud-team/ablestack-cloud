@@ -185,9 +185,13 @@
            $route.meta.name === 'cniconfiguration' && item === 'userdata' ? $t('label.' + String($route.meta.name).toLowerCase()) :
            $t(getDetailTitle(item)) }}</strong>
           <a-tooltip v-if="allocationDetails[item]?.help" :title="allocationDetails[item].help"><QuestionCircleOutlined style="margin-left: 8px;"/></a-tooltip>
-          <a-tooltip v-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'usedfsbytes'"><template #title>{{ $t('message.usedfsbytes') }}</template><QuestionCircleOutlined style="margin-left: 8px;"/></a-tooltip>
-          <a-tooltip v-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'savingrate'"><template #title>{{ $t('message.savingrate') }}</template><QuestionCircleOutlined style="margin-left: 8px;"/></a-tooltip>
           <a-tooltip v-if="$route.meta.name === 'storagepool' && item === 'disksizeallocated'" :title="$t('message.storage.allocated.meaning')"><info-circle-outlined style="margin-left: 8px" /></a-tooltip>
+          <a-tooltip v-if="$route.meta.name === 'volume' && item === 'physicalsize'" :title="$t('message.volume.physicalsize.meaning')" :trigger="['hover', 'focus']" placement="top">
+            <span tabindex="0" :aria-label="$t('message.volume.physicalsize.meaning')" style="margin-left: 8px"><info-circle-outlined /></span>
+          </a-tooltip>
+          <a-tooltip v-if="$route.meta.name === 'vm' && item === 'qemuagentversion'" :title="$t('message.qemuagentversion.description')" :trigger="['hover', 'focus']" placement="top">
+            <span tabindex="0" :aria-label="$t('label.qemuagentversion.help')" style="margin-left: 8px"><info-circle-outlined /></span>
+          </a-tooltip>
           <br/>
           <S2sGatewayValue v-if="$route.meta.name === 's2svpn'" :resource="dataResource" :field="item" />
           <public-ip-detail-value v-else-if="$route.meta.name === 'publicip' && publicIpDetailFields.includes(item)" :resource="dataResource" :field="item" />
@@ -368,11 +372,6 @@ display-text />
           <div v-else-if="$route.meta.name === 'snapshot' && item === 'chainsize'">
             <div>
               {{ sizeInGiB(dataResource.chainsize) }} GiB
-            </div>
-          </div>
-          <div v-else-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'usedfsbytes'">
-            <div>
-              {{ parseFloat(dataResource.usedfsbytes / (1024.0 * 1024.0 * 1024.0)).toFixed(2) }} GiB
             </div>
           </div>
           <div v-else-if="$route.meta.name === 'imagestore' && ['disksizetotal', 'disksizeused'].includes(item)">
