@@ -31,37 +31,27 @@ if [[ "$CLOUD_INIT_STATUS" == *"status: disabled"* || "$CLOUD_INIT_STATUS" == *"
   echo "External node cloud-init datasource is disabled; verify CloudStack metadata and reboot persistence"
   exit 1
 fi
-for unit in cloud-init.service cloud-final.service; do
-  if ! systemctl is-enabled "$unit" >/dev/null 2>&1; then
-    echo "External node cloud-init boot services are not enabled"
-    exit 1
+if ! systemctl is-enabled cloud-init.service >/dev/null 2>&1 &&
+   ! systemctl is-enabled cloud-init-network.service >/dev/null 2>&1 &&
+   ! systemctl is-enabled cloud-init-main.service >/dev/null 2>&1; then
+  echo "External node cloud-init boot services are not enabled"
+  exit 1
+fi
+if ! systemctl is-enabled cloud-final.service >/dev/null 2>&1; then
+  echo "External node cloud-init final service is not enabled"
+  exit 1
+fi
+
+PATH="$PATH:/usr/sbin:/sbin"
+required_commands=(cloud-init growpart conntrack curl gpg lsb_release containerd ctr)
+missing_commands=()
+for command in "${required_commands[@]}"; do
+  if ! command -v "$command" >/dev/null 2>&1; then
+    missing_commands+=("$command")
   fi
 done
-
-OS=`awk -F= '/^NAME/{print $2}' /etc/os-release`
-REQUIRED_PACKAGES=(cloud-init cloud-guest-utils conntrack apt-transport-https ca-certificates curl gnupg gnupg-agent \
-                    software-properties-common gnupg lsb-release python3-json-pointer python3-jsonschema cloud-init containerd.io)
-declare -a MISSING_PACKAGES
-if [[ $OS == *"Ubuntu"* || $OS == *"Debian"* ]]; then
-  for package in ${REQUIRED_PACKAGES[@]}; do
-    dpkg -s $package >/dev/null 2>&1
-    if [ $? -eq 1 ]; then
-      MISSING_PACKAGES+="$package"
-    fi
-  done
-else
-  for package in ${REQUIRED_PACKAGES[@]}; do
-    rpm -qa | grep $package >/dev/null 2>&1
-    if [ $? -eq 1 ]; then
-      MISSING_PACKAGES[${#MISSING_PACKAGES[@]}]=$package
-    fi
-  done
-fi
-
-echo ${#MISSING_PACKAGES[@]}
-if (( ${#MISSING_PACKAGES[@]} )); then
-  echo "Following packages are missing in the node template: ${MISSING_PACKAGES[@]}"
+if (( ${#missing_commands[@]} )); then
+  printf 'Missing external CKS node commands: %s\n' "${missing_commands[*]}"
   exit 1
-else
-  echo 0
 fi
+echo 0
