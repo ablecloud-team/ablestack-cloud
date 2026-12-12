@@ -266,6 +266,24 @@ public class KubernetesClusterResponse extends BaseResponseWithAnnotations imple
     @Param(description = "Indicates if the CloudStack CSI driver has been setup in the cluster")
     private Boolean isCsiEnabled;
 
+    @SerializedName("nvidiaaddonmode")
+    @Param(description = "Effective NVIDIA device plugin management mode")
+    private String nvidiaAddonMode;
+
+    @SerializedName("nvidiaaddonstatus")
+    @Param(description = "GPU add-on readiness when it is managed by Mold")
+    private String nvidiaAddonStatus;
+
+    @SerializedName("nvidiaaddonreason")
+    @Param(description = "Reason the GPU add-on is awaiting readiness")
+    private String nvidiaAddonReason;
+
+    public void setNvidiaAddon(String mode, String status, String reason) {
+        nvidiaAddonMode = mode;
+        nvidiaAddonStatus = status;
+        nvidiaAddonReason = reason;
+    }
+
     @SerializedName(ApiConstants.CLUSTER_TYPE)
     @Param(description = "The type of the cluster")
     private KubernetesCluster.ClusterType clusterType;

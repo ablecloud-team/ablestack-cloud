@@ -524,6 +524,13 @@
                   </template>
                   <a-switch v-model:checked="form.enablecsi" />
               </a-form-item>
+              <a-form-item v-if="apiParams.nvidiaaddonmode" name="nvidiaaddonmode" :label="$t('label.kubernetes.nvidia.addon')">
+                <a-select v-model:value="form.nvidiaaddonmode" :placeholder="$t('label.kubernetes.nvidia.auto')">
+                  <a-select-option value="default">{{ $t('label.kubernetes.nvidia.auto') }}</a-select-option>
+                  <a-select-option value="external">{{ $t('label.kubernetes.nvidia.external') }}</a-select-option>
+                  <a-select-option value="off">{{ $t('label.disabled') }}</a-select-option>
+                </a-select>
+              </a-form-item>
             </section>
             <section v-if="$store.getters.features.kubernetesclusterexperimentalfeaturesenabled" v-show="wizardStep === 3" class="mold-form-full">
               <h3 class="network-form-group-label">{{ $t('label.private.registry') }}</h3>
@@ -1218,6 +1225,10 @@ export default {
 
         if (values.enablecsi) {
           params.enablecsi = values.enablecsi
+        }
+        if (this.apiParams.nvidiaaddonmode && values.advancedmode &&
+            ['external', 'off'].includes(values.nvidiaaddonmode)) {
+          params.nvidiaaddonmode = values.nvidiaaddonmode
         }
 
         var idx = 0

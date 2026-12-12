@@ -179,6 +179,8 @@ import com.cloud.exception.ResourceUnavailableException;
 import com.cloud.host.Host;
 import com.cloud.host.HostVO;
 import com.cloud.host.dao.HostDao;
+import com.cloud.gpu.dao.GpuCardDao;
+import com.cloud.gpu.dao.VgpuProfileDao;
 import com.cloud.hypervisor.Hypervisor;
 import com.cloud.kubernetes.cluster.KubernetesServiceHelper.KubernetesClusterNodeType;
 import com.cloud.kubernetes.cluster.actionworkers.KubernetesClusterActionWorker;
@@ -391,6 +393,10 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
     protected VpcOfferingDao kubernetesVpcOfferingDao;
     @Inject
     protected ServiceOfferingDao serviceOfferingDao;
+    @Inject
+    protected GpuCardDao gpuCardDao;
+    @Inject
+    protected VgpuProfileDao vgpuProfileDao;
     @Inject
     protected UserDataDao userDataDao;
     @Inject
@@ -1042,6 +1048,12 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         response.setClusterType(kubernetesCluster.getClusterType());
         response.setCsiEnabled(kubernetesCluster.isCsiEnabled());
         Map<String, String> cleanupDetails = kubernetesClusterDetailsDao.listDetailsKeyPairs(kubernetesCluster.getId());
+        String nvidiaAddonMode = cleanupDetails.getOrDefault(KubernetesNvidiaAddon.MODE, KubernetesNvidiaAddon.OFF);
+        boolean nvidiaAddonStopped = KubernetesNvidiaAddon.AUTO.equals(nvidiaAddonMode)
+                && kubernetesCluster.getState() == KubernetesCluster.State.Stopped;
+        response.setNvidiaAddon(nvidiaAddonMode,
+                nvidiaAddonStopped ? "Stopped" : cleanupDetails.get(KubernetesNvidiaAddon.STATUS),
+                nvidiaAddonStopped ? null : cleanupDetails.get(KubernetesNvidiaAddon.REASON));
         response.setCleanupStatus(cleanupDetails.get("cleanup.status"));
         response.setCleanupPhase(cleanupDetails.get("cleanup.phase"));
         response.setCleanupRemaining(cleanupDetails.get("cleanup.remaining"));
@@ -2027,6 +2039,11 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         final VMTemplateVO finalTemplate = getKubernetesServiceTemplate(zone, hypervisorType, templateNodeTypeMap, DEFAULT, clusterKubernetesVersion);
         final VMTemplateVO controlNodeTemplate = getKubernetesServiceTemplate(zone, hypervisorType, templateNodeTypeMap, CONTROL, clusterKubernetesVersion);
         final VMTemplateVO workerNodeTemplate = getKubernetesServiceTemplate(zone, hypervisorType, templateNodeTypeMap, WORKER, clusterKubernetesVersion);
+        final ServiceOffering workerOffering = serviceOfferingDao.findById(serviceOfferingNodeTypeMap.getOrDefault(WORKER.name(), defaultServiceOfferingId));
+        final boolean supportedNvidiaWorker = clusterSize > 0 && hypervisorType == Hypervisor.HypervisorType.KVM
+                && KubernetesNvidiaAddon.supportsTemplate(workerNodeTemplate)
+                && KubernetesNvidiaAddon.passthroughGpuCount(workerOffering, vgpuProfileDao, gpuCardDao) > 0;
+        final String nvidiaAddonMode = KubernetesNvidiaAddon.resolveMode(cmd.getNvidiaAddonMode(), supportedNvidiaWorker);
         final VMTemplateVO etcdNodeTemplate = getKubernetesServiceTemplate(zone, hypervisorType, templateNodeTypeMap, ETCD, clusterKubernetesVersion);
         final Network defaultNetwork = getKubernetesClusterNetworkIfMissing(cmd.getName(), zone, owner, (int)controlNodeCount, (int)clusterSize, cmd.getExternalLoadBalancerIpAddress(), cmd.getNetworkId(), asNumber);
         final String podCidr = cmd.getCniConfigId() == null && (cmd.getEnableCsi() || cmd.getPodCidr() != null)
@@ -2076,6 +2093,11 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
                 kubernetesClusterDao.persist(newCluster);
                 persistAffinityGroupMappings(newCluster.getId(), affinityGroupNodeTypeMap);
                 addKubernetesClusterDetails(newCluster, defaultNetwork, cmd);
+                // General cluster details are saved as a replacement set.
+                kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesNvidiaAddon.MODE, nvidiaAddonMode, false);
+                if (KubernetesNvidiaAddon.AUTO.equals(nvidiaAddonMode)) {
+                    kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesNvidiaAddon.STATUS, "Pending", false);
+                }
                 if (podCidr != null) {
                     kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesPodNetwork.CIDR_DETAIL, podCidr, false);
                 }

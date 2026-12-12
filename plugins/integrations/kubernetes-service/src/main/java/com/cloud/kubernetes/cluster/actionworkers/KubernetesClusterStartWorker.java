@@ -963,6 +963,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
             logTransitStateAndThrow(Level.ERROR, String.format("Failed to initialize Kubernetes CSI driver for cluster : %s",
                     kubernetesCluster.getName()), kubernetesCluster.getId(), KubernetesCluster.Event.CreateFailed);
         }
+        reconcileNvidiaAddon();
         updateLoginUserDetails(clusterVMs.stream().map(InternalIdentity::getId).collect(Collectors.toList()));
         kubernetesClusterDetailsDao.addDetail(kubernetesCluster.getId(), "lifecycle.provisioning.phase", "Ready", false);
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
@@ -1035,6 +1036,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
             logTransitStateAndThrow(Level.ERROR, String.format("Failed to start HA Kubernetes cluster : %s as CoreDNS is not Ready on distinct nodes",
                     kubernetesCluster.getName()), kubernetesCluster.getId(), KubernetesCluster.Event.OperationFailed);
         }
+        reconcileNvidiaAddon();
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
         if (logger.isInfoEnabled()) {
             logger.info("Kubernetes cluster: {} successfully started", kubernetesCluster);
@@ -1080,6 +1082,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         if (!validateStartedNodes(startTimeoutTime) || !reconcileRuntimeComponents()) {
             return false;
         }
+        reconcileNvidiaAddon();
         // mark the cluster to be running
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.RecoveryRequested);
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);

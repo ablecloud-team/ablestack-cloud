@@ -216,6 +216,14 @@ public class CreateKubernetesClusterCmd extends BaseAsyncCreateCmd {
     @Parameter(name = ApiConstants.ENABLE_CSI, type = CommandType.BOOLEAN, description = "if true, setups up CloudStack CSI driver", since = "4.22.0")
     private Boolean enableCsi;
 
+    @Parameter(name = "nvidiaaddonmode", type = CommandType.STRING,
+            description = "NVIDIA device plugin management mode: auto, external or off. If omitted, qualified NVIDIA PCI passthrough workers use auto.")
+    private String nvidiaAddonMode;
+
+    public String getNvidiaAddonMode() {
+        return nvidiaAddonMode;
+    }
+
     @Parameter(name = "podcidr", type = CommandType.STRING,
             description = "IPv4 Pod CIDR for the built-in CNI; must not overlap guest, Service or Mold API networks.")
     private String podCidr;

@@ -848,6 +848,7 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
                 logTransitStateToFailedIfNeededAndThrow(Level.ERROR, "Partial scale recovery did not reach the actual native Ready node count");
             }
         }
+        reconcileNvidiaAddon();
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
         return true;
     }
