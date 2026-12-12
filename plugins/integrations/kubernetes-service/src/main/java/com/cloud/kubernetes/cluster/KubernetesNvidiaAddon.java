@@ -23,6 +23,7 @@ import com.cloud.gpu.dao.GpuCardDao;
 import com.cloud.gpu.dao.VgpuProfileDao;
 import com.cloud.offering.ServiceOffering;
 import com.cloud.template.VirtualMachineTemplate;
+import org.apache.cloudstack.utils.security.DigestHelper;
 
 import java.util.Locale;
 import java.util.Set;
@@ -48,8 +49,8 @@ public final class KubernetesNvidiaAddon {
         if (template == null || !template.isForCks() || template.getChecksum() == null) {
             return false;
         }
-        String checksum = template.getChecksum().toLowerCase(Locale.ROOT);
-        return AIR_GAP_IMAGE_CHECKSUMS.contains(checksum.replaceFirst("^\\{sha-256}", ""));
+        String checksum = DigestHelper.getHashValueFromChecksumValue(template.getChecksum()).toLowerCase(Locale.ROOT);
+        return AIR_GAP_IMAGE_CHECKSUMS.contains(checksum);
     }
 
     public static boolean isNvidia(GpuCardVO card) {

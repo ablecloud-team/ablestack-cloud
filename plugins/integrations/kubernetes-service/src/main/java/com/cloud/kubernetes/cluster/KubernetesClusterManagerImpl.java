@@ -2091,12 +2091,13 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
                 }
                 newCluster.setCsiEnabled(cmd.getEnableCsi());
                 kubernetesClusterDao.persist(newCluster);
+                persistAffinityGroupMappings(newCluster.getId(), affinityGroupNodeTypeMap);
+                addKubernetesClusterDetails(newCluster, defaultNetwork, cmd);
+                // General cluster details are saved as a replacement set.
                 kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesNvidiaAddon.MODE, nvidiaAddonMode, false);
                 if (KubernetesNvidiaAddon.AUTO.equals(nvidiaAddonMode)) {
                     kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesNvidiaAddon.STATUS, "Pending", false);
                 }
-                persistAffinityGroupMappings(newCluster.getId(), affinityGroupNodeTypeMap);
-                addKubernetesClusterDetails(newCluster, defaultNetwork, cmd);
                 if (podCidr != null) {
                     kubernetesClusterDetailsDao.addDetail(newCluster.getId(), KubernetesPodNetwork.CIDR_DETAIL, podCidr, false);
                 }
