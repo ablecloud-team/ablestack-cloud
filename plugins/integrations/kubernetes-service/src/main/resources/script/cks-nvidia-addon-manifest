@@ -1,0 +1,76 @@
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: nvidia
+  annotations:
+    ablestack.io/cks-nvidia-addon: mold
+handler: nvidia
+scheduling:
+  nodeSelector:
+    ablestack.io.node-restriction.kubernetes.io/nvidia-worker: "true"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ablestack-nvidia-device-plugin
+  namespace: kube-system
+  annotations:
+    ablestack.io/cks-nvidia-addon: mold
+spec:
+  selector:
+    matchLabels:
+      app: ablestack-nvidia-device-plugin
+  template:
+    metadata:
+      labels:
+        app: ablestack-nvidia-device-plugin
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        ablestack.io.node-restriction.kubernetes.io/nvidia-worker: "true"
+      containers:
+        - name: device-plugin
+          image: nvcr.io/nvidia/k8s-device-plugin@sha256:c62cc3a8b7c35422067b0f8f7e9b04c935245d86edf1e16257951bee79f5a5ca
+          imagePullPolicy: Never
+          env:
+            - name: DEVICE_LIST_STRATEGY
+              value: cdi-cri
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: device-plugins
+              mountPath: /var/lib/kubelet/device-plugins
+            - name: driver-libraries
+              mountPath: /driver-root/usr/lib/x86_64-linux-gnu
+              readOnly: true
+            - name: driver-libraries
+              mountPath: /driver-root/lib/x86_64-linux-gnu
+              readOnly: true
+            - name: driver-cache
+              mountPath: /driver-root/etc/ld.so.cache
+              readOnly: true
+            - name: cdi-specs
+              mountPath: /var/run/cdi
+      volumes:
+        - name: device-plugins
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+            type: Directory
+        - name: driver-libraries
+          hostPath:
+            path: /usr/lib/x86_64-linux-gnu
+            type: Directory
+        - name: driver-cache
+          hostPath:
+            path: /etc/ld.so.cache
+            type: File
+        - name: cdi-specs
+          hostPath:
+            path: /var/run/cdi
+            type: DirectoryOrCreate
