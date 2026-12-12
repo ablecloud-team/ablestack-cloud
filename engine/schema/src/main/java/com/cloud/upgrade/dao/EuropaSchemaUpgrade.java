@@ -111,11 +111,11 @@ public final class EuropaSchemaUpgrade {
         }
     }
 
-    public static void migrateUbuntu2604GuestOs(Connection conn) throws SQLException {
+    public static void migrateUbuntu2604GuestOs(Connection conn) {
         try {
             runMigrationScript(conn, "schema-europa-4.23-ubuntu-26.04-guest-os.sql");
-        } catch (IOException e) {
-            throw new SQLException("Unable to apply the Ubuntu 26.04 LTS guest OS migration", e);
+        } catch (IOException | SQLException e) {
+            throw new CloudRuntimeException("Unable to apply the Ubuntu 26.04 LTS guest OS migration", e);
         }
     }
 
