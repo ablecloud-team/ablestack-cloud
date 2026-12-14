@@ -44,6 +44,7 @@ public class ServerProperties {
 
     private static boolean httpsEnable = false;
     private static int httpsPort = 18443;
+    private static String keystoreFile;
 
     public synchronized static Properties getServerProperties(InputStream inputStream) {
         if (!loaded) {
@@ -66,9 +67,10 @@ public class ServerProperties {
             httpPort = Integer.parseInt(serverProps.getProperty(ServerProperties.HTTP_PORT, "18080"));
 
             boolean httpsEnabled = Boolean.parseBoolean(serverProps.getProperty(ServerProperties.HTTPS_ENABLE, "true"));
-            String keystoreFile = serverProps.getProperty(KEYSTORE_FILE);
-            httpsEnable =  httpsEnabled && StringUtils.isNotEmpty(keystoreFile) && new File(keystoreFile).exists();
+            String configuredKeystoreFile = serverProps.getProperty(KEYSTORE_FILE);
+            httpsEnable =  httpsEnabled && StringUtils.isNotEmpty(configuredKeystoreFile) && new File(configuredKeystoreFile).exists();
             httpsPort = Integer.parseInt(serverProps.getProperty(ServerProperties.HTTPS_PORT, "18443"));
+            keystoreFile = configuredKeystoreFile;
 
             properties = serverProps;
             loaded = true;
@@ -87,5 +89,9 @@ public class ServerProperties {
 
     public static int getHttpsPort() {
         return httpsPort;
+    }
+
+    public static String getKeystoreFile() {
+        return keystoreFile;
     }
 }

@@ -1635,7 +1635,7 @@ public enum Config {
             ManagementServer.class,
             Boolean.class,
             "baremetal.provision.done.notification.enabled",
-            "true",
+            "false",
             "whether to enable baremetal provison done notification",
             null),
     BaremetalProvisionDoneNotificationTimeout(

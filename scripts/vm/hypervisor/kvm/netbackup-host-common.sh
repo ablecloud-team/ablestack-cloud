@@ -1048,8 +1048,12 @@ invoke_mold_api() {
     -H "Content-type: application/x-www-form-urlencoded"
   )
 
-  if [[ "${MOLD_API_SKIP_TLS_VERIFY}" == "true" && "${signed_url}" == https://* ]]; then
-    curl_args+=(-k)
+  if [[ "${signed_url}" == https://* ]]; then
+    if [[ -n "${MOLD_API_CA_FILE:-}" ]]; then
+      curl_args+=(--cacert "${MOLD_API_CA_FILE}")
+    elif [[ "${MOLD_API_SKIP_TLS_VERIFY}" == "true" ]]; then
+      curl_args+=(-k)
+    fi
   fi
 
   response="$(curl "${curl_args[@]}" "${signed_url}")" || fail "Mold API call failed: method=${method} command=${command_name} url=${url}"

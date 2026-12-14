@@ -107,6 +107,7 @@ import com.cloud.upgrade.dao.EuropaSystemVmSchemaUpgrade;
 import com.cloud.upgrade.dao.EuropaThirdPartyStagingConfigUpgrade;
 import com.cloud.upgrade.dao.EuropaBackupConfigUpgrade;
 import com.cloud.upgrade.dao.EuropaConsoleProxyPortConfigUpgrade;
+import com.cloud.upgrade.dao.EuropaConsoleProxySslConfigUpgrade;
 import com.cloud.upgrade.dao.EuropaDrRecoverySchemaUpgrade;
 import com.cloud.upgrade.dao.Upgrade420to421;
 import com.cloud.upgrade.dao.Upgrade421to430;
@@ -555,6 +556,8 @@ public class DatabaseUpgradeChecker implements SystemIntegrityChecker {
                     EuropaSchemaUpgrade.migrate(conn);
                     executeViewScripts();
                 });
+                runEuropaPhase(conn, EuropaSchemaUpgrade.UBUNTU_2604_GUEST_OS,
+                        () -> EuropaSchemaUpgrade.migrateUbuntu2604GuestOs(conn));
                 runEuropaPhase(conn, EuropaSchemaUpgrade.S5A, () -> {
                     EuropaComputeSchemaUpgrade.migrate(conn);
                     executeViewScripts();
@@ -612,6 +615,8 @@ public class DatabaseUpgradeChecker implements SystemIntegrityChecker {
                 runEuropaPhase(conn, EuropaBackupConfigUpgrade.VEEAM_VOLUME_PHASE, () -> EuropaBackupConfigUpgrade.migrate(conn));
                 runEuropaPhase(conn, EuropaBackupConfigUpgrade.RETIRED_SETTINGS_PHASE,
                         () -> EuropaBackupConfigUpgrade.migrateRetiredSettings(conn));
+                runEuropaPhase(conn, com.cloud.upgrade.dao.EuropaSharedVolumeReferenceUpgrade.PHASE,
+                        () -> com.cloud.upgrade.dao.EuropaSharedVolumeReferenceUpgrade.migrate(conn));
                 runEuropaPhase(conn, "europa-4.23-vm-clone-batch-v1", () -> com.cloud.upgrade.dao.EuropaVmCloneBatchUpgrade.migrate(conn));
                 runEuropaPhase(conn, "europa-4.23-vm-storage-operation-v1", () -> com.cloud.upgrade.dao.EuropaVmStorageOperationUpgrade.migrate(conn));
                 runEuropaPhase(conn, "europa-4.23-volume-storage-operation-v1",
@@ -626,6 +631,8 @@ public class DatabaseUpgradeChecker implements SystemIntegrityChecker {
                 runEuropaPhase(conn, EuropaSchemaUpgrade.ASYNC_JOB_RESULT, () -> EuropaSchemaUpgrade.migrateAsyncJobResult(conn));
                 runEuropaPhase(conn, EuropaConsoleProxyPortConfigUpgrade.PHASE,
                         () -> EuropaConsoleProxyPortConfigUpgrade.migrate(conn));
+                runEuropaPhase(conn, EuropaConsoleProxySslConfigUpgrade.PHASE,
+                        () -> EuropaConsoleProxySslConfigUpgrade.migrate(conn));
                 // Completed phase markers do not guarantee views match the running binary.
                 try {
                     EuropaVolumeViewReconciler.reconcile(conn);

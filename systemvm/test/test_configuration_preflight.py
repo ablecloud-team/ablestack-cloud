@@ -52,6 +52,30 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(transaction.SmbListenerProfiles,"implicit_legacy",side_effect=OSError("transport unavailable")):
             self.assertEqual("UNKNOWN",preflight.inspect(intent)["status"])
 
+    def test_smb_delete_drain_counts_only_connections_on_selected_share(self):
+        intent = {**self.intent, "protocol": "SMB", "action": "DELETE", "drainrequired": True,
+                  "pathoperation": "deleteStorageSmbShare", "pathtarget": {"uuid": "target"}}
+        desired_state = {"instanceUuid": intent["instanceUuid"], "shares": [
+            {"uuid": "other", "name": "first"}, {"uuid": "target", "name": "second"}]}
+        trees = {"1": {"service": "first"}, "2": {"service": "IPC$"}}
+        with tempfile.TemporaryDirectory() as root:
+            desired = Path(root) / "desired.json"
+            desired.write_text(json.dumps(desired_state))
+            with patch.object(preflight.subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, json.dumps({"tcons": trees}), "")
+                self.assertEqual(0, preflight.smb_share_connections(intent, desired))
+                trees["3"] = {"service": "SECOND"}
+                run.return_value.stdout = json.dumps({"tcons": trees})
+                self.assertEqual(1, preflight.smb_share_connections(intent, desired))
+                run.return_value.stdout = "{}"
+                with self.assertRaisesRegex(ValueError, "SESSION_OBSERVATION_UNAVAILABLE"):
+                    preflight.smb_share_connections(intent, desired)
+                desired_state["shares"].pop(0)
+                desired.write_text(json.dumps(desired_state))
+                run.reset_mock()
+                self.assertIsNone(preflight.smb_share_connections(intent, desired))
+                run.assert_not_called()
+
     def report(self, **patches):
         return preflight.evaluate(self.intent, {**self.sample, **patches})
 

@@ -25,6 +25,7 @@ import org.apache.cloudstack.consoleproxy.ConsoleAccessManager;
 import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
 import org.apache.cloudstack.framework.security.keys.KeysManager;
 import org.apache.cloudstack.framework.security.keystore.KeystoreManager;
+import org.apache.cloudstack.utils.security.MoldRootCaCertIssuer;
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Logger;
@@ -41,7 +42,6 @@ import com.cloud.agent.api.GetVncPortCommand;
 import com.cloud.agent.api.StartupCommand;
 import com.cloud.agent.api.StartupProxyCommand;
 import com.cloud.agent.api.proxy.StartConsoleProxyAgentHttpHandlerCommand;
-import com.cloud.configuration.Config;
 import com.cloud.exception.AgentUnavailableException;
 import com.cloud.exception.OperationTimedoutException;
 import com.cloud.host.Host;
@@ -216,23 +216,42 @@ public abstract class AgentHookBase implements AgentHook {
             random.nextBytes(randomBytes);
             String storePassword = Base64.encodeBase64String(randomBytes);
 
-            byte[] ksBits = null;
+            HostVO consoleProxyHost = findConsoleProxyHost(startupCmd);
+            Long zoneId = consoleProxyHost != null ? consoleProxyHost.getDataCenterId() : null;
+            String consoleProxyUrlDomain = zoneId != null
+                    ? ConsoleProxyManager.ConsoleProxyUrlDomain.valueIn(zoneId)
+                    : _configDao.getValue(ConsoleProxyManager.ConsoleProxyUrlDomain.key());
+            boolean sslEnabled = zoneId != null
+                    ? Boolean.TRUE.equals(ConsoleProxyManager.ConsoleProxySslEnabled.valueIn(zoneId))
+                    : Boolean.parseBoolean(_configDao.getValue(ConsoleProxyManager.ConsoleProxySslEnabled.key()));
 
-            String consoleProxyUrlDomain = _configDao.getValue(Config.ConsoleProxyUrlDomain.key());
-            String consoleProxySslEnabled = _configDao.getValue(ConsoleProxyManager.ConsoleProxySslEnabled.key());
-            if (!StringUtils.isEmpty(consoleProxyUrlDomain) && !StringUtils.isEmpty(consoleProxySslEnabled)
-                    && consoleProxySslEnabled.equalsIgnoreCase("true")) {
-                ksBits = _ksMgr.getKeystoreBits(ConsoleProxyManager.CERTIFICATE_NAME, ConsoleProxyManager.CERTIFICATE_NAME, storePassword);
-                //ks manager raises exception if ksBits are null, hence no need to explicltly handle the condition
+            byte[] ksBits = null;
+            if (sslEnabled) {
+                if (StringUtils.isNotBlank(consoleProxyUrlDomain)) {
+                    try {
+                        ksBits = _ksMgr.getKeystoreBits(ConsoleProxyManager.CERTIFICATE_NAME, ConsoleProxyManager.CERTIFICATE_NAME, storePassword);
+                    } catch (RuntimeException e) {
+                        logger.warn("Unable to load custom CPVM certificate from database; falling back to Mold Root CA if available.", e);
+                    }
+                }
+                if (ksBits == null) {
+                    String publicIp = StringUtils.isNotBlank(startupCmd.getPublicIpAddress())
+                            ? startupCmd.getPublicIpAddress()
+                            : (consoleProxyHost != null ? consoleProxyHost.getPublicIpAddress() : null);
+                    String hostName = consoleProxyHost != null ? consoleProxyHost.getName() : startupCmd.getName();
+                    ksBits = MoldRootCaCertIssuer.issueServerKeystoreJks(publicIp, null, hostName,
+                            ConsoleProxyManager.CERTIFICATE_NAME, storePassword);
+                }
+                if (ksBits == null) {
+                    logger.warn("SSL is enabled for console proxy, but neither custom certificate nor Mold Root CA is available.");
+                }
             } else {
-                logger.debug("SSL is disabled for console proxy. To enable SSL, please configure consoleproxy.sslEnabled and consoleproxy.url.domain global settings.");
+                logger.debug("SSL is disabled for console proxy. To enable SSL, please configure consoleproxy.sslEnabled global setting.");
             }
 
             cmd = new StartConsoleProxyAgentHttpHandlerCommand(ksBits, storePassword);
             cmd.setEncryptorPassword(getEncryptorPassword());
             cmd.setIsSourceIpCheckEnabled(Boolean.parseBoolean(_configDao.getValue(ConsoleProxyManager.NoVncConsoleSourceIpCheckEnabled.key())));
-
-            HostVO consoleProxyHost = findConsoleProxyHost(startupCmd);
 
             assert (consoleProxyHost != null);
             if (consoleProxyHost != null) {

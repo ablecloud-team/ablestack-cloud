@@ -23,6 +23,17 @@ import org.apache.cloudstack.storage.dataservice.dao.StorageFileShareDao;
 final class StorageFileSharePaths {
     static final String CAPABILITY = "nestedFileSharePathVersion";
     static final String PROTECTION = "nestedFileSharePathProtectionVersion";
+    static final String CSI_SMB_DATA_DIRECTORY = "data";
+    static boolean csiSmbDataDirectory(VolumeVO volume, String shareName, String principal) {
+        if (volume == null || volume.getVolumeType() != com.cloud.storage.Volume.Type.DATADISK
+                || volume.getUuid() == null) {
+            return false;
+        }
+        String identity = volume.getUuid().replace("-", "");
+        return identity.length() == 32 && ("csi-" + identity.substring(0, 24)).equals(principal)
+                && ("pvc".equals(shareName) || ("pvc-" + identity).equals(shareName));
+    }
+
     static JsonObject config(String raw) {
         try { return raw == null || raw.isEmpty() ? new JsonObject() : JsonParser.parseString(raw).getAsJsonObject(); }
         catch (RuntimeException e) { throw new InvalidParameterValueException("DIRECTORY_OBSERVATION_UNAVAILABLE"); }

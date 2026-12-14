@@ -31,7 +31,7 @@ const keyReply = row => ({ listkmskeysresponse: row ? { count: 1, kmskey: [row] 
 const profileReply = row => ({ listhsmprofilesresponse: row ? { count: 1, hsmprofile: [row] } : {} })
 
 function model (target = key, api = 'deleteKMSKey') {
-  const apis = { [api]: {}, listKMSKeys: {}, listHSMProfiles: {}, queryAsyncJobResult: {} }
+  const apis = { [api]: {}, listKMSKeys: {}, listHSMProfiles: {}, listVolumes: {}, queryAsyncJobResult: {} }
   const vm = {
     currentAction: { api, kmsTarget: target, kmsNavigationScope: 'scope' },
     $route: { fullPath: '/kmskey/' + target.id },
@@ -58,6 +58,17 @@ test('counts distinguish live volumes, wrapped keys and unknown usage', () => {
   expect(kmsDeleteBlock('hsmprofile', { usage: { kmskeycount: 0, versionwrappedkeycount: 2 } })).toBe('versionWrappedKeys')
   expect(kmsDeleteBlock('hsmprofile', { usage: { kmskeycount: 1, versionwrappedkeycount: 0 } })).toBe('usedKeys')
   expect(kmsDeleteBlock('hsmprofile', { usage: { kmskeycount: 0, versionwrappedkeycount: -1 } })).toBe('usageUnavailable')
+})
+
+test('missing counts distinguish lack of related API permission from an incomplete response', async () => {
+  const restricted = model()
+  delete restricted.$store.getters.apis.listVolumes
+  restricted.initialScope = restricted.scope
+  getAPI.mockResolvedValue(keyReply({ ...key, usage: undefined }))
+  await restricted.load()
+  expect(restricted.blockingAvailability).toBe('usageForbidden')
+  await restricted.submit()
+  expect(postAPI).not.toHaveBeenCalled()
 })
 
 test('collection data cannot substitute for a fresh usage read on open', async () => {

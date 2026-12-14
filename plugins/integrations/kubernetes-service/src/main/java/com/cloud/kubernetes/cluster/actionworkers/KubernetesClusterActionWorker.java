@@ -24,6 +24,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -33,6 +34,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -80,7 +82,9 @@ import org.apache.cloudstack.config.ApiServiceConfiguration;
 import org.apache.cloudstack.context.CallContext;
 import org.apache.cloudstack.engine.orchestration.service.NetworkOrchestrationService;
 import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
+import org.apache.cloudstack.gpu.GpuDevice;
 import org.apache.cloudstack.userdata.UserDataManager;
+import org.apache.cloudstack.utils.security.MoldRootCaCertIssuer;
 import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.io.IOUtils;
@@ -92,12 +96,17 @@ import com.cloud.dc.dao.VlanDao;
 import com.cloud.exception.InsufficientAddressCapacityException;
 import com.cloud.exception.ResourceAllocationException;
 import com.cloud.exception.ResourceUnavailableException;
+import com.cloud.gpu.dao.GpuCardDao;
+import com.cloud.gpu.dao.GpuDeviceDao;
+import com.cloud.gpu.dao.VgpuProfileDao;
 import com.cloud.hypervisor.Hypervisor;
 import com.cloud.kubernetes.cluster.KubernetesCluster;
 import com.cloud.kubernetes.cluster.KubernetesClusterDetailsVO;
 import com.cloud.kubernetes.cluster.KubernetesClusterManagerImpl;
 import com.cloud.kubernetes.cluster.KubernetesClusterVO;
 import com.cloud.kubernetes.cluster.KubernetesClusterVmMapVO;
+import com.cloud.kubernetes.cluster.KubernetesNvidiaAddon;
+import com.cloud.kubernetes.cluster.KubernetesNodeComputeOffering;
 import com.cloud.kubernetes.cluster.dao.KubernetesClusterAffinityGroupMapDao;
 import com.cloud.kubernetes.cluster.dao.KubernetesClusterDao;
 import com.cloud.kubernetes.cluster.dao.KubernetesClusterDetailsDao;
@@ -134,6 +143,7 @@ import com.cloud.utils.exception.CloudRuntimeException;
 import com.cloud.utils.fsm.NoTransitionException;
 import com.cloud.utils.fsm.StateMachine2;
 import com.cloud.utils.ssh.SshHelper;
+import com.google.gson.Gson;
 import com.cloud.vm.VMInstanceDetailVO;
 import com.cloud.vm.VMInstanceVO;
 import com.cloud.vm.UserVmService;
@@ -195,6 +205,12 @@ public class KubernetesClusterActionWorker {
     protected NetworkService networkService;
     @Inject
     protected ServiceOfferingDao serviceOfferingDao;
+    @Inject
+    protected GpuCardDao gpuCardDao;
+    @Inject
+    protected GpuDeviceDao gpuDeviceDao;
+    @Inject
+    protected VgpuProfileDao vgpuProfileDao;
     @Inject
     protected SSHKeyPairDao sshKeyPairDao;
     @Inject
@@ -901,8 +917,15 @@ public class KubernetesClusterActionWorker {
                 return false;
             }
             copyScriptFile(publicIpAddress, sshPort, currentScript, deploySecretsScriptFilename);
+            String apiUrl = StringUtils.trimToEmpty(ApiServiceConfiguration.getApiServletPathValue());
             String command = String.format("sudo %s/%s -u '%s' -k '%s' -s '%s'",
-                scriptPath, deploySecretsScriptFilename, ApiServiceConfiguration.getApiServletPathValue(), keys[0], keys[1]);
+                scriptPath, deploySecretsScriptFilename, apiUrl, keys[0], keys[1]);
+            if ("https".equalsIgnoreCase(URI.create(apiUrl).getScheme())) {
+                Path caCertificate = MoldRootCaCertIssuer.getRootCaCertificatePath();
+                if (Files.exists(caCertificate)) {
+                    command += " --mold-ca-base64 '" + Base64.encodeBase64String(Files.readAllBytes(caCertificate)) + "'";
+                }
+            }
             command += " -c '" + kubernetesCluster.getUuid() + "'";
             Account account = accountDao.findById(kubernetesCluster.getAccountId());
             if (account != null && account.getType() == Account.Type.PROJECT) {
@@ -1063,6 +1086,81 @@ public class KubernetesClusterActionWorker {
         }
     }
 
+    protected void reconcileNvidiaAddon() {
+        long clusterId = kubernetesCluster.getId();
+        KubernetesClusterDetailsVO mode = kubernetesClusterDetailsDao.findDetail(clusterId, KubernetesNvidiaAddon.MODE);
+        if (mode == null || !KubernetesNvidiaAddon.AUTO.equals(mode.getValue())) {
+            return;
+        }
+        final String script = "deploy-cks-nvidia-addon";
+        final String manifest = "cks-nvidia-addon-manifest";
+        File localScript = null;
+        File localManifest = null;
+        try {
+            kubernetesClusterDetailsDao.addDetail(clusterId, KubernetesNvidiaAddon.STATUS, "Pending", false);
+            Map<String, Map<String, Object>> workers = new HashMap<>();
+            for (KubernetesClusterVmMapVO mapping : getKubernetesClusterVMMaps()) {
+                if (mapping.isControlNode() || mapping.isEtcdNode() || mapping.isExternalNode()) {
+                    continue;
+                }
+                UserVm vm = userVmDao.findById(mapping.getVmId());
+                if (vm == null || !KubernetesNvidiaAddon.supportsTemplate(templateDao.findById(vm.getTemplateId()))) {
+                    continue;
+                }
+                int count = KubernetesNvidiaAddon.passthroughGpuCount(serviceOfferingDao.findById(vm.getServiceOfferingId()),
+                        vgpuProfileDao, gpuCardDao);
+                if (count == 0) {
+                    continue;
+                }
+                long allocated = gpuDeviceDao.listByVmId(vm.getId()).stream()
+                        .filter(device -> device.getType() == GpuDevice.DeviceType.PCI
+                                && KubernetesNvidiaAddon.isNvidia(gpuCardDao.findById(device.getCardId())))
+                        .count();
+                String node = StringUtils.defaultIfBlank(vm.getHostName(), vm.getDisplayName()).toLowerCase(Locale.ROOT);
+                workers.put(node, Map.of("uuid", vm.getUuid(), "count", count, "allocated", allocated));
+            }
+            String data = java.util.Base64.getEncoder().encodeToString(new Gson().toJson(workers).getBytes(StandardCharsets.UTF_8));
+            Pair<String, Integer> endpoint = getKubernetesClusterServerIpSshPort(null);
+            localScript = retrieveScriptFile(script);
+            localManifest = retrieveScriptFile(manifest);
+            copyScriptFile(endpoint.first(), endpoint.second(), localScript, script);
+            copyScriptFile(endpoint.first(), endpoint.second(), localManifest, manifest);
+            Pair<Boolean, String> result = SshHelper.sshExecute(endpoint.first(), endpoint.second(), getControlNodeLoginUser(),
+                    getManagementServerSshPublicKeyFile(), null, "sudo " + scriptPath + script + " " + data,
+                    10000, 10000, 200000);
+            String output = StringUtils.trimToEmpty(result.second());
+            if (Boolean.TRUE.equals(result.first()) && output.endsWith("CKS_GPU_ADDON_READY")) {
+                setNvidiaAddonResult(clusterId, "Ready", null);
+            } else if (Boolean.TRUE.equals(result.first()) && output.endsWith("CKS_GPU_ADDON_WAITING")) {
+                setNvidiaAddonResult(clusterId, "Pending", "Waiting for eligible GPU workers");
+            } else {
+                String reason = output.lines().filter(line -> line.matches("CKS_GPU_ADDON_ERROR [A-Za-z0-9 .(),_-]{1,150}"))
+                        .map(line -> line.substring("CKS_GPU_ADDON_ERROR ".length())).findFirst()
+                        .orElse("NVIDIA add-on reconciliation failed");
+                setNvidiaAddonResult(clusterId, "Failed", reason);
+            }
+        } catch (Exception e) {
+            logger.warn("Unable to reconcile NVIDIA add-on for CKS cluster " + clusterId, e);
+            setNvidiaAddonResult(clusterId, "Failed", "Unable to reconcile NVIDIA add-on on the control node");
+        } finally {
+            if (localScript != null) {
+                localScript.delete();
+            }
+            if (localManifest != null) {
+                localManifest.delete();
+            }
+        }
+    }
+
+    private void setNvidiaAddonResult(long clusterId, String status, String reason) {
+        if (reason == null) {
+            kubernetesClusterDetailsDao.removeDetail(clusterId, KubernetesNvidiaAddon.REASON);
+        } else {
+            kubernetesClusterDetailsDao.addDetail(clusterId, KubernetesNvidiaAddon.REASON, reason, false);
+        }
+        kubernetesClusterDetailsDao.addDetail(clusterId, KubernetesNvidiaAddon.STATUS, status, false);
+    }
+
     protected boolean deployCsiDriver() {
         File pkFile = getManagementServerSshPublicKeyFile();
         Pair<String, Integer> publicIpSshPort = getKubernetesClusterServerIpSshPort(null);
@@ -1124,7 +1222,16 @@ public class KubernetesClusterActionWorker {
             logger.error(msg);
             throw new CloudRuntimeException(msg);
         }
-        return serviceOfferingDao.findById(offeringId);
+        return KubernetesNodeComputeOffering.fromCluster(serviceOfferingDao, kubernetesClusterDetailsDao,
+                cluster.getId(), nodeType.name(), serviceOfferingDao.findById(offeringId));
+    }
+
+    protected Map<String, String> getNodeComputeParameters(KubernetesClusterNodeType nodeType, ServiceOffering offering) {
+        if (!offering.isDynamic()) {
+            return new HashMap<>();
+        }
+        return KubernetesNodeComputeOffering.parameters(kubernetesClusterDetailsDao, kubernetesCluster.getId(),
+                nodeType.name(), serviceOfferingDao.findById(offering.getId()));
     }
 
     protected boolean isDefaultTemplateUsed() {

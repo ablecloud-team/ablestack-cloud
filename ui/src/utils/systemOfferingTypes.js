@@ -13,6 +13,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
+import { formatAllocatedMemory } from './units'
+
 export const systemOfferingTypes = new Map([
   ['domainrouter', 'label.domain.router'],
   ['consoleproxy', 'label.console.proxy'],
@@ -67,7 +69,8 @@ export function systemOfferingValue (field, record, translate) {
     return translate(String(value) === 'true' ? 'label.yes' : 'label.no')
   }
   if (value == null || value === '') return '—'
-  const units = { cpuspeed: 'MHz', memory: 'MB', rootdisksize: 'GB', networkrate: 'Mb/s' }
+  if (field === 'memory') return formatAllocatedMemory(value)
+  const units = { cpuspeed: 'MHz', rootdisksize: 'GB', networkrate: 'Mb/s' }
   return units[field] ? value + ' ' + units[field] : String(value)
 }
 

@@ -387,10 +387,33 @@
   .ant-form-item-has-error .ant-input-affix-wrapper:hover,
   .ant-form-item-has-error .ant-input,
   .ant-form-item-has-error .ant-input:hover,
+  .ant-form-item-has-error .ant-input-number,
+  .ant-form-item-has-error .ant-input-number:hover,
+  .ant-form-item-has-error .ant-input-number:not([disabled]):hover,
+  .ant-form-item-has-error .ant-input-number:focus,
+  .ant-form-item-has-error .ant-input-number-focused,
+  .ant-form-item-has-error .ant-input-number-affix-wrapper,
+  .ant-form-item-has-error .ant-input-number-affix-wrapper:hover,
+  .ant-form-item-has-error .ant-input-number-affix-wrapper:not(.ant-input-number-affix-wrapper-disabled):hover,
+  .ant-form-item-has-error .ant-input-number-affix-wrapper-focused,
+  .ant-form-item-has-error .ant-picker,
+  .ant-form-item-has-error .ant-picker:not([disabled]):hover,
   .ant-form-item-has-error .ant-select:not(.ant-select-customize-input) .ant-select-selector {
     background-color: @disabled-bgColor !important;
-    border-color:#f7939a !important;
+    color: @dark-text-color-3;
+    border-color: #f7939a !important;
     background-image: none;
+  }
+  .ant-form-item-has-warning .ant-input-number,
+  .ant-form-item-has-warning .ant-input-number:not([disabled]):hover {
+    background-color: @disabled-bgColor !important;
+    color: @dark-text-color-3;
+    border-color: #faad14 !important;
+  }
+  .ant-form-item-has-error .ant-input-number-input,
+  .ant-input-number-input {
+    background-color: transparent !important;
+    color: @dark-text-color-3 !important;
   }
   .ant-form-item-explain-error{
     color:#f7939a;

@@ -46,10 +46,10 @@ test('the VM list shows installation status and labels missing versions without 
       mocks: { ...mocks, $route: route },
       stubs: {
         'a-table': {
-          props: ['dataSource'],
+          props: ['columns', 'dataSource'],
           render () {
             return h('div', [
-              ...this.$slots.headerCell({ column }),
+              ...this.columns.filter(column => typeof column.title === 'function').map(column => column.title()),
               ...this.dataSource.map(record => h('div', { 'data-vm': record.id }, this.$slots.bodyCell({ column, record, text: record.qemuagentversion })))
             ])
           }
@@ -77,7 +77,7 @@ test('the VM detail still shows the collected version and its version tooltip', 
     global: {
       mocks: { ...mocks, $route: { ...route, path: '/vm/vm-installed', meta: { ...route.meta, details: ['qemuagentversion'] } } },
       stubs: {
-        'a-list': { props: ['dataSource'], render () { return h('ul', this.dataSource.map(item => this.$slots.renderItem({ item }))) } },
+        'a-list': { props: ['columns', 'dataSource'], render () { return h('ul', this.dataSource.map(item => this.$slots.renderItem({ item }))) } },
         'a-list-item': { template: '<li><slot /></li>' }
       }
     }

@@ -284,6 +284,15 @@ final class StorageServiceConfigurationPreflight {
         JsonObject guestConfig = new JsonObject();
         guestConfig.addProperty("volumeMountPath", root);
         guestConfig.addProperty("backingPath", root + path);
+        if (share == null && name.equals("createStorageSmbShare") && !intent.has("relativepath")
+                && intent.has("createdirectory") && intent.get("createdirectory").getAsBoolean()
+                && intent.has("smbprincipal") && StorageFileSharePaths.csiSmbDataDirectory(volume,
+                        path.substring("/export/".length()), intent.get("smbprincipal").getAsString())) {
+            // CSI allocates separate DATA for this share. Verify its bound path
+            // after the Storage Service candidate has prepared the filesystem.
+            target.addProperty("deferred", true);
+            return target;
+        }
         if (pathQuery.has("pathtarget")) {
             JsonObject validated = pathQuery.getAsJsonObject("pathtarget").getAsJsonObject("config");
             for (String key : Arrays.asList("volumeMountPath", "backingPath", "pathBindingVersion",
@@ -383,7 +392,17 @@ final class StorageServiceConfigurationPreflight {
             String v=intent.get("volumeid").getAsString(); volume=v.matches("[0-9]+")?volumes.findById(Long.valueOf(v)):volumes.findByUuid(v);
             if (volume==null) throw new InvalidParameterValueException("Backing volume not found");
             volumeAccess.accept(volume);
-            if (volume.getDataCenterId()!=instance.getDataCenterId() || !"Ready".equals(String.valueOf(volume.getState()))
+            // A new CSI DATA volume has no disk placement until the Storage Service
+            // create operation attaches it. Keep this exception scoped to that operation.
+            boolean csiVolumeAwaitingAttach = Set.of("createStorageNfsExport", "createStorageSmbShare",
+                    "createStorageIscsiTarget", "createStorageNvmeOfNamespace").contains(name)
+                    && instance.getVmId() != null && volume.getInstanceId() == null
+                    && volume.getAccountId() == instance.getAccountId()
+                    && volume.getVolumeType() == com.cloud.storage.Volume.Type.DATADISK
+                    && volume.getName().matches("^cks-pvc-data-[a-f0-9]{32}-[a-f0-9]{32}$")
+                    && volume.getState() == com.cloud.storage.Volume.State.Allocated;
+            if (volume.getDataCenterId()!=instance.getDataCenterId()
+                    || (volume.getState() != com.cloud.storage.Volume.State.Ready && !csiVolumeAwaitingAttach)
                     || volume.getInstanceId()!=null && !Objects.equals(volume.getInstanceId(),instance.getVmId()))
                 throw new InvalidParameterValueException("Backing volume is not ready for this instance");
         }

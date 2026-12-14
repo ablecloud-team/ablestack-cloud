@@ -150,6 +150,7 @@ public class SharedFSComputeReservationDaoTest {
             coordinator.templates = mock(VMTemplateDao.class);
             coordinator.hosts = mock(HostDao.class);
             coordinator.volumes = mock(VolumeDao.class);
+            coordinator.allocationValidator = mock(SharedFSAllocationValidator.class);
             coordinator.offerings = mock(ServiceOfferingDao.class);
             StorageServiceInstanceDaoImpl instances = spy(new StorageServiceInstanceDaoImpl());
             coordinator.instances = instances;
@@ -218,6 +219,7 @@ public class SharedFSComputeReservationDaoTest {
             when(coordinator.volumes.findByInstance(vmId)).thenReturn(List.of(root));
             when(root.getVolumeType()).thenReturn(Volume.Type.ROOT);
             when(root.getProvisioningType()).thenReturn(Storage.ProvisioningType.SPARSE);
+            when(coordinator.allocationValidator.requireVolume(root, true, "COMPUTE_ROOT_PROVISIONING_UNSUPPORTED")).thenReturn(Map.of());
             when(root.getUuid()).thenReturn("compute-root");
             when(root.getSize()).thenReturn(8L * 1024 * 1024 * 1024);
             when(coordinator.offerings.findByIdIncludingRemoved(vmId, 51L)).thenReturn(current);

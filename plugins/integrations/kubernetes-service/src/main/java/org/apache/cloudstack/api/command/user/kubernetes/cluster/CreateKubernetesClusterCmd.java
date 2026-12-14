@@ -62,6 +62,7 @@ import org.apache.cloudstack.framework.config.impl.ConfigurationVO;
 import org.apache.commons.lang3.StringUtils;
 
 import com.cloud.kubernetes.cluster.KubernetesCluster;
+import com.cloud.kubernetes.cluster.KubernetesNodeComputeOffering;
 import com.cloud.kubernetes.cluster.KubernetesClusterEventTypes;
 import com.cloud.kubernetes.cluster.KubernetesClusterService;
 import com.cloud.utils.exception.CloudRuntimeException;
@@ -215,6 +216,32 @@ public class CreateKubernetesClusterCmd extends BaseAsyncCreateCmd {
 
     @Parameter(name = ApiConstants.ENABLE_CSI, type = CommandType.BOOLEAN, description = "if true, setups up CloudStack CSI driver", since = "4.22.0")
     private Boolean enableCsi;
+
+    @Parameter(name = "nvidiaaddonmode", type = CommandType.STRING,
+            description = "NVIDIA device plugin management mode: auto, external or off. If omitted, qualified NVIDIA PCI passthrough workers use auto.")
+    private String nvidiaAddonMode;
+
+    @Parameter(name = KubernetesNodeComputeOffering.PARAMETER, type = CommandType.MAP,
+            description = "Compute values for custom offerings by node role (control, worker or etcd). Example: "
+                    + "nodecomputespecs[0].node=worker&nodecomputespecs[0].cpunumber=4"
+                    + "&nodecomputespecs[0].cpuspeed=2000&nodecomputespecs[0].memory=4096")
+    private Map nodeComputeSpecs;
+
+    public Map<String, Map<?, ?>> getNodeComputeSpecs() {
+        return KubernetesNodeComputeOffering.parse(nodeComputeSpecs);
+    }
+
+    public String getNvidiaAddonMode() {
+        return nvidiaAddonMode;
+    }
+
+    @Parameter(name = "podcidr", type = CommandType.STRING,
+            description = "IPv4 Pod CIDR for the built-in CNI; must not overlap guest, Service or Mold API networks.")
+    private String podCidr;
+
+    public String getPodCidr() {
+        return podCidr;
+    }
 
     @Parameter(name=ApiConstants.AS_NUMBER, type=CommandType.LONG, description="the AS Number of the network")
     private Long asNumber;

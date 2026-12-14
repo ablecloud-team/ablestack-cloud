@@ -71,8 +71,11 @@ public class LibvirtAblestackN2KStatusCommandWrapper extends CommandWrapper<Able
             boolean completedCloudCutover = StringUtils.isNotBlank(completedCloudVmId);
             String phase = completedCloudCutover ? "phase2" : resolvePhase(runtime, phases, resume, progress);
             String migrationState = completedCloudCutover ? "completed" : resolveMigrationState(runtime, phases, resume, progress);
-            String failedPhase = "phase2".equals(phase) && "completed".equals(migrationState)
-                    ? null : readFailedRunnerPhase(cmd.getWorkdir(), phase);
+            JsonObject runner = "phase2".equals(phase) && "completed".equals(migrationState)
+                    ? null : readFailedRunner(cmd.getWorkdir());
+            String runnerPhase = getString(runner, "split");
+            String failedPhase = runner == null ? null
+                    : ("phase1".equals(runnerPhase) || "phase2".equals(runnerPhase) ? runnerPhase : phase);
             if (failedPhase != null) {
                 phase = failedPhase;
                 migrationState = "failed";
@@ -91,7 +94,8 @@ public class LibvirtAblestackN2KStatusCommandWrapper extends CommandWrapper<Able
                     StringUtils.defaultIfBlank(getString(cloudRuntime, "provider"), getString(target, "provider")));
             String cloudVmId = StringUtils.defaultIfBlank(completedCloudVmId,
                     StringUtils.defaultIfBlank(getString(targetResult, "vm_id"), getString(cloudRuntime, "vm_id")));
-            AblestackN2KStatusAnswer answer = new AblestackN2KStatusAnswer(cmd, true, "OK", phase, migrationState, migrationStep,
+            String details = StringUtils.defaultIfBlank(getString(runner, "error_code"), "OK");
+            AblestackN2KStatusAnswer answer = new AblestackN2KStatusAnswer(cmd, true, details, phase, migrationState, migrationStep,
                     syncPhysical, workdir, status.toString(), targetProvider, cloudVmId);
             answer.setStoppedRegistrationComplete(completedCloudCutover && !getBoolean(checkpoint, "started")
                     && getBoolean(cloudRuntime, "registration_only") && getBoolean(cloudRuntime, "validated")
@@ -109,16 +113,16 @@ public class LibvirtAblestackN2KStatusCommandWrapper extends CommandWrapper<Able
         }
     }
 
-    private String readFailedRunnerPhase(String workdir, String inferredPhase) {
+    private JsonObject readFailedRunner(String workdir) {
         Path statePath = Path.of(workdir, "runner.json");
         if (!Files.isRegularFile(statePath) || !Files.isReadable(statePath)) {
             return null;
         }
         try {
             JsonObject runner = new JsonParser().parse(Files.readString(statePath)).getAsJsonObject();
-            String phase = getString(runner, "split");
-            if ("failed".equals(getString(runner, "state"))) {
-                return "phase1".equals(phase) || "phase2".equals(phase) ? phase : inferredPhase;
+            if ("failed".equals(getString(runner, "state"))
+                    && StringUtils.equals(workdir, getString(runner, "workdir"))) {
+                return runner;
             }
         } catch (IOException | RuntimeException e) {
             logger.debug("Unable to read the ablestack_n2k runner state for workdir {}", workdir);

@@ -685,28 +685,28 @@ export default {
           key: 'managed',
           checkbox: true,
           hidden: {
-            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'Glue Block', 'Glue FileSystem']
+            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'ABLESTACK']
           }
         },
         {
           title: 'label.capacitybytes',
           key: 'capacityBytes',
           hidden: {
-            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'Glue Block', 'Glue FileSystem']
+            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'ABLESTACK']
           }
         },
         {
           title: 'label.capacityiops',
           key: 'capacityIops',
           hidden: {
-            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'Glue Block', 'Glue FileSystem']
+            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'ABLESTACK']
           }
         },
         {
           title: 'label.url',
           key: 'url',
           hidden: {
-            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'Glue Block', 'Glue FileSystem']
+            provider: ['DefaultPrimary', 'PowerFlex', 'Linstor', 'NetApp ONTAP', 'ABLESTACK']
           }
         },
         {

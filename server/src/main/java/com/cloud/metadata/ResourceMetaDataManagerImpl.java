@@ -60,6 +60,7 @@ import com.cloud.server.ResourceMetaDataService;
 import com.cloud.server.ResourceTag.ResourceObjectType;
 import com.cloud.server.TaggedResourceService;
 import com.cloud.service.dao.ServiceOfferingDetailsDao;
+import com.cloud.storage.Volume;
 import com.cloud.storage.dao.VMTemplateDetailsDao;
 import com.cloud.storage.dao.VolumeDetailsDao;
 import com.cloud.utils.component.ManagerBase;
@@ -181,6 +182,10 @@ public class ResourceMetaDataManagerImpl extends ManagerBase implements Resource
     @DB
     @ActionEvent(eventType = EventTypes.EVENT_RESOURCE_DETAILS_CREATE, eventDescription = "creating resource meta data")
     public boolean addResourceMetaData(final String resourceId, final ResourceObjectType resourceType, final Map<String, String> details, final boolean forDisplay) {
+        if (resourceType == ResourceObjectType.Volume
+                && details.keySet().stream().anyMatch(Volume.SOURCE_SNAPSHOT_DETAIL::equalsIgnoreCase)) {
+            throw new InvalidParameterValueException("Snapshot restore source metadata is managed by the storage service");
+        }
         if ((resourceType == ResourceObjectType.Volume || resourceType == ResourceObjectType.UserVm)
                 && details.keySet().stream().anyMatch(ResourceMetaDataManagerImpl::isDrProtectionDetail)) {
             throw new InvalidParameterValueException("DR source volume protection metadata is reserved");
@@ -229,6 +234,11 @@ public class ResourceMetaDataManagerImpl extends ManagerBase implements Resource
             throw new InvalidParameterValueException("First-deployment storage metadata cannot be removed through the metadata API");
         }
         long id = resourceManagerUtil.getResourceId(resourceId, resourceType);
+        if (resourceType == ResourceObjectType.Volume
+                && (Volume.SOURCE_SNAPSHOT_DETAIL.equalsIgnoreCase(key)
+                        || key == null && _volumeDetailDao.findDetail(id, Volume.SOURCE_SNAPSHOT_DETAIL) != null)) {
+            throw new InvalidParameterValueException("Snapshot restore source metadata cannot be removed through the metadata API");
+        }
         if (resourceType == ResourceObjectType.PublicIpAddress && key == null
                 && _userIpAddressDetailsDao.findDetail(id, com.cloud.network.router.RouterPublicMacManager.DETAIL) != null) {
             throw new InvalidParameterValueException("Remove Public IP metadata individually; the router MAC receipt must be preserved");

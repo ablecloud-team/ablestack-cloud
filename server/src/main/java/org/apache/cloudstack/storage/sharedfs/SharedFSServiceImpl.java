@@ -62,6 +62,7 @@ import com.cloud.org.Grouping;
 import com.cloud.projects.Project;
 import com.cloud.storage.DiskOfferingVO;
 import com.cloud.storage.VolumeApiService;
+import com.cloud.storage.Volume;
 import com.cloud.storage.VolumeVO;
 import com.cloud.storage.dao.DiskOfferingDao;
 import com.cloud.storage.dao.VolumeDao;
@@ -187,6 +188,9 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
 
     @Inject
     VolumeDao volumeDao;
+
+    @Inject
+    SharedFSAllocationValidator allocationValidator;
 
     @Inject
     SharedFSCapacityService capacityService;
@@ -615,11 +619,13 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             lifeCycle.checkCreationPrerequisites(zone, cmd.getServiceOfferingId(), cmd.getCustomComputeParameters());
         } else {
             lifeCycle.checkCreationPrerequisites(zone, cmd.getServiceOfferingId(), cmd.getCustomComputeParameters(), computeTemplateUuid);
-            if (cmd.getVolumeId() == null) {
-                SharedFSComputeCoordinator.requireSparseAllocation(diskOfferingDao.findById(diskOfferingId).getProvisioningType());
-            } else {
-                SharedFSComputeCoordinator.requireSparseAllocation(volumeDao.findById(cmd.getVolumeId()).getProvisioningType());
-            }
+        }
+        if (cmd.getVolumeId() == null) {
+            allocationValidator.requireDataOffering(diskOfferingDao.findById(diskOfferingId), zone.getId(), cmd.getStorageId(),
+                    computeTemplateUuid != null);
+        } else {
+            allocationValidator.requireVolume(volumeDao.findById(cmd.getVolumeId()), computeTemplateUuid != null,
+                    "COMPUTE_PROVISIONING_UNSUPPORTED");
         }
 
         NetworkVO networkVO = networkDao.findById(cmd.getNetworkId());
@@ -906,7 +912,13 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             try {
                 Map<String, String> compute = life.checkCreationPrerequisites(validateAndGetZone(fs.getDataCenterId()),
                         fs.getServiceOfferingId(), c.compute, c.computeTemplateUuid);
-                if (c.existing) validateExistingBacking(fs, c.volumeId, fs.getAccountId(), fs.getDataCenterId());
+                if (c.existing) {
+                    VolumeVO backing = validateExistingBacking(fs, c.volumeId, fs.getAccountId(), fs.getDataCenterId());
+                    allocationValidator.requireVolume(backing, c.computeTemplateUuid != null, "COMPUTE_PROVISIONING_UNSUPPORTED");
+                } else if (fs.getVmId() == null) {
+                    allocationValidator.requireDataOffering(diskOfferingDao.findById(c.diskOfferingId), fs.getDataCenterId(),
+                            c.storageId, c.computeTemplateUuid != null);
+                }
                 if (fs.getVmId() == null) {
                     saveCreation(fs, c, "ALLOCATION_PENDING");
                     fs.setVmId(life.allocateInitialSharedFSVm(fs, c.networkId, compute, c.plannedVmUuid));
@@ -931,6 +943,10 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                     saveCreation(fs, c, "COMPUTE_PROFILE_PENDING");
                     computeCoordinator.verifyPreparedVm(vm, c.computeTemplateUuid);
                 }
+                for (VolumeVO volume : volumeDao.findByInstance(vm.getId())) {
+                    allocationValidator.requireVolume(volume, c.computeTemplateUuid != null || volume.getVolumeType() == Volume.Type.ROOT,
+                            "COMPUTE_PROVISIONING_UNSUPPORTED");
+                }
                 if (!c.existing) {
                     List<VolumeVO> data = volumeDao.findByInstance(fs.getVmId()).stream()
                             .filter(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.DATADISK).collect(Collectors.toList());
@@ -947,6 +963,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 } else {
                     VolumeVO backing = validateExistingBacking(fs, c.volumeId, fs.getAccountId(), fs.getDataCenterId());
                     validateOriginalBacking(c, backing);
+                    allocationValidator.requireVolume(backing, c.computeTemplateUuid != null, "COMPUTE_PROVISIONING_UNSUPPORTED");
                     validateBackingLocation(vm, backing);
                     if (backing.getInstanceId() == null) {
                         saveCreation(fs, c, "ATTACH_PENDING");
@@ -1067,6 +1084,8 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         try {
             Map<String, String> compute = lifeCycle.checkCreationPrerequisites(validateAndGetZone(cmd.getZoneId()),
                     cmd.getServiceOfferingId(), cmd.getCustomComputeParameters());
+            allocationValidator.requireDataOffering(diskOfferingDao.findById(diskOfferingId), sharedFS.getDataCenterId(),
+                    cmd.getStorageId(), false);
             result = lifeCycle.deploySharedFS(sharedFS, cmd.getNetworkId(), diskOfferingId, cmd.getStorageId(), size, minIops, maxIops, compute);
             sharedFS.setVolumeId(result.first());
             sharedFS.setVmId(result.second());

@@ -156,7 +156,9 @@ public class LibvirtAblestackV2KStatusCommandWrapper extends CommandWrapper<Able
             String migrationStep = StringUtils.defaultIfBlank(getString(status, "display_step"), getString(status, "step"));
             String syncPhysical = getString(status, "sync");
             String workdir = getString(status, "workdir");
-            AblestackV2KStatusAnswer answer = buildStatusAnswer(cmd, "OK", phase, migrationState, migrationStep, syncPhysical, workdir);
+            String details = "failed".equals(migrationState) ? getString(status, "error_code") : null;
+            AblestackV2KStatusAnswer answer = buildStatusAnswer(cmd, StringUtils.defaultIfBlank(details, "OK"),
+                    phase, migrationState, migrationStep, syncPhysical, workdir);
             applyStructuredProgress(answer, status);
             return answer;
         } catch (RuntimeException e) {

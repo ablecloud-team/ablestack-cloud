@@ -15,11 +15,14 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { kmsUsage } from './kmsRelated'
+import { kmsRelations, kmsUsage } from './kmsRelated'
 
-export function kmsDeleteBlock (kind, resource) {
+export function kmsDeleteBlock (kind, resource, apis) {
   const usage = kmsUsage(kind, resource)
-  if (!usage) return 'usageUnavailable'
+  if (!usage) {
+    const relatedApi = kmsRelations[kind]?.api
+    return apis && relatedApi && !(relatedApi in apis) ? 'usageForbidden' : 'usageUnavailable'
+  }
   if (kind === 'kmskey') {
     if (usage.volumecount > 0) return 'usedVolumes'
     if (usage.wrappedkeycount > 0) return 'wrappedKeys'

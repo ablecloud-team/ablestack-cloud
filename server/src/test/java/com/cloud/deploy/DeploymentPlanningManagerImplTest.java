@@ -60,6 +60,7 @@ import com.cloud.storage.StoragePool;
 import com.cloud.storage.StoragePoolStatus;
 import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.Volume;
+import com.cloud.storage.VolumeAllocationService;
 import com.cloud.storage.VolumeVO;
 import com.cloud.storage.dao.DiskOfferingDao;
 import com.cloud.storage.dao.GuestOSCategoryDao;
@@ -97,8 +98,10 @@ import org.apache.cloudstack.engine.subsystem.api.storage.StoragePoolAllocator;
 import org.apache.cloudstack.framework.config.ConfigKey;
 import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
 import org.apache.cloudstack.framework.messagebus.MessageBus;
+import org.apache.cloudstack.resourcedetail.dao.DiskOfferingDetailsDao;
 import org.apache.cloudstack.storage.datastore.db.PrimaryDataStoreDao;
 import org.apache.cloudstack.storage.datastore.db.StoragePoolVO;
+import org.apache.cloudstack.storage.sharedfs.SharedFSAllocationValidator;
 import org.apache.cloudstack.test.utils.SpringUtils;
 import org.apache.commons.collections.CollectionUtils;
 import org.junit.After;
@@ -149,6 +152,9 @@ public class DeploymentPlanningManagerImplTest {
 
     @Mock
     private com.cloud.storage.VmStorageSelectionService storageSelectionService;
+
+    @Mock
+    private UserVmDao userVmDao;
 
     @Spy
     @InjectMocks
@@ -1124,6 +1130,21 @@ public class DeploymentPlanningManagerImplTest {
         @Bean
         public VolumeDao volumeDao() {
             return Mockito.mock(VolumeDao.class);
+        }
+
+        @Bean
+        public DiskOfferingDetailsDao diskOfferingDetailsDao() {
+            return Mockito.mock(DiskOfferingDetailsDao.class);
+        }
+
+        @Bean
+        public VolumeAllocationService volumeAllocationService() {
+            return Mockito.mock(VolumeAllocationService.class);
+        }
+
+        @Bean
+        public SharedFSAllocationValidator sharedFSAllocationValidator() {
+            return Mockito.mock(SharedFSAllocationValidator.class);
         }
 
         @Bean

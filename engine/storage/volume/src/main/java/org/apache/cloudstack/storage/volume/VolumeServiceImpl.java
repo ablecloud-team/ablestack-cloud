@@ -142,6 +142,7 @@ import com.cloud.storage.VMTemplateStorageResourceAssoc;
 import com.cloud.storage.VMTemplateStorageResourceAssoc.Status;
 import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.Volume;
+import com.cloud.storage.SharedVolumeReferences;
 import com.cloud.storage.VolumeAllocationLifecycle;
 import com.cloud.storage.VolumeAllocationPolicy;
 import com.cloud.storage.VolumeApiServiceImpl;
@@ -421,6 +422,25 @@ public class VolumeServiceImpl implements VolumeService {
     @DB
     @Override
     public AsyncCallFuture<VolumeApiResult> expungeVolumeAsync(VolumeInfo volume) {
+        try (var lease = SharedVolumeReferences.lockIfExplicit(volDao, _volumeDetailsDao, volume.getId())) {
+            VolumeVO row = volDao.findById(volume.getId());
+            if (row != null && row.getSharedReferenceSourceId() != null) {
+                // The reference owns only a volume record. Never dispatch an image delete.
+                if (row.getState() != Volume.State.Destroy && row.getState() != Volume.State.Expunging) {
+                    throw new com.cloud.exception.InvalidParameterValueException("Destroy the detached reference before expunging it");
+                }
+                snapshotMgr.deletePoliciesForVolume(row.getId());
+                volDao.remove(row.getId());
+                AsyncCallFuture<VolumeApiResult> completed = new AsyncCallFuture<>();
+                completed.complete(new VolumeApiResult(volume));
+                return completed;
+            }
+            SharedVolumeReferences.requireNoReferences(volDao, volume.getId());
+            return expungeOwningVolumeAsync(volume);
+        }
+    }
+
+    private AsyncCallFuture<VolumeApiResult> expungeOwningVolumeAsync(VolumeInfo volume) {
         AsyncCallFuture<VolumeApiResult> future = new AsyncCallFuture<>();
         VolumeApiResult result = new VolumeApiResult(volume);
         if (volume.getDataStore() == null) {
@@ -1796,6 +1816,13 @@ public class VolumeServiceImpl implements VolumeService {
     @DB
     @Override
     public void destroyVolume(long volumeId) {
+        try (var lease = SharedVolumeReferences.lockIfExplicit(volDao, _volumeDetailsDao, volumeId)) {
+            SharedVolumeReferences.requireNoReferences(volDao, volumeId);
+            destroyVolumeRecord(volumeId);
+        }
+    }
+
+    private void destroyVolumeRecord(long volumeId) {
         // mark volume entry in volumes table as destroy state
         VolumeInfo vol = volFactory.getVolume(volumeId);
         vol.stateTransit(Volume.Event.DestroyRequested);
@@ -1805,7 +1832,12 @@ public class VolumeServiceImpl implements VolumeService {
 
         if (vol.getAttachedVM() == null || vol.getAttachedVM().getType() == VirtualMachine.Type.User) {
             // Decrement the resource count for volumes and primary storage belonging user VM's only
-            _resourceLimitMgr.decrementVolumeResourceCount(vol.getAccountId(), vol.isDisplay(), vol.getSize(), diskOfferingDao.findById(vol.getDiskOfferingId()), null);
+            VolumeVO row = volDao.findById(volumeId);
+            if (row == null || row.getSharedReferenceSourceId() == null) {
+                _resourceLimitMgr.decrementVolumeResourceCount(vol.getAccountId(), vol.isDisplay(), vol.getSize(), diskOfferingDao.findById(vol.getDiskOfferingId()), null);
+            } else {
+                _resourceLimitMgr.decrementResourceCount(vol.getAccountId(), ResourceType.volume, vol.isDisplay(), 1L);
+            }
         }
     }
 
@@ -2647,6 +2679,11 @@ public class VolumeServiceImpl implements VolumeService {
 
     @Override
     public AsyncCallFuture<CommandResult> migrateVolumes(Map<VolumeInfo, DataStore> volumeMap, VirtualMachineTO vmTo, Host srcHost, Host destHost) {
+        for (Map.Entry<VolumeInfo, DataStore> entry : volumeMap.entrySet()) {
+            if (!java.util.Objects.equals(entry.getKey().getPoolId(), entry.getValue().getId())) {
+                SharedVolumeReferences.requireMutable(volDao, entry.getKey().getId());
+            }
+        }
         requireAllocationMigration(volumeMap, srcHost, destHost, vmTo == null ? java.util.Collections.emptyMap() : vmTo.getStorageConversionOfferings());
         AsyncCallFuture<CommandResult> future = new AsyncCallFuture<>();
         CommandResult res = new CommandResult();
@@ -2859,6 +2896,7 @@ public class VolumeServiceImpl implements VolumeService {
     }
 
     private void requireQualifiedAllocationLifecycle(long volumeId, String operation) {
+        SharedVolumeReferences.requireMutable(volDao, volumeId);
         com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_volumeDetailsDao.listDetailsKeyPairs(volumeId), operation);
     }
 

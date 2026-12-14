@@ -50,6 +50,7 @@ public class AblestackN2KConvertInstanceCommand extends Command {
     private String targetDestinationPath;
     private String targetProvider;
     private String cloudEndpoint;
+    private String cloudCaCertificate;
     @LogLevel(LogLevel.Log4jLevel.Off)
     private String cloudApiKey;
     @LogLevel(LogLevel.Log4jLevel.Off)
@@ -187,6 +188,14 @@ public class AblestackN2KConvertInstanceCommand extends Command {
 
     public void setCloudEndpoint(String cloudEndpoint) {
         this.cloudEndpoint = cloudEndpoint;
+    }
+
+    public String getCloudCaCertificate() {
+        return cloudCaCertificate;
+    }
+
+    public void setCloudCaCertificate(String cloudCaCertificate) {
+        this.cloudCaCertificate = cloudCaCertificate;
     }
 
     public String getCloudApiKey() {

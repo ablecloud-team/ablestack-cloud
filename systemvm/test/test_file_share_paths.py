@@ -45,6 +45,20 @@ class Paths(unittest.TestCase):
     def begin(self):
         with patch.object(h, "checked", return_value=b""):
             self.engine.begin(self.payload)
+    def test_committed_smb_acl_can_be_retained_but_not_changed(self):
+        import copy
+        row = self.row
+        row["config"]["pathIdentity"] = {"filesystemUuid": "fs", "volumeRootInode": 1, "inode": 2}
+        row["acls"] = [{"principalType": "LOCAL_USER", "principal": "reader", "permission": "READ_ONLY"}]
+        previous = copy.deepcopy(row)
+        self.assertTrue(self.engine.committed_smb_acl_matches(row, previous))
+        row["acls"][0]["permission"] = "READ_WRITE"
+        self.assertFalse(self.engine.committed_smb_acl_matches(row, previous))
+        row["acls"][0]["permission"] = "READ_ONLY"
+        row["config"]["pathIdentity"]["inode"] = 3
+        self.assertFalse(self.engine.committed_smb_acl_matches(row, previous))
+        self.assertFalse(self.engine.committed_smb_acl_matches(row, None))
+
     def test_normalization_rejects_only_invalid_paths(self):
         self.assertEqual("projects/team-a",h.relative_file_share_path("projects/team-a"))
         for path in ("", "/root", ".", "..", "a/../b", "a//b", "a\\b", "a\x00b", "x"*256, "a/"):

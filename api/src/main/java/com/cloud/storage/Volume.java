@@ -35,6 +35,7 @@ public interface Volume extends ControlledEntity, Identity, InternalIdentity, Ba
     // Managed storage volume parameters (specified in the compute/disk offering for PowerFlex)
     String BANDWIDTH_LIMIT_IN_MBPS = "bandwidthLimitInMbps";
     String IOPS_LIMIT = "iopsLimit";
+    String SOURCE_SNAPSHOT_DETAIL = "source.snapshot.uuid";
 
     enum Type {
         UNKNOWN, ROOT, SWAP, DATADISK, ISO

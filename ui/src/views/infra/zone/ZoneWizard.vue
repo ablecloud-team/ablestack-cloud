@@ -86,15 +86,6 @@
         :isFixError="stepFixError"
         :prefillContent="zoneConfig"
       />
-
-      <zone-wizard-register-template
-        v-else-if="zoneSteps[currentStep].name === 'registerTemplate'"
-        :zoneid="returnedZoneId"
-        :arch="selectedArch"
-        :zoneSuperType="selectedZoneSuperType"
-        @closeAction="onCloseAction"
-        @refresh-data="onRefreshData"
-      />
     </div>
   </div>
 </template>
@@ -105,7 +96,6 @@ import ZoneWizardCoreZoneTypeStep from '@views/infra/zone/ZoneWizardCoreZoneType
 import ZoneWizardZoneDetailsStep from '@views/infra/zone/ZoneWizardZoneDetailsStep'
 import ZoneWizardNetworkSetupStep from '@views/infra/zone/ZoneWizardNetworkSetupStep'
 import ZoneWizardAddResources from '@views/infra/zone/ZoneWizardAddResources'
-import ZoneWizardRegisterTemplate from '@views/infra/zone/ZoneWizardRegisterTemplate'
 import ZoneWizardLaunchZone from '@views/infra/zone/ZoneWizardLaunchZone'
 
 export default {
@@ -114,7 +104,6 @@ export default {
     ZoneWizardCoreZoneTypeStep,
     ZoneWizardZoneDetailsStep,
     ZoneWizardNetworkSetupStep,
-    ZoneWizardRegisterTemplate,
     ZoneWizardAddResources,
     ZoneWizardLaunchZone
   },
@@ -126,13 +115,6 @@ export default {
       launchZone: false,
       launchData: {},
       stepChild: '',
-      registerTemplateStep: {
-        name: 'registerTemplate',
-        title: 'label.register.template',
-        step: ['registerTemplateAction'],
-        description: this.$t('message.desc.register.template'),
-        hint: this.$t('message.hint.register.template')
-      },
       coreZoneTypeStep: {
         name: 'coreType',
         title: 'label.core.zone.type',
@@ -188,9 +170,6 @@ export default {
       var steps = [...this.steps]
       if (this.zoneConfig.zoneSuperType !== 'Edge') {
         steps.splice(1, 0, this.coreZoneTypeStep)
-      }
-      if (this.zoneConfig.hypervisor === 'KVM') {
-        steps.splice(steps.length, 0, this.registerTemplateStep)
       }
       return steps
     }

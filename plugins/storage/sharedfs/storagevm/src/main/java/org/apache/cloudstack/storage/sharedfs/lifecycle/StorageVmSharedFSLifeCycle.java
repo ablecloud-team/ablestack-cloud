@@ -35,8 +35,9 @@ import com.cloud.service.dao.ServiceOfferingDetailsDao;
 import com.cloud.service.ServiceOfferingVO;
 import com.cloud.storage.DiskOfferingVO;
 import com.cloud.storage.Storage;
+import com.cloud.storage.VmStorageSelectionManager;
+import com.cloud.storage.VolumeAllocationLifecycle;
 import com.cloud.storage.VolumeAllocationPolicy;
-import com.cloud.storage.VolumeAllocationService;
 import com.cloud.storage.dao.DiskOfferingDao;
 import org.apache.cloudstack.resourcedetail.dao.DiskOfferingDetailsDao;
 import org.apache.cloudstack.storage.sharedfs.SharedFSOfferingEligibility;
@@ -76,6 +77,7 @@ import org.apache.cloudstack.api.ApiCommandResourceType;
 import org.apache.cloudstack.api.BaseCmd;
 import org.apache.cloudstack.context.CallContext;
 import org.apache.cloudstack.storage.sharedfs.SharedFS;
+import org.apache.cloudstack.storage.sharedfs.SharedFSAllocationValidator;
 import org.apache.cloudstack.storage.sharedfs.SharedFSLifeCycle;
 import org.apache.commons.codec.binary.Base64;
 import org.apache.logging.log4j.LogManager;
@@ -143,7 +145,7 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
     private DiskOfferingDetailsDao diskOfferingDetailsDao;
 
     @Inject
-    private VolumeAllocationService allocationService;
+    private SharedFSAllocationValidator allocationValidator;
 
     protected int creationMaxCpu() {
         return ConfigurationManagerImpl.VM_SERVICE_OFFERING_MAX_CPU_CORES.value();
@@ -237,21 +239,18 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         } else {
             Map<String, String> intent;
             try {
-                intent = VolumeAllocationPolicy.validateStored(diskOfferingDetailsDao.listDetailsKeyPairs(root.getId()));
+                intent = VolumeAllocationLifecycle.intent(diskOfferingDetailsDao.listDetailsKeyPairs(root.getId()));
                 String policy = intent.isEmpty() ? (root.getProvisioningType() == null ? null : root.getProvisioningType().toString())
                         : intent.get(VolumeAllocationPolicy.POLICY);
                 result.setRoot(root.getUuid(), policy, intent.isEmpty() ? "legacy" : "allocation");
                 if (intent.isEmpty()) {
                     if (root.getProvisioningType() == Storage.ProvisioningType.THIN) {
                         result.reject("ROOT_POLICY_THIN", "serviceofferingid");
-                    } else if (root.getProvisioningType() != Storage.ProvisioningType.SPARSE
-                            && root.getProvisioningType() != Storage.ProvisioningType.FAT) {
+                    } else if (!SharedFSAllocationValidator.isLegacySupported(root.getProvisioningType())) {
                         result.reject("ROOT_POLICY_UNKNOWN", "serviceofferingid");
                     }
-                } else if ("off".equals(policy)) {
-                    result.reject("ROOT_POLICY_THIN", "serviceofferingid");
                 } else {
-                    allocationService.validateCreate(intent, root.getProvisioningType(), zone.getId(), null, root.getTagsArray());
+                    allocationValidator.requireRootOffering(root, intent, zone.getId());
                 }
             } catch (InvalidParameterValueException e) {
                 result.reject("ROOT_POLICY_UNAVAILABLE", "serviceofferingid");
@@ -367,7 +366,7 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
     }
 
     private UserVm deploySharedFSVM(Long zoneId, Account owner, List<Long> networkIds, String name, Long serviceOfferingId, Long diskOfferingId,
-            SharedFS.FileSystemType fileSystem, Long size, Long minIops, Long maxIops, SharedFS.NetworkMode networkMode, String requestedIp, Map<String, String> customValues, String plannedVmUuid, boolean start, String computeTemplateUuid) throws OperationTimedoutException,
+            Long storageId, Long size, Long minIops, Long maxIops, SharedFS.NetworkMode networkMode, String requestedIp, Map<String, String> customValues, String plannedVmUuid, boolean start, String computeTemplateUuid) throws OperationTimedoutException,
             ResourceUnavailableException, InsufficientCapacityException, ResourceAllocationException {
         ServiceOffering serviceOffering = serviceOfferingDao.findById(serviceOfferingId);
         DataCenter zone = dataCenterDao.findById(zoneId);
@@ -421,6 +420,10 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
             }
             CallContext vmContext = CallContext.register(CallContext.current(), ApiCommandResourceType.VirtualMachine);
             try {
+                if (storageId != null) {
+                    vmContext.putContextParameter(VmStorageSelectionManager.Selection.class,
+                            new VmStorageSelectionManager.Selection(Map.of(1L, storageId)));
+                }
                 vm = userVmService.createAdvancedVirtualMachine(zone, serviceOffering, template, networkIds, owner, hostName, hostName,
                         diskOfferingId, size, null, null, Hypervisor.HypervisorType.None, BaseCmd.HTTPMethod.POST, base64UserData,
                         null, null, keypairs, null, addrs, null, null, null,
@@ -483,11 +486,17 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
             InsufficientCapacityException, ResourceAllocationException, OperationTimedoutException {
         Account owner = accountMgr.getActiveAccountById(sharedFS.getAccountId());
         UserVm vm = deploySharedFSVM(sharedFS.getDataCenterId(), owner, List.of(networkId), sharedFS.getName(), sharedFS.getServiceOfferingId(), diskOfferingId,
-                sharedFS.getFsType(), size, minIops, maxIops, sharedFS.getNetworkMode(), sharedFS.getIpAddress(), customValues, null, true, null);
+                storageId, size, minIops, maxIops, sharedFS.getNetworkMode(), sharedFS.getIpAddress(), customValues, null, true, null);
 
         List<VolumeVO> volumes = volumeDao.findByInstance(vm.getId());
         VolumeVO dataVol = null;
         for (VolumeVO vol : volumes) {
+            try {
+                allocationValidator.requireVolume(vol, vol.getVolumeType() == Volume.Type.ROOT, "COMPUTE_PROVISIONING_UNSUPPORTED");
+            } catch (InvalidParameterValueException failure) {
+                expungeVm(vm.getId());
+                throw failure;
+            }
             String volumeName = vol.getName();
             String updatedVolumeName = SharedFSVmNamePrefix + "-" + volumeName;
             vol.setName(updatedVolumeName);
@@ -525,7 +534,7 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         Account owner = accountMgr.getActiveAccountById(sharedFS.getAccountId());
         org.apache.cloudstack.storage.sharedfs.SharedFSCreationContext context = org.apache.cloudstack.storage.sharedfs.SharedFSCreationContext.read(sharedFS.getCreationContext());
         UserVm vm = deploySharedFSVM(sharedFS.getDataCenterId(), owner, List.of(networkId), sharedFS.getName(),
-                sharedFS.getServiceOfferingId(), context.existing ? null : context.diskOfferingId, sharedFS.getFsType(),
+                sharedFS.getServiceOfferingId(), context.existing ? null : context.diskOfferingId, context.storageId,
                 context.existing ? null : context.size, context.minIops, context.maxIops,
                 sharedFS.getNetworkMode(), sharedFS.getIpAddress(), compute, vmUuid, false, context.computeTemplateUuid);
         return vm.getId();

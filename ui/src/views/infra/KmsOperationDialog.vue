@@ -1,15 +1,20 @@
-<!--
-Licensed to the Apache Software Foundation (ASF) under one or more
-contributor license agreements. See the NOTICE file distributed with this work
-for additional information regarding copyright ownership. The ASF licenses this
-file to you under the Apache License, Version 2.0 (the "License"); you may not use
-this file except in compliance with the License. You may obtain a copy at
-http://www.apache.org/licenses/LICENSE-2.0
-Unless required by applicable law or agreed to in writing, software distributed
-under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
-CONDITIONS OF ANY KIND, either express or implied. See the License for the
-specific language governing permissions and limitations under the License.
--->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <MoldDialog size="md" :title="$t(currentAction.label)" :doc-help="currentAction.docHelp || $route.meta.docHelp || 'adminguide/kms.html'" form-actions focus-guard @cancel="close">
     <KmsTargetSummary v-if="target.id" :target="latest || target" :kind="kind" :show-usage="deleting || disabling" :references="latest" />
@@ -180,7 +185,7 @@ export default {
       if (this.availabilityError) return this.availabilityError
       if (this.availabilityReason) return this.availabilityReason
       if (this.candidateState !== 'ready') return this.candidateState
-      if (this.deleting) return kmsDeleteBlock(this.kind, this.latest)
+      if (this.deleting) return kmsDeleteBlock(this.kind, this.latest, this.$store.getters.apis)
       if (!this.creating && !this.rotating) return ''
       if (!this.eligibleProfiles.length) return 'empty'
       if (!this.form.hsmprofileid && this.rotating) {
@@ -303,7 +308,7 @@ export default {
         }
         const scope = { current: current(), role: this.$store.getters.userInfo?.roletype, owner: this.owner }
         let reason = actionAvailability(this.api, { resource, scope, apis: this.$store.getters.apis })
-        if (!reason && this.deleting) reason = kmsDeleteBlock(this.kind, resource)
+        if (!reason && this.deleting) reason = kmsDeleteBlock(this.kind, resource, this.$store.getters.apis)
         if (!reason && confirmRisk && kmsRiskTargetChanged(reviewed, resource)) reason = 'targetChanged'
         if (!reason && (this.creating || this.rotating)) {
           const profileId = params.hsmprofileid || resource.hsmprofileid

@@ -60,7 +60,7 @@ test('volume metrics list keeps physical size and utilization with help only on 
       provide: { parentFetchData: jest.fn(), parentToggleLoading: jest.fn() },
       mocks: { ...mocks, $route: { path: '/volume', name: 'volume', meta: { name: 'volume' } } },
       stubs: {
-        'a-table': { props: ['columns'], render () { return h('div', this.columns.map(column => h('div', this.$slots.headerCell({ column })))) } },
+        'a-table': { props: ['columns'], render () { return h('div', this.columns.map(column => h('div', [typeof column.title === 'function' ? column.title() : column.title]))) } },
         KeyboardTooltip: { props: ['title'], template: '<span :title="title"><slot /></span>' }
       }
     }
@@ -69,4 +69,14 @@ test('volume metrics list keeps physical size and utilization with help only on 
   expect(wrapper.text()).not.toMatch(/usedfsbytes|savingrate/)
   expect(fields).toEqual(expect.arrayContaining(['physicalsize', 'utilization']))
   wrapper.unmount()
+})
+
+test('volume details and the create action preserve shared volume references', () => {
+  const action = volume.actions.find(action => action.api === 'createSharedVolumeReference')
+  const origin = { type: 'DATADISK', state: 'Ready', cachemode: 'none', allocation: { evidence: 'verified', actualformat: 'raw', requestedpolicy: 'falloc' } }
+
+  expect(volume.details).toContain('sharedreferencesourceid')
+  expect(action.show(origin)).toBe(true)
+  expect(action.show({ ...origin, sharedreferencesourceid: 'source-volume' })).toBe(false)
+  expect(action.show({ ...origin, allocation: { ...origin.allocation, actualformat: 'qcow2' } })).toBe(false)
 })

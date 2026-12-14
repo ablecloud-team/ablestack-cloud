@@ -86,6 +86,8 @@ public class VolumeJoinDaoImpl extends GenericDaoBaseWithTagInformation<VolumeJo
     private AnnotationDao annotationDao;
     @Inject
     private VolumeDetailsDao volumeDetailsDao;
+    @Inject
+    private com.cloud.storage.dao.VolumeDao volumeDao;
 
     private final SearchBuilder<VolumeJoinVO> volSearch;
 
@@ -111,8 +113,20 @@ public class VolumeJoinDaoImpl extends GenericDaoBaseWithTagInformation<VolumeJo
         if (volume.getVmId() > 0) volResponse.setVolumeMutationBlockedReason(backupVolumeGuard.reason(volume.getVmId()));
         volResponse.setId(volume.getUuid());
         volResponse.setDrVolumeOperationRestrictions(DrVolumeOperationGuard.restrictions(volume.getId()));
+        VolumeDetailVO sourceSnapshot = volumeDetailsDao.findDetail(volume.getId(), Volume.SOURCE_SNAPSHOT_DETAIL);
+        if (sourceSnapshot != null) {
+            volResponse.setSnapshotId(sourceSnapshot.getValue());
+        }
+        var row = volumeDao == null ? null : volumeDao.findById(volume.getId());
+        Long sourceId = row == null ? null : row.getSharedReferenceSourceId();
+        if (sourceId != null) {
+            var source = volumeDao.findById(sourceId);
+            if (source != null) {
+                volResponse.setSharedReferenceSourceId(source.getUuid());
+            }
+        }
         volResponse.setAllocation(com.cloud.storage.VolumeAllocationPolicy.describe(
-                volumeDetailsDao.listDetailsKeyPairs(volume.getId()),
+                volumeDetailsDao.listDetailsKeyPairs(sourceId == null ? volume.getId() : sourceId),
                 volume.getProvisioningType() == null ? "unknown" : volume.getProvisioningType().toString(),
                 volume.getFormat() == null ? null : volume.getFormat().toString()));
 

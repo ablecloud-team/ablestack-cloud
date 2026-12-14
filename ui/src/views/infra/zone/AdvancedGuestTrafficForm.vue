@@ -34,8 +34,7 @@
         :label="$t('label.vlan.range')"
         v-bind="formItemLayout"
         :help="validMessage"
-        :validate-status="validStatus"
-        has-feedback>
+        :validate-status="validStatus">
         <a-form-item
           name="vlanRangeStart"
           ref="vlanRangeStart"
@@ -43,9 +42,10 @@
           has-feedback
           :style="{ display: 'inline-block', width: 'calc(50% - 12px)' }">
           <a-input-number
+            ref="vlanRangeStartInput"
             v-model:value="form.vlanRangeStart"
             style="width: 100%;"
-            v-focus="true"
+            @keydown.tab.exact.prevent="focusVlanRangeEnd"
           />
         </a-form-item>
         <span :style="{ display: 'inline-block', width: '24px', textAlign: 'center' }">
@@ -54,10 +54,14 @@
         <a-form-item
           name="vlanRangeEnd"
           ref="vlanRangeEnd"
+          :validate-status="validStatus"
+          has-feedback
           :style="{ display: 'inline-block', width: 'calc(50% - 12px)' }">
           <a-input-number
+            ref="vlanRangeEndInput"
             v-model:value="form.vlanRangeEnd"
             style="width: 100%;"
+            @keydown.shift.tab.exact.prevent="focusVlanRangeStart"
           />
         </a-form-item>
       </a-form-item>
@@ -139,6 +143,7 @@ export default {
   mounted () {
     this.getIsolationMethod()
     this.fillValue()
+    this.$nextTick(() => this.focusVlanRangeStart())
   },
   methods: {
     initForm () {
@@ -171,9 +176,15 @@ export default {
         this.validMessage = ''
       }
     },
+    focusVlanRangeStart () {
+      const input = this.$refs.vlanRangeStartInput
+      if (input && typeof input.focus === 'function') input.focus()
+    },
+    focusVlanRangeEnd () {
+      const input = this.$refs.vlanRangeEndInput
+      if (input && typeof input.focus === 'function') input.focus()
+    },
     getPrefilled (key) {
-      console.log('key :>> ', key)
-      console.log('key :>> ', this.prefillContent?.[key] || null)
       return this.prefillContent?.[key] || null
     },
     handleSubmit () {
@@ -220,8 +231,7 @@ export default {
     checkFromTo (fromVal, toVal) {
       const vlanRange = this.rangeLimits[this.isolationMethod] ? this.rangeLimits[this.isolationMethod] : this.rangeLimits.VLAN
       switch (true) {
-        case ((fromVal === null) || (toVal === null)):
-        case fromVal === toVal:
+        case (fromVal === null || fromVal === undefined || fromVal === '' || toVal === null || toVal === undefined || toVal === ''):
         case fromVal > toVal:
         case toVal > vlanRange.max:
         case fromVal < vlanRange.min:

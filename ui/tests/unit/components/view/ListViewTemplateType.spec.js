@@ -33,6 +33,19 @@ function cell (path, type, key = 'templatetype', name = 'Image', params = {}, ex
         'a-table': { render () { return h('div', { class: 'test-template-cell' }, this.$slots.bodyCell({ column: { key }, text: record[key], record })) } },
         KeyboardTooltip: { props: ['title'], render () { return h('span', { 'data-tooltip': this.title }, this.$slots.default()) } },
         'a-tooltip': { props: ['title'], render () { return h('span', { 'data-tooltip': this.title }, this.$slots.default()) } },
+        'a-button': {
+          render () {
+            const icon = this.$slots.icon
+            return h('button', [
+              icon ? h('span', { 'data-order-icon': '' }, icon()) : null,
+              this.$slots.default?.()
+            ])
+          }
+        },
+        DoubleLeftOutlined: true,
+        DoubleRightOutlined: true,
+        CaretUpOutlined: true,
+        CaretDownOutlined: true,
         'a-tag': { render () { return h('span', this.$slots.default()) } },
         'router-link': { props: ['to'], render () { return h('a', { href: this.to.path }, this.$slots.default()) } }
       }
@@ -121,5 +134,22 @@ test('the KISO main list still renders its Enabled version through the catalog s
   const { wrapper } = cell('/kubernetesiso', 'USER', 'state', 'version', {}, { state: 'Enabled' })
   expect(wrapper.findComponent({ name: 'KubernetesIsoListCell' }).props('field')).toBe('state')
   expect(wrapper.findComponent({ name: 'Status' }).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+test('Zone order actions render their arrows in the button icon slot', () => {
+  const { wrapper } = cell('/zone', 'USER', 'order')
+  const buttons = wrapper.find('.shift-btns').findAll('button')
+  expect(buttons.map(button => button.attributes('aria-label'))).toEqual([
+    'label.move.to.top',
+    'label.move.to.bottom',
+    'label.move.up.row',
+    'label.move.down.row'
+  ])
+  for (const button of buttons) {
+    const icon = button.get('[data-order-icon]')
+    expect(icon.element.children).toHaveLength(1)
+    expect(icon.element.firstElementChild.classList.contains('shift-btn')).toBe(false)
+  }
   wrapper.unmount()
 })

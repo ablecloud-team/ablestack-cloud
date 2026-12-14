@@ -1325,7 +1325,8 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         validateNfsExportName(cmd.getName());
         validateNfsExportPath(path, cmd.getName());
         validateFileSharePathAvailable(instance, path, null, cmd.getVolumeId(), "NFS export");
-        final boolean preserveInitialPosix = preserveInitialImportedNfsPosix(instance, cmd);
+        final boolean preserveInitialPosix = preserveInitialImportedNfsPosix(instance, cmd)
+                || preserveCsiAttachedNfsPosix(instance, cmd, requestedVolume);
         final boolean preserveNestedPosix = preserveNestedNfsPosix(cmd);
         String configJson = buildNfsConfigJson(null, cmd.getReadOnly(), cmd.getRootSquash(), cmd.getAllSquash(), cmd.getAnonUid(), cmd.getAnonGid(),
                 cmd.getOwnerUid(), cmd.getOwnerGid(), cmd.getMode(), cmd.getRecursivePermission(), cmd.getSync(), cmd.getSecure(),
@@ -1336,6 +1337,9 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             JsonObject preserved = parseJsonObject(configJson);
             preserved.addProperty("posixPolicy", "PRESERVE_EXISTING_INITIAL");
             configJson = GSON.toJson(preserved);
+        }
+        if (isCsiAttachedFileRoot(instance, requestedVolume, cmd.getName(), cmd.getImportMode(), cmd.getRelativePath())) {
+            configJson = configureCsiAttachedFileRoot(configJson, requestedVolume);
         }
         validateJsonObjectConfigOrThrow(configJson, "NFS export " + cmd.getName());
         StorageFileShareVO share = new StorageFileShareVO(instance.getId(), StorageServiceInstance.Protocol.NFS, cmd.getName(), path,
@@ -1673,6 +1677,9 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         configJson = StorageSmbCreationPolicy.merge(configJson, StorageSmbCreationPolicy.fields(StorageServiceConfigurationCoordinator.publicRequest(cmd)));
         configJson = buildFileShareDirectoryConfigJson(configJson, backingVolume, importMode, cmd.getCreateDirectory());
         configJson = configureFileSharePath(configJson,cmd.getRelativePath(),backingVolume,importMode,cmd.getCreateDirectory());
+        if (isCsiAttachedFileRoot(instance, backingVolume, cmd.getName(), importMode, cmd.getRelativePath())) {
+            configJson = configureCsiAttachedFileRoot(configJson, backingVolume);
+        }
         validateJsonObjectConfigOrThrow(configJson, "SMB share " + cmd.getName());
         StorageFileShareVO share = new StorageFileShareVO(instance.getId(), StorageServiceInstance.Protocol.SMB, cmd.getName(), path,
                 cmd.getVolumeId(), cmd.getFilesystem(), cmd.getQuotaBytes(), StorageServiceInstance.ResourceState.Creating,
@@ -1694,6 +1701,16 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         guardFileSharePaths(instance,share);
         try {
             prepareFileShareBackingVolume(instance, share, importMode);
+            if ("FORMAT_EMPTY".equalsIgnoreCase(importMode) && cmd.getRelativePath() == null
+                    && Boolean.TRUE.equals(cmd.getCreateDirectory())
+                    && StorageFileSharePaths.csiSmbDataDirectory(backingVolume, cmd.getName(), cmd.getAclPrincipal())) {
+                // The DATA is now mounted and identity-checked. Publish through a
+                // verified bind path, leaving the private storage ancestors private.
+                share.setConfigJson(StorageFileSharePaths.configure(share.getConfigJson(),
+                        StorageFileSharePaths.CSI_SMB_DATA_DIRECTORY, backingVolume, "MOUNT_EXISTING", true, null));
+                guardFileSharePaths(instance, share);
+                storageFileShareDaoView().update(share.getId(), share);
+            }
             applySmbDesiredState(instance, initialAcl == null ? Collections.emptyMap() : buildSecretMap(initialAcl.getId(), cmd.getAclPassword()));
             share.setState(instance.getVmId() == null ? StorageServiceInstance.ResourceState.Allocated : StorageServiceInstance.ResourceState.Ready);
             storageFileShareDaoView().update(share.getId(), share);
@@ -2959,6 +2976,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         final String configJson = buildIscsiAclConfigJson(null, cmd.getChapEnabled(), cmd.getChapUsername(), cmd.getMutualChapEnabled(), cmd.getMutualChapUsername(),
                 cmd.getChapSecret(), cmd.getMutualChapSecret());
         validateIscsiAclTargetScope(target, null, cmd.getInitiatorIqn(), parseJsonObject(configJson));
+        validateCsiBlockWriter(target, cmd.getInitiatorIqn());
         StorageAccessRuleVO rule = new StorageAccessRuleVO(StorageServiceInstance.AccessResourceType.BLOCK_TARGET, target.getId(),
                 StorageServiceInstance.PrincipalType.ISCSI_INITIATOR_IQN, cmd.getInitiatorIqn(), permission, StorageServiceInstance.ResourceState.Creating,
                 configJson);
@@ -3233,6 +3251,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         final StorageBlockTargetVO subsystem = canonicalNvmeOfSubsystem(requireNvmeOfSubsystem(cmd.getSubsystemId()));
         final StorageServiceInstanceVO instance = requireInstance(subsystem.getInstanceId());
         validateNvmeOfHostAclScope(subsystem);
+        validateCsiBlockWriter(subsystem, cmd.getHostNqn());
         final StorageAccessRuleVO existingRule = findNvmeOfHostAclByPrincipal(subsystem, cmd.getHostNqn());
         if (existingRule != null) {
             return createAclResponse(existingRule);
@@ -4169,6 +4188,31 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         }
     }
 
+    private boolean preserveCsiAttachedNfsPosix(final StorageServiceInstanceVO instance, final CreateStorageNfsExportCmd cmd,
+            final VolumeVO volume) {
+        return isCsiAttachedFileRoot(instance, volume, cmd.getName(), cmd.getImportMode(), cmd.getRelativePath())
+                && cmd.getOwnerUid() == null && cmd.getOwnerGid() == null && cmd.getMode() == null
+                && !Boolean.TRUE.equals(cmd.getRecursivePermission());
+    }
+
+    private boolean isCsiAttachedFileRoot(final StorageServiceInstanceVO instance, final VolumeVO volume, final String name,
+            final String importMode, final String relativePath) {
+        return volume != null && instance.getVmId() != null && instance.getVmId().equals(volume.getInstanceId())
+                && ("pvc-" + volume.getUuid().replace("-", "")).equals(name)
+                && "MOUNT_EXISTING".equalsIgnoreCase(importMode) && relativePath == null;
+    }
+
+    private String configureCsiAttachedFileRoot(final String raw, final VolumeVO volume) {
+        JsonObject config = parseJsonObject(raw);
+        String mountRoot = "/srv/ablestack-storage/volumes/" + volume.getUuid();
+        config.addProperty("volumeMountPath", mountRoot);
+        config.addProperty("backingPath", mountRoot);
+        config.addProperty("createDirectory", false);
+        config.addProperty("csiAttachedVolumeRoot", true);
+        config.remove("relativeSharePath");
+        return GSON.toJson(config);
+    }
+
     protected boolean preserveInitialImportedNfsPosix(StorageServiceInstanceVO instance, CreateStorageNfsExportCmd cmd) {
         if (cmd.getInitialCreationRequestId() == null) return false;
         final String key = org.apache.cloudstack.storage.sharedfs.SharedFSCreationContext.normalizeKey(cmd.getInitialCreationRequestId());
@@ -4299,6 +4343,9 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         final JsonObject config = parseJsonObject(share.getConfigJson()).deepCopy();
         if (!config.has("volumeMountPath") || config.get("volumeMountPath").isJsonNull()) {
             config.addProperty("volumeMountPath", resolveFileShareVolumeMountRoot(instance, volume, share.getPath()));
+        }
+        if (getBoolean(config, "csiAttachedVolumeRoot", false)) {
+            payload.addProperty("path", "");
         }
         config.remove("devicePath");
         final JsonObject inspection = getJsonObject(config, "lastInspection");
@@ -4619,6 +4666,20 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             acls.add(acl);
         }
         return acls;
+    }
+
+    private void validateCsiBlockWriter(final StorageBlockTargetVO target, final String principal) {
+        final String name = target.getTargetName();
+        if (!name.startsWith("iqn.2026-01.com.ablecloud:csi.") && !name.startsWith("nqn.2026-01.com.ablecloud:csi.")) {
+            return;
+        }
+        final boolean hasOtherWriter = listBlockTargetGroup(target).stream()
+                .flatMap(member -> storageAccessRuleDaoView()
+                        .listByResource(StorageServiceInstance.AccessResourceType.BLOCK_TARGET, member.getId()).stream())
+                .anyMatch(rule -> !principal.equals(rule.getPrincipal()));
+        if (hasOtherWriter) {
+            throw new InvalidParameterValueException("The SharedFS CSI block target already has an active node");
+        }
     }
 
     protected void validateIscsiAclTargetScope(final StorageBlockTargetVO target, final Long currentRuleId, final String principal, final JsonObject config) {

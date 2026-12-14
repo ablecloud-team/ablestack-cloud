@@ -428,7 +428,7 @@
               :icon="['fa-solid', 'fa-memory']"
               class="anticon"
               :style="[$store.getters.darkMode ? { color: 'rgba(255, 255, 255, 0.65)' } : { color: '#888' }]" />
-            {{ resource.memory + ' ' + $t('label.mb.memory') }}
+            {{ formatAllocatedMemory(resource.memory) }}
           </div>
           <div>
             <span v-if="resource.memorykbs && resource.memoryintusablekbs">
@@ -1230,6 +1230,7 @@
 </template>
 
 <script>
+import { formatAllocatedMemory } from '@/utils/units'
 import { profileVram } from '@/utils/gpuPresentation'
 import scrollActivity from '@/utils/scrollActivity'
 import { hostStatusColor, hostStatusLabel } from '@/utils/hostPresentation'
@@ -1536,6 +1537,7 @@ export default {
     }
   },
   methods: {
+    formatAllocatedMemory,
     profileVram,
     systemOfferingStateLabel,
     physicalNetworkZoneLocation,

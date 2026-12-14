@@ -224,6 +224,13 @@ public class KubernetesClusterDestroyWorker extends KubernetesClusterResourceMod
         }
         List<VMInstanceVO> networkVms = vmInstanceDao.listNonRemovedVmsByTypeAndNetwork(kubernetesCluster.getNetworkId(), VirtualMachine.Type.User);
         Set<Long> liveIds = ids.stream().filter(id -> !userVmDao.findById(id).isRemoved()).collect(Collectors.toSet());
+        KubernetesClusterDetailsVO cleanupNetwork = kubernetesClusterDetailsDao.findDetail(kubernetesCluster.getId(), "networkCleanup");
+        if (cleanupNetwork != null && "false".equals(cleanupNetwork.getValue())) {
+            // Retained networks can still have NICs for previously destroyed VMs.
+            networkVms = networkVms.stream().filter(vm -> liveIds.contains(vm.getId())
+                    || (vm.getState() != VirtualMachine.State.Destroyed && vm.getState() != VirtualMachine.State.Expunging))
+                    .collect(Collectors.toList());
+        }
         if (networkVms.size() != liveIds.size() || networkVms.stream().anyMatch(vm -> !liveIds.contains(vm.getId())
                 || vm.getAccountId() != kubernetesCluster.getAccountId())) { return null; }
         return last;

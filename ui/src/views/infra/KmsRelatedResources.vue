@@ -1,12 +1,20 @@
-<!-- Licensed to the Apache Software Foundation (ASF) under one or more
-contributor license agreements. See the NOTICE file distributed with this work
-for additional information regarding copyright ownership. The ASF licenses this
-file to you under the Apache License, Version 2.0 (the "License"); you may not use
-this file except in compliance with the License. You may obtain a copy at
-http://www.apache.org/licenses/LICENSE-2.0 . Unless required by applicable law or
-agreed to in writing, software distributed under the License is distributed on
-an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND. See the License
-for the specific language governing permissions and limitations. -->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <section v-if="definition" class="kms-related-tab">
     <div class="detail-tab-toolbar">
@@ -16,16 +24,6 @@ for the specific language governing permissions and limitations. -->
       </a-button>
       <a-input-search class="kms-related-search" v-model:value="draft" :placeholder="$t('label.search')" :aria-label="$t('label.search')" :disabled="!canRead || !hasTarget" allow-clear @search="search" />
     </div>
-    <a-alert v-if="hasTarget && !loading" class="kms-usage-summary" type="info" show-icon :message="$t('label.kms.related.references')">
-      <template #description>
-        <a-descriptions v-if="usage" size="small" :column="{ xs: 1, sm: 2 }">
-          <a-descriptions-item v-for="(value, field) in usage" :key="field" :label="$t('label.kms.usage.' + field)">{{ value }}</a-descriptions-item>
-        </a-descriptions>
-        <p v-else>{{ $t('message.kms.related.unknown') }}</p>
-        <p v-if="kind === 'hsmprofile'">{{ $t('message.kms.related.previous') }}</p>
-        <p>{{ $t('message.kms.related.observed') }}</p>
-      </template>
-    </a-alert>
     <a-alert v-if="readError" type="error" show-icon :message="$t('message.kms.detail.' + status)">
       <template #description>
         <a-button size="small" @click="refresh">{{ $t('label.retry') }}</a-button>
@@ -60,7 +58,7 @@ import ListView from '@/components/view/ListView'
 import { getAPI } from '@/api'
 import { kmsAuth } from '@/utils/kmsSearch'
 import { kmsRouteHistory } from '@/utils/kmsNavigation'
-import { kmsRelations, kmsRelatedFilter, kmsRelatedQuery, kmsRelatedFailure, kmsRelatedChildLocation, kmsUsage, readKmsRelatedPage } from '@/utils/kmsRelated'
+import { kmsRelations, kmsRelatedFilter, kmsRelatedQuery, kmsRelatedFailure, kmsRelatedChildLocation, readKmsRelatedPage } from '@/utils/kmsRelated'
 
 export default {
   name: 'KmsRelatedResources',
@@ -82,7 +80,6 @@ export default {
       return JSON.stringify([this.$route.path, this.active, this.criteria,
         this.definition && kmsRelatedFilter(this.kind, this.resource, getters), kmsAuth(getters, this.$store.state?.user?.token)])
     },
-    usage () { return kmsUsage(this.kind, this.resource) },
     readError () { return ['forbidden', 'failed', 'missing'].includes(this.status) },
     columns () {
       return (this.definition?.fields || []).map(key => ({
@@ -157,7 +154,5 @@ export default {
 <style scoped>
 .kms-related-tab { min-width: 0; max-width: 100%; }
 .kms-related-search { margin-left: auto; max-width: 320px; width: 100%; }
-.kms-usage-summary { margin-bottom: 16px; }
-.kms-usage-summary p:last-child { margin-bottom: 0; }
 @media (max-width: 600px) { .kms-related-search { max-width: none; margin-left: 0; } }
 </style>

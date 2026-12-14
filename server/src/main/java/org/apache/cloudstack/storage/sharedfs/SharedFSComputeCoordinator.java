@@ -33,6 +33,7 @@ import com.cloud.capacity.CapacityManager;
 import com.cloud.capacity.dao.CapacityDao;
 import com.cloud.dc.DataCenter;
 import com.cloud.dc.dao.DataCenterDao;
+import com.cloud.exception.InvalidParameterValueException;
 import com.cloud.exception.ResourceAllocationException;
 import com.cloud.host.HostVO;
 import com.cloud.host.dao.HostDao;
@@ -41,7 +42,6 @@ import com.cloud.offering.ServiceOffering;
 import com.cloud.service.ServiceOfferingVO;
 import com.cloud.service.dao.ServiceOfferingDao;
 import com.cloud.storage.Storage;
-import com.cloud.storage.Storage.ProvisioningType;
 import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.Volume;
 import com.cloud.storage.VolumeVO;
@@ -89,6 +89,7 @@ public class SharedFSComputeCoordinator {
     @Inject SharedFSDao sharedFiles;
     @Inject UserVmDao vms;
     @Inject VolumeDao volumes;
+    @Inject SharedFSAllocationValidator allocationValidator;
     @Inject HostDao hosts;
     @Inject DataCenterDao zones;
     @Inject VMTemplateDao templates;
@@ -212,9 +213,12 @@ public class SharedFSComputeCoordinator {
                 && Objects.equals(instance.getServiceOfferingId(), vm.getServiceOfferingId()), "COMPUTE_BINDING_CHANGED");
         VolumeVO root = volumes.findByInstance(vm.getId()).stream()
                 .filter(volume -> Volume.Type.ROOT.equals(volume.getVolumeType())).findFirst().orElse(null);
-        require(root != null && (root.getProvisioningType() == ProvisioningType.SPARSE
-                || root.getProvisioningType() == ProvisioningType.FAT), "COMPUTE_ROOT_PROVISIONING_UNSUPPORTED");
-        return new Context(fs, instance, vm, host, template, current, root);
+        try {
+            Map<String, String> rootAllocation = allocationValidator.requireVolume(root, true, "COMPUTE_ROOT_PROVISIONING_UNSUPPORTED");
+            return new Context(fs, instance, vm, host, template, current, root, rootAllocation);
+        } catch (InvalidParameterValueException unsupportedRoot) {
+            throw new CloudRuntimeException("COMPUTE_ROOT_PROVISIONING_UNSUPPORTED", unsupportedRoot);
+        }
     }
 
     private SharedFSVO accessible(long id) {
@@ -253,6 +257,10 @@ public class SharedFSComputeCoordinator {
         plan.addProperty("rootUuid", context.root.getUuid());
         plan.addProperty("rootBytes", context.root.getSize());
         plan.addProperty("rootProvisioning", context.root.getProvisioningType().name());
+        if (!context.rootAllocation.isEmpty()) {
+            plan.addProperty("rootPool", context.root.getPoolId());
+            plan.add("rootAllocation", jsonMap(context.rootAllocation));
+        }
         plan.addProperty("revision", context.instance.getConfigurationRevision());
         plan.add("custom", jsonMap(custom));
         plan.add("host", host);
@@ -383,6 +391,9 @@ public class SharedFSComputeCoordinator {
                 && context.root.getUuid().equals(plan.get("rootUuid").getAsString())
                 && context.root.getSize() == plan.get("rootBytes").getAsLong()
                 && context.root.getProvisioningType().name().equals(plan.get("rootProvisioning").getAsString())
+                && (!plan.has("rootAllocation")
+                        || (Objects.equals(context.root.getPoolId(), plan.get("rootPool").getAsLong())
+                                && context.rootAllocation.equals(stringMap(plan.getAsJsonObject("rootAllocation")))))
                 && context.current.getId() == plan.get("currentOffering").getAsLong(),
                 "COMPUTE_BINDING_CHANGED");
     }
@@ -522,17 +533,12 @@ public class SharedFSComputeCoordinator {
         require(operations.update(operation.getId(), operation), "COMPUTE_OPERATION_SAVE_FAILED");
     }
 
-    static void requireSparseAllocation(ProvisioningType type) {
-        require(type == ProvisioningType.SPARSE || type == ProvisioningType.FAT, "COMPUTE_PROVISIONING_UNSUPPORTED");
-    }
-
     void verifyPreparedVm(UserVmVO vm, String templateUuid) {
         require(vm != null && vm.getHostId() != null && vm.getState() == VirtualMachine.State.Running
                 && vm.isDynamicallyScalable(), "COMPUTE_VM_DYNAMIC_DISABLED");
         VMTemplateVO template = templates.findById(vm.getTemplateId());
         require(template != null && templateUuid.equals(template.getUuid()) && template.isDynamicallyScalable()
                 && Storage.TemplateType.SHAREDFS.equals(template.getTemplateType()), "COMPUTE_TEMPLATE_NOT_DEDICATED");
-        volumes.findByInstance(vm.getId()).forEach(volume -> requireSparseAllocation(volume.getProvisioningType()));
         ServiceOfferingVO offering = offerings.findByIdIncludingRemoved(vm.getId(), vm.getServiceOfferingId());
         JsonObject host = observeHost(vm);
         JsonObject guest = guest(vm, "inspect", new JsonObject()).getAsJsonObject("observation");
@@ -662,9 +668,10 @@ public class SharedFSComputeCoordinator {
         final VMTemplateVO template;
         final ServiceOfferingVO current;
         final VolumeVO root;
+        final Map<String, String> rootAllocation;
 
         Context(SharedFSVO fs, StorageServiceInstanceVO instance, UserVmVO vm, HostVO host,
-                VMTemplateVO template, ServiceOfferingVO current, VolumeVO root) {
+                VMTemplateVO template, ServiceOfferingVO current, VolumeVO root, Map<String, String> rootAllocation) {
             this.fs = fs;
             this.instance = instance;
             this.vm = vm;
@@ -672,6 +679,7 @@ public class SharedFSComputeCoordinator {
             this.template = template;
             this.current = current;
             this.root = root;
+            this.rootAllocation = rootAllocation;
         }
     }
 }

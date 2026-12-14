@@ -217,6 +217,7 @@ import org.apache.cloudstack.storage.to.PrimaryDataStoreTO;
 import org.apache.cloudstack.storage.volume.VolumeOnStorageTO;
 import org.apache.cloudstack.storage.volume.VolumeImportSourceLock;
 import org.apache.cloudstack.storage.volume.VolumeImportUnmanageService;
+import org.apache.cloudstack.utils.security.MoldRootCaCertIssuer;
 import org.apache.cloudstack.utils.volume.VirtualMachineDiskInfo;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.collections.MapUtils;
@@ -229,8 +230,12 @@ import org.apache.logging.log4j.Logger;
 import javax.inject.Inject;
 import java.io.File;
 import java.lang.reflect.Type;
+import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -4015,7 +4020,9 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
         }
 
         String[] cloudKeys = resolveAblestackCloudApiKeys(importTask.getUserId());
-        cmd.setCloudEndpoint(resolveAblestackCloudApiEndpoint());
+        String cloudEndpoint = resolveAblestackCloudApiEndpoint();
+        cmd.setCloudEndpoint(cloudEndpoint);
+        cmd.setCloudCaCertificate(readMoldApiCaCertificate(cloudEndpoint));
         cmd.setCloudApiKey(cloudKeys[0]);
         cmd.setCloudSecretKey(cloudKeys[1]);
         cmd.setCloudZoneId(zone.getUuid());
@@ -4063,7 +4070,9 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
         }
 
         String[] cloudKeys = resolveAblestackCloudApiKeys(importTask.getUserId());
-        cmd.setCloudEndpoint(resolveAblestackCloudApiEndpoint());
+        String cloudEndpoint = resolveAblestackCloudApiEndpoint();
+        cmd.setCloudEndpoint(cloudEndpoint);
+        cmd.setCloudCaCertificate(readMoldApiCaCertificate(cloudEndpoint));
         cmd.setCloudApiKey(cloudKeys[0]);
         cmd.setCloudSecretKey(cloudKeys[1]);
         cmd.setCloudZoneId(zone.getUuid());
@@ -4079,10 +4088,25 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
         cmd.setCloudCpuSpeed(DEFAULT_CLOUD_CPU_SPEED);
     }
 
+    private String readMoldApiCaCertificate(String endpoint) {
+        if (!StringUtils.startsWithIgnoreCase(endpoint, "https://")) {
+            return null;
+        }
+        Path certificate = MoldRootCaCertIssuer.getRootCaCertificatePath();
+        if (Files.notExists(certificate)) {
+            return null;
+        }
+        try {
+            return Files.readString(certificate, StandardCharsets.US_ASCII);
+        } catch (IOException e) {
+            throw new CloudRuntimeException("Unable to read the Mold API CA certificate", e);
+        }
+    }
+
     private String resolveAblestackCloudApiEndpoint() {
         String endpoint = StringUtils.trimToNull(ApiServiceConfiguration.getApiServletPathValue());
         if (StringUtils.isNotBlank(endpoint) && !isLocalCloudApiEndpoint(endpoint)) {
-            return StringUtils.removeEnd(endpoint, "/");
+            return normalizeAblestackCloudApiEndpoint(endpoint);
         }
 
         String managementHosts = ApiServiceConfiguration.ManagementServerAddresses.value();
@@ -4092,11 +4116,31 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
                     ApiServiceConfiguration.ApiServletPath.key()));
         }
         if (StringUtils.contains(firstHost, "://")) {
-            return StringUtils.removeEnd(firstHost, "/");
+            return normalizeAblestackCloudApiEndpoint(firstHost);
         }
         String scheme = ServerProperties.isHttpsEnabled() ? "https" : "http";
         int port = ServerProperties.isHttpsEnabled() ? ServerProperties.getHttpsPort() : ServerProperties.getHttpPort();
+        if ("https".equals(scheme) && firstHost.indexOf(':') != firstHost.lastIndexOf(':')
+                && !firstHost.startsWith("[")) {
+            firstHost = "[" + firstHost + "]";
+        }
         return String.format("%s://%s:%d/client/api", scheme, firstHost, port);
+    }
+
+    private String normalizeAblestackCloudApiEndpoint(String endpoint) {
+        String normalized = StringUtils.removeEnd(endpoint, "/");
+        if (!StringUtils.startsWithIgnoreCase(normalized, "https://")) {
+            return normalized;
+        }
+        try {
+            URI uri = new URI(normalized);
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                throw new CloudRuntimeException("The Mold HTTPS API address must have a host and no credentials, query or fragment");
+            }
+            return StringUtils.isEmpty(uri.getRawPath()) ? normalized + "/client/api" : normalized;
+        } catch (URISyntaxException e) {
+            throw new CloudRuntimeException("Invalid Mold HTTPS API address");
+        }
     }
 
     private boolean isLocalCloudApiEndpoint(String endpoint) {

@@ -49,11 +49,14 @@ import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.LogManager;
 import org.bouncycastle.asn1.ASN1Encodable;
 import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.asn1.x509.BasicConstraints;
+import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.GeneralName;
 import org.bouncycastle.asn1.x509.GeneralNames;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
 import org.bouncycastle.asn1.x509.KeyUsage;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.cert.X509v1CertificateBuilder;
@@ -63,7 +66,9 @@ import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils;
 import org.bouncycastle.cert.jcajce.JcaX509v1CertificateBuilder;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.openssl.PEMKeyPair;
 import org.bouncycastle.openssl.PEMParser;
+import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 import org.bouncycastle.openssl.jcajce.JcaPEMWriter;
 import org.bouncycastle.operator.ContentSigner;
 import org.bouncycastle.operator.OperatorCreationException;
@@ -79,6 +84,12 @@ import org.apache.commons.lang3.StringUtils;
 public class CertUtils {
 
     protected static Logger LOGGER = LogManager.getLogger(CertUtils.class);
+
+    private static void ensureBouncyCastleProvider() {
+        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
+            Security.addProvider(new BouncyCastleProvider());
+        }
+    }
 
     public static KeyPair generateRandomKeyPair(final int keySize) throws NoSuchProviderException, NoSuchAlgorithmException {
         Security.addProvider(new BouncyCastleProvider());
@@ -99,6 +110,7 @@ public class CertUtils {
     }
 
     public static List<X509Certificate> pemToX509Certificates(final String pem) throws CertificateException, IOException {
+        ensureBouncyCastleProvider();
         final List<X509Certificate> certs = new ArrayList<>();
         try (final PEMParser pemParser = new PEMParser(new StringReader(pem))) {
             final JcaX509CertificateConverter certConverter = new JcaX509CertificateConverter().setProvider("BC");
@@ -137,6 +149,23 @@ public class CertUtils {
         final PemObject pemObject = pr.readPemObject();
         final KeyFactory keyFactory = getKeyFactory();
         return keyFactory.generatePrivate(new PKCS8EncodedKeySpec(pemObject.getContent()));
+    }
+
+    public static PrivateKey loadPrivateKeyFromPem(final String pem) throws IOException {
+        ensureBouncyCastleProvider();
+        try (final PEMParser pemParser = new PEMParser(new StringReader(pem))) {
+            final JcaPEMKeyConverter converter = new JcaPEMKeyConverter().setProvider(BouncyCastleProvider.PROVIDER_NAME);
+            Object parsedObj;
+            while ((parsedObj = pemParser.readObject()) != null) {
+                if (parsedObj instanceof PrivateKeyInfo) {
+                    return converter.getPrivateKey((PrivateKeyInfo) parsedObj);
+                }
+                if (parsedObj instanceof PEMKeyPair) {
+                    return converter.getKeyPair((PEMKeyPair) parsedObj).getPrivate();
+                }
+            }
+        }
+        throw new IOException("No private key found in PEM input");
     }
 
     public static String privateKeyToPem(final PrivateKey key) throws IOException {
@@ -225,28 +254,7 @@ public class CertUtils {
         }
 
         certBuilder.addExtension(Extension.subjectKeyIdentifier, false, extUtils.createSubjectKeyIdentifier(clientPublicKey));
-
-        final List<ASN1Encodable> subjectAlternativeNames = new ArrayList<ASN1Encodable>();
-        if (publicIPAddresses != null) {
-            for (final String publicIPAddress: new HashSet<>(publicIPAddresses)) {
-                if (StringUtils.isEmpty(publicIPAddress)) {
-                    continue;
-                }
-                subjectAlternativeNames.add(new GeneralName(GeneralName.iPAddress, publicIPAddress));
-            }
-        }
-        if (dnsNames != null) {
-            for (final String dnsName : new HashSet<>(dnsNames)) {
-                if (StringUtils.isEmpty(dnsName)) {
-                    continue;
-                }
-                subjectAlternativeNames.add(new GeneralName(GeneralName.dNSName, dnsName));
-            }
-        }
-        if (subjectAlternativeNames.size() > 0) {
-            final GeneralNames subjectAltNames = GeneralNames.getInstance(new DERSequence(subjectAlternativeNames.toArray(new ASN1Encodable[] {})));
-            certBuilder.addExtension(Extension.subjectAlternativeName, false, subjectAltNames);
-        }
+        addSubjectAlternativeNames(certBuilder, dnsNames, publicIPAddresses);
 
         final ContentSigner signer = new JcaContentSignerBuilder(signatureAlgorithm).setProvider("BC").build(caKeyPair.getPrivate());
         final X509CertificateHolder certHolder = certBuilder.build(signer);
@@ -257,5 +265,69 @@ public class CertUtils {
             cert.verify(caKeyPair.getPublic());
         }
         return cert;
+    }
+
+    /**
+     * Generates an X.509 v3 TLS server certificate signed by the supplied CA certificate and private key.
+     */
+    public static X509Certificate generateServerCertificate(final X509Certificate caCert,
+                                                              final PrivateKey caPrivateKey,
+                                                              final PublicKey serverPublicKey,
+                                                              final String subject,
+                                                              final String signatureAlgorithm,
+                                                              final int validityDays,
+                                                              final List<String> dnsNames,
+                                                              final List<String> ipAddresses)
+            throws IOException, NoSuchAlgorithmException, CertificateException, NoSuchProviderException, InvalidKeyException, SignatureException, OperatorCreationException {
+        ensureBouncyCastleProvider();
+        final DateTime now = DateTime.now(DateTimeZone.UTC);
+        final BigInteger serial = generateRandomBigInt();
+        final JcaX509ExtensionUtils extUtils = new JcaX509ExtensionUtils();
+        final X509v3CertificateBuilder certBuilder = new JcaX509v3CertificateBuilder(
+                caCert,
+                serial,
+                now.minusDays(1).toDate(),
+                now.plusDays(validityDays).toDate(),
+                new X500Principal(subject),
+                serverPublicKey);
+
+        certBuilder.addExtension(Extension.basicConstraints, true, new BasicConstraints(false));
+        certBuilder.addExtension(Extension.keyUsage, true, new KeyUsage(KeyUsage.digitalSignature | KeyUsage.keyEncipherment));
+        certBuilder.addExtension(Extension.extendedKeyUsage, false, new ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth));
+        certBuilder.addExtension(Extension.authorityKeyIdentifier, false, extUtils.createAuthorityKeyIdentifier(caCert));
+        certBuilder.addExtension(Extension.subjectKeyIdentifier, false, extUtils.createSubjectKeyIdentifier(serverPublicKey));
+        addSubjectAlternativeNames(certBuilder, dnsNames, ipAddresses);
+
+        final ContentSigner signer = new JcaContentSignerBuilder(signatureAlgorithm).setProvider(BouncyCastleProvider.PROVIDER_NAME).build(caPrivateKey);
+        final X509CertificateHolder certHolder = certBuilder.build(signer);
+        final X509Certificate cert = new JcaX509CertificateConverter().setProvider(BouncyCastleProvider.PROVIDER_NAME).getCertificate(certHolder);
+        cert.verify(caCert.getPublicKey());
+        return cert;
+    }
+
+    private static void addSubjectAlternativeNames(final X509v3CertificateBuilder certBuilder,
+                                                   final List<String> dnsNames,
+                                                   final List<String> ipAddresses) throws IOException {
+        final List<ASN1Encodable> subjectAlternativeNames = new ArrayList<ASN1Encodable>();
+        if (ipAddresses != null) {
+            for (final String ipAddress : new HashSet<>(ipAddresses)) {
+                if (StringUtils.isBlank(ipAddress)) {
+                    continue;
+                }
+                subjectAlternativeNames.add(new GeneralName(GeneralName.iPAddress, ipAddress.trim()));
+            }
+        }
+        if (dnsNames != null) {
+            for (final String dnsName : new HashSet<>(dnsNames)) {
+                if (StringUtils.isBlank(dnsName)) {
+                    continue;
+                }
+                subjectAlternativeNames.add(new GeneralName(GeneralName.dNSName, dnsName.trim()));
+            }
+        }
+        if (!subjectAlternativeNames.isEmpty()) {
+            final GeneralNames subjectAltNames = GeneralNames.getInstance(new DERSequence(subjectAlternativeNames.toArray(new ASN1Encodable[] {})));
+            certBuilder.addExtension(Extension.subjectAlternativeName, false, subjectAltNames);
+        }
     }
 }

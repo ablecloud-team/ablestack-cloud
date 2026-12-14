@@ -136,6 +136,9 @@ public class StorageVmSharedFSLifeCycleTest {
     private org.apache.cloudstack.resourcedetail.dao.DiskOfferingDetailsDao diskOfferingDetailsDao;
 
     @Mock
+    private org.apache.cloudstack.storage.sharedfs.SharedFSAllocationValidator allocationValidator;
+
+    @Mock
     private com.cloud.storage.VolumeAllocationService allocationService;
 
     @Mock
@@ -157,7 +160,6 @@ public class StorageVmSharedFSLifeCycleTest {
     private static final long s_size = 10L;
     private static final long s_minIops = 1000L;
     private static final long s_maxIops = 2000L;
-    private static final String s_fsFormat = "EXT4";
     private static final String s_name = "TestSharedFS";
 
     private MockedStatic<FileUtil> fileUtilMocked;
@@ -318,6 +320,18 @@ public class StorageVmSharedFSLifeCycleTest {
     }
 
     @Test
+    public void catalogQualifiesExplicitRawOffThroughStorageValidation() {
+        prepareCreationOffering(2, 4096, 2000);
+        DataCenterVO zone = mock(DataCenterVO.class);
+        when(zone.getId()).thenReturn(s_zoneId);
+        var root = diskOfferingDao.findById(42L);
+        var intent = com.cloud.storage.VolumeAllocationPolicy.request("off", "raw", null);
+        when(diskOfferingDetailsDao.listDetailsKeyPairs(42L)).thenReturn(intent);
+        Assert.assertTrue(lifeCycle.getCreationOfferingEligibility(zone, s_serviceOfferingId).isSelectable());
+        org.mockito.Mockito.verify(allocationValidator).requireRootOffering(root, intent, s_zoneId);
+    }
+
+    @Test
     public void catalogRejectsInvalidRootContractAndUnavailableArchitecture() {
         prepareCreationOffering(2, 1024, 2000);
         DataCenterVO zone = mock(DataCenterVO.class);
@@ -401,7 +415,6 @@ public class StorageVmSharedFSLifeCycleTest {
         when(sharedFS.getDataCenterId()).thenReturn(s_zoneId);
         when(sharedFS.getName()).thenReturn(s_name);
         when(sharedFS.getServiceOfferingId()).thenReturn(s_serviceOfferingId);
-        when(sharedFS.getFsType()).thenReturn(SharedFS.FileSystemType.valueOf(s_fsFormat));
         when(sharedFS.getNetworkMode()).thenReturn(SharedFS.NetworkMode.DHCP);
         when(sharedFS.getAccountId()).thenReturn(s_ownerId);
 
@@ -501,7 +514,6 @@ public class StorageVmSharedFSLifeCycleTest {
         when(sharedFS.getDataCenterId()).thenReturn(s_zoneId);
         when(sharedFS.getName()).thenReturn(s_name);
         when(sharedFS.getServiceOfferingId()).thenReturn(s_serviceOfferingId);
-        when(sharedFS.getFsType()).thenReturn(SharedFS.FileSystemType.valueOf(s_fsFormat));
         when(sharedFS.getAccountId()).thenReturn(s_ownerId);
 
         when(accountMgr.getActiveAccountById(s_ownerId)).thenReturn(null);
@@ -516,7 +528,6 @@ public class StorageVmSharedFSLifeCycleTest {
         when(sharedFS.getDataCenterId()).thenReturn(s_zoneId);
         when(sharedFS.getName()).thenReturn(s_name);
         when(sharedFS.getServiceOfferingId()).thenReturn(s_serviceOfferingId);
-        when(sharedFS.getFsType()).thenReturn(SharedFS.FileSystemType.valueOf(s_fsFormat));
         when(sharedFS.getAccountId()).thenReturn(s_ownerId);
 
         when(accountMgr.getActiveAccountById(s_ownerId)).thenReturn(null);

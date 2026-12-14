@@ -52,6 +52,7 @@ import com.cloud.kubernetes.cluster.KubernetesClusterManagerImpl;
 import com.cloud.kubernetes.cluster.KubernetesClusterService;
 import com.cloud.kubernetes.cluster.KubernetesClusterVO;
 import com.cloud.kubernetes.cluster.KubernetesClusterVmMapVO;
+import com.cloud.kubernetes.cluster.KubernetesNodeComputeOffering;
 import com.cloud.kubernetes.cluster.utils.KubernetesClusterUtil;
 import com.cloud.network.IpAddress;
 import com.cloud.network.Network;
@@ -236,7 +237,7 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
         long memory = 0;
         for (KubernetesClusterVmMapVO mapping : mappings) {
             UserVmVO vm = userVmDao.findById(mapping.getVmId());
-            ServiceOffering offering = vm == null ? null : serviceOfferingDao.findById(vm.getServiceOfferingId());
+            ServiceOffering offering = getMappedVmOffering(vm);
             if (vm == null || vm.getRemoved() != null || offering == null) {
                 throw new CloudRuntimeException("Cannot calculate Kubernetes capacity: mapped node or service offering is unavailable");
             }
@@ -244,6 +245,16 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
             memory += offering.getRamSize();
         }
         return new Pair<>(cores, memory);
+    }
+
+    private ServiceOffering getMappedVmOffering(UserVmVO vm) {
+        if (vm == null) {
+            return null;
+        }
+        ServiceOfferingVO offering = serviceOfferingDao.findById(vm.getServiceOfferingId());
+        return offering != null && offering.isDynamic()
+                ? serviceOfferingDao.findById(vm.getId(), offering.getId())
+                : offering;
     }
 
     protected Pair<Long, Long> calculateNewClusterCountAndCapacity(Long newWorkerSize, KubernetesClusterNodeType nodeType, ServiceOffering serviceOffering) {
@@ -269,7 +280,7 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
                         continue;
                     }
                     UserVmVO vm = userVmDao.findById(map.getVmId());
-                    ServiceOffering offering = vm == null ? null : serviceOfferingDao.findById(vm.getServiceOfferingId());
+                    ServiceOffering offering = getMappedVmOffering(vm);
                     if (vm == null || vm.getRemoved() != null || offering == null) {
                         throw new CloudRuntimeException("Cannot calculate Kubernetes capacity: existing node or service offering is unavailable");
                     }
@@ -283,7 +294,8 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
             if (existingOfferingId == null) {
                 existingOfferingId = serviceOffering.getId();
             }
-            ServiceOfferingVO previousOffering = serviceOfferingDao.findById(existingOfferingId);
+            ServiceOffering previousOffering = KubernetesNodeComputeOffering.fromCluster(serviceOfferingDao,
+                    kubernetesClusterDetailsDao, kubernetesCluster.getId(), nodeType.name(), serviceOfferingDao.findById(existingOfferingId));
             Pair<Long, Long> previousNodesCapacity = calculateNodesCapacity(previousOffering, nodeCount);
             if (WORKER == nodeType) {
                 nodeCount = newWorkerSize == null ? kubernetesCluster.getNodeCount() : newWorkerSize;
@@ -813,6 +825,10 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
 
             ServiceOffering existingServiceOffering = getExistingServiceOfferingForNodeType(nodeType, kubernetesCluster);
             ServiceOffering scalingServiceOffering = serviceOfferingNodeTypeMap.getOrDefault(nodeType.name(), defaultServiceOffering);
+            if (scalingServiceOffering != null && scalingServiceOffering.isDynamic()
+                    && Objects.equals(scalingServiceOffering.getId(), existingServiceOffering.getId())) {
+                scalingServiceOffering = null;
+            }
             boolean isNodeOfferingScalingNeeded = isServiceOfferingScalingNeededForNodeType(existingServiceOffering, scalingServiceOffering);
             boolean updateNodeOffering = serviceOfferingNodeTypeMap.containsKey(nodeType.name()) || isNodeOfferingScalingNeeded;
 
@@ -848,6 +864,7 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
                 logTransitStateToFailedIfNeededAndThrow(Level.ERROR, "Partial scale recovery did not reach the actual native Ready node count");
             }
         }
+        reconcileNvidiaAddon();
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
         return true;
     }
@@ -858,12 +875,13 @@ public class KubernetesClusterScaleWorker extends KubernetesClusterResourceModif
             logAndThrow(Level.ERROR, String.format("The Kubernetes cluster %s does not have a service offering set for node type %s",
                     kubernetesCluster.getName(), nodeType.name()));
         }
-        ServiceOffering existingOffering = serviceOfferingDao.findById(existingOfferingId);
+        ServiceOfferingVO existingOffering = serviceOfferingDao.findById(existingOfferingId);
         if (existingOffering == null) {
             logAndThrow(Level.ERROR, String.format("Cannot find service offering with ID %s set on the Kubernetes cluster %s node type %s",
                     existingOfferingId, kubernetesCluster.getName(), nodeType.name()));
         }
-        return existingOffering;
+        return KubernetesNodeComputeOffering.fromCluster(serviceOfferingDao, kubernetesClusterDetailsDao,
+                kubernetesCluster.getId(), nodeType.name(), existingOffering);
     }
 
     protected void compareExistingToScalingServiceOfferingForNodeType(Long existingOfferingId, Long scalingOfferingId,

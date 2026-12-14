@@ -195,6 +195,11 @@ public class LibvirtAblestackV2KConvertInstanceCommandWrapper extends CommandWra
                 environment.put("V2K_CLOUD_API_KEY", cmd.getCloudApiKey());
                 environment.put("V2K_CLOUD_SECRET_KEY", cmd.getCloudSecretKey());
             }
+            if (CLOUD_TARGET_PROVIDER.equals(targetProvider) && StringUtils.isNotBlank(cmd.getCloudCaCertificate())) {
+                Path certificate = Path.of(cmd.getWorkdir(), "mold-api-ca.crt");
+                Files.writeString(certificate, cmd.getCloudCaCertificate(), StandardCharsets.US_ASCII);
+                environment.put("V2K_CLOUD_CA_FILE", certificate.toString());
+            }
             applySourceCertificate(cmd.getSourceCertificate(), cmd.getWorkdir(), environment);
             String result = environment.isEmpty() ? script.execute(outputLogger) : script.execute(outputLogger, environment);
             int exitValue = script.getExitValue();

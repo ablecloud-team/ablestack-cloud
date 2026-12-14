@@ -165,16 +165,22 @@ def invoke_mold_api(method: str, command_name: str, params: dict[str, str], mold
         "Content-type": "application/x-www-form-urlencoded",
     })
     request_options = {"timeout": 300}
-    if urlsplit(mold_url).scheme == "https":
-        # Temporary Host-to-Mold API transport until these calls move to Agent commands.
-        request_options["context"] = ssl._create_unverified_context()
     try:
+        if urlsplit(mold_url).scheme == "https":
+            ca_file = os.environ.get("MOLD_API_CA_FILE")
+            if ca_file or os.environ.get("MOLD_API_SKIP_TLS_VERIFY", "true").lower() != "true":
+                context = ssl.create_default_context()
+                if ca_file:
+                    context.load_verify_locations(cafile=ca_file)
+            else:
+                context = ssl._create_unverified_context()
+            request_options["context"] = context
         with urlopen(request, **request_options) as response:
             raw = response.read().decode("utf-8")
     except HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
         fail(f"Mold API call failed: command={command_name} method={method} code={exc.code} body={body[:240]}")
-    except URLError as exc:
+    except (URLError, OSError) as exc:
         fail(f"Mold API call failed: command={command_name} method={method} error={exc}")
 
     if not raw.strip():
@@ -668,6 +674,8 @@ def write_config_file(path: Path, args: argparse.Namespace) -> None:
         "NETBACKUP_POLICY_NAME": shlex.quote(args.policy_name),
         "NETBACKUP_PARENT_PAYLOAD_PATH": shlex.quote(str(BACKUP_STAGING_ROOT / "bootstrap" / sanitize_name(args.policy_name))),
     })
+    if ca_file := os.environ.get("MOLD_API_CA_FILE"):
+        content += f"\nMOLD_API_CA_FILE={shlex.quote(ca_file)}\n"
     path.write_text(content, encoding="utf-8")
     path.chmod(0o600)
 
@@ -684,6 +692,8 @@ def write_restore_config(path: Path, args: argparse.Namespace, secret_path: Path
         f'NETBACKUP_STAGING_ROOT="{BACKUP_STAGING_ROOT}"',
         "",
     ])
+    if ca_file := os.environ.get("MOLD_API_CA_FILE"):
+        content += f"\nMOLD_API_CA_FILE={shlex.quote(ca_file)}\n"
     path.write_text(content, encoding="utf-8")
     path.chmod(0o600)
 
@@ -1264,4 +1274,3 @@ def main() -> None:
         print("Then register a Mold backup schedule for each assigned VM. NetBackup policy runs select due schedules only.")
     else:
         print("No Mold VM schedule is required. NetBackup policy runs select eligible assigned VMs.")
-

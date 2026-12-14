@@ -40,10 +40,13 @@ copy_certs_apache2() {
   local certdir=$(dirname $0)/certs
   local mydir=$(dirname $0)
   if [ -f $customPrivKey ] &&  [ -f $customPrivCert ] ; then
-      cp $customPrivKey /etc/ssl/private/cert_apache.key   &&  cp $customPrivCert /etc/ssl/certs/cert_apache.crt
+      cp $customPrivKey /etc/ssl/private/cert_apache.key && cp $customPrivCert /etc/ssl/certs/cert_apache.crt
+      chmod 0600 /etc/ssl/private/cert_apache.key
+      chmod 0644 /etc/ssl/certs/cert_apache.crt
   fi
   if [ ! -z "$customCertChain" ] && [ -f "$customCertChain" ] ; then
      cp $customCertChain /etc/ssl/certs/cert_apache_chain.crt
+     chmod 0644 /etc/ssl/certs/cert_apache_chain.crt
   fi
   return 0
 }
@@ -136,7 +139,7 @@ if [ -f "$customCACert" ]
 then
   keytool -delete -alias $aliasName -keystore $keyStore -storepass $storepass -noprompt || true
   keytool -import -alias $aliasName -keystore $keyStore -storepass $storepass -noprompt -file $customCACert
-  keytool -importkeystore -srckeystore $defaultJavaKeyStoreFile -destkeystore $keyStore -srcstorepass $defaultJavaKeyStorePass -deststorepass $storepass -noprompt
+  keytool -importkeystore -srckeystore $defaultJavaKeyStoreFile -destkeystore $keyStore -srcstorepass $defaultJavaKeyStorePass -deststorepass $storepass -noprompt || true
 fi
 
 config_apache2_conf $publicIp $hostName

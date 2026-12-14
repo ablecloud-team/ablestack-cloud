@@ -15,6 +15,17 @@
 // specific language governing permissions and limitations
 // under the License.
 
+export function formatAllocatedMemory (memoryMb) {
+  if (typeof memoryMb !== 'number' && typeof memoryMb !== 'string') return '\u2014'
+  if (typeof memoryMb === 'string' && !memoryMb.trim()) return '\u2014'
+  const mb = Number(memoryMb)
+  if (!Number.isFinite(mb) || mb < 0) return '\u2014'
+  const gb = mb / 1024
+  const useTb = gb >= 1024
+  const value = useTb ? gb / 1024 : gb
+  return `${Number(value.toFixed(3))} ${useTb ? 'TB' : 'GB'}`
+}
+
 export const TIME_UNITS = {
   millisecond: 1,
   second: 1000,

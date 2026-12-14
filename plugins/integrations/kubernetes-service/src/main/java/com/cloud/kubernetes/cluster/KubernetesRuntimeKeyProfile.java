@@ -61,6 +61,7 @@ public final class KubernetesRuntimeKeyProfile {
         List<String> commands = new ArrayList<>(BASE);
         if (csi) {
             commands.addAll(CSI);
+            commands.addAll(new java.util.TreeSet<>(org.apache.cloudstack.storage.sharedfs.SharedFSCsiAccess.COMMANDS));
         }
         return commands;
     }
@@ -113,6 +114,10 @@ public final class KubernetesRuntimeKeyProfile {
         if (permissions != null && permissions.stream().noneMatch(permission ->
                 "listNetworkACLLists".equals(permission.getRule().getRuleString()))) {
             expected.remove("listNetworkACLLists");
+        }
+        if (csi && permissions != null && permissions.stream().noneMatch(permission ->
+                org.apache.cloudstack.storage.sharedfs.SharedFSCsiAccess.COMMANDS.contains(permission.getRule().getRuleString()))) {
+            expected.removeAll(org.apache.cloudstack.storage.sharedfs.SharedFSCsiAccess.COMMANDS);
         }
         if (permissions == null || permissions.size() != expected.size() + 1) {
             throw new CloudRuntimeException("Kubernetes controller key permissions do not match its feature profile");

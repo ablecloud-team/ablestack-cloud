@@ -22,6 +22,7 @@ import com.cloud.baremetal.database.BaremetalRctVO;
 import com.cloud.baremetal.networkservice.BaremetalRctResponse;
 import com.cloud.baremetal.networkservice.BaremetalSwitchBackend;
 import com.cloud.baremetal.networkservice.BaremetalVlanStruct;
+import com.cloud.configuration.Config;
 import com.cloud.deploy.DeployDestination;
 import com.cloud.host.HostVO;
 import com.cloud.host.dao.HostDao;
@@ -44,6 +45,7 @@ import org.apache.cloudstack.acl.RoleType;
 import org.apache.cloudstack.api.AddBaremetalRctCmd;
 import org.apache.cloudstack.api.DeleteBaremetalRctCmd;
 import org.apache.cloudstack.api.ListBaremetalRctCmd;
+import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
 import org.apache.cloudstack.utils.baremetal.BaremetalUtils;
 import org.springframework.web.client.RestTemplate;
 
@@ -71,6 +73,8 @@ public class BaremetalVlanManagerImpl extends ManagerBase implements BaremetalVl
     private UserDao userDao;
     @Inject
     private AccountManager acntMgr;
+    @Inject
+    private ConfigurationDao configDao;
 
     private Map<String, BaremetalSwitchBackend> backends;
 
@@ -236,6 +240,9 @@ public class BaremetalVlanManagerImpl extends ManagerBase implements BaremetalVl
 
     @Override
     public boolean start() {
+        if (!Boolean.parseBoolean(configDao.getValue(Config.BaremetalProvisionDoneNotificationEnabled.key()))) {
+            return true;
+        }
         QueryBuilder<AccountVO> acntq = QueryBuilder.create(AccountVO.class);
         acntq.and(acntq.entity().getAccountName(), SearchCriteria.Op.EQ, BaremetalUtils.BAREMETAL_SYSTEM_ACCOUNT_NAME);
         AccountVO acnt = acntq.find();

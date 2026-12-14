@@ -120,7 +120,7 @@ export default {
 
         return fields
       },
-      details: ['name', 'id', 'type', 'storagetype', 'diskofferingdisplaytext', 'kmskey', 'deviceid', 'sizegb', 'physicalsize', 'provisioningtype', 'cachemode', 'utilization', 'kvdoenable', 'compress', 'dedup', 'diskkbsread', 'diskkbswrite', 'diskioread', 'diskiowrite', 'diskiopstotal', 'miniops', 'maxiops', 'path', 'deleteprotection'],
+      details: ['name', 'id', 'type', 'storagetype', 'diskofferingdisplaytext', 'kmskey', 'deviceid', 'sizegb', 'physicalsize', 'provisioningtype', 'cachemode', 'utilization', 'kvdoenable', 'compress', 'dedup', 'diskkbsread', 'diskkbswrite', 'diskioread', 'diskiowrite', 'diskiopstotal', 'miniops', 'maxiops', 'path', 'sharedreferencesourceid', 'deleteprotection'],
       related: [{
         name: 'snapshot',
         title: 'label.snapshots',
@@ -232,6 +232,19 @@ export default {
           disabled: record => !!assignmentReason(record, store.getters.userInfo.roletype),
           tooltip: record => assignmentReason(record, store.getters.userInfo.roletype) || 'label.volume.assign',
           component: shallowRef(defineAsyncComponent(() => import('@/views/storage/AssignVolume.vue')))
+        },
+        {
+          api: 'createSharedVolumeReference',
+          icon: 'link-outlined',
+          label: 'label.volume.shared.reference.create',
+          dataView: true,
+          popup: true,
+          show: record => store.getters.userInfo?.roletype === 'Admin' &&
+            !record.sharedreferencesourceid && ['DATADISK', 'DATA'].includes(record.type) &&
+            record.state === 'Ready' && String(record.cachemode).toLowerCase() === 'none' &&
+            record.allocation?.evidence === 'verified' && record.allocation?.actualformat === 'raw' &&
+            ['falloc', 'off'].includes(record.allocation?.requestedpolicy),
+          component: shallowRef(defineAsyncComponent(() => import('@/views/storage/CreateSharedVolumeReference.vue')))
         },
         {
           api: 'updateVolume',

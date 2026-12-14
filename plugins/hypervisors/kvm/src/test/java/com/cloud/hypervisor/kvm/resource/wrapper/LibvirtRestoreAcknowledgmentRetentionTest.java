@@ -29,7 +29,9 @@ import org.apache.cloudstack.backup.ThirdPartyBackupRestore;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 public class LibvirtRestoreAcknowledgmentRetentionTest {
     @Rule public TemporaryFolder directory=new TemporaryFolder();

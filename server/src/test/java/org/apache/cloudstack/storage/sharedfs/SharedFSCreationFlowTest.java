@@ -87,6 +87,7 @@ public class SharedFSCreationFlowTest {
     @Mock StorageServiceProtocolDao storageServiceProtocolDao;
     @Mock StorageAccessRuleDao storageAccessRuleDao;
     @Mock StorageService storageService;
+    @Mock SharedFSAllocationValidator allocationValidator;
     @Spy @InjectMocks SharedFSServiceImpl service;
     SharedFSVO fs;
     SharedFSLifeCycle life;

@@ -22,7 +22,6 @@ package com.cloud.kubernetes.cluster;
 import java.util.Map;
 import com.cloud.configuration.Resource;
 import com.cloud.service.ServiceOfferingVO;
-import com.cloud.service.dao.ServiceOfferingDao;
 import com.cloud.user.Account;
 import com.cloud.user.ResourceLimitService;
 import com.cloud.utils.exception.CloudRuntimeException;
@@ -36,20 +35,21 @@ import static org.junit.Assert.fail;
 public class KubernetesCreateResourceLimitsTest {
  private KubernetesClusterManagerImpl manager;
  private Account owner;
+ private Map<String, KubernetesNodeComputeOffering> offerings;
  @Before public void setup() {
   manager=new KubernetesClusterManagerImpl();
   manager.resourceLimitService=Mockito.mock(ResourceLimitService.class);
-  manager.serviceOfferingDao=Mockito.mock(ServiceOfferingDao.class);
   owner=Mockito.mock(Account.class);
   ServiceOfferingVO compute=Mockito.mock(ServiceOfferingVO.class);
   Mockito.when(compute.getCpu()).thenReturn(4);Mockito.when(compute.getRamSize()).thenReturn(8192);
-  Mockito.when(manager.serviceOfferingDao.findById(1L)).thenReturn(compute);
   ServiceOfferingVO etcd=Mockito.mock(ServiceOfferingVO.class);
   Mockito.when(etcd.getCpu()).thenReturn(1);Mockito.when(etcd.getRamSize()).thenReturn(2048);
-  Mockito.when(manager.serviceOfferingDao.findById(2L)).thenReturn(etcd);
+  KubernetesNodeComputeOffering regular = KubernetesNodeComputeOffering.resolve("CONTROL", compute, null, null, null);
+  offerings = Map.of("CONTROL", regular, "WORKER", regular,
+    "ETCD", KubernetesNodeComputeOffering.resolve("ETCD", etcd, null, null, null));
  }
  @Test public void aggregatesEveryRoleAgainstSameProjectOwner() throws Exception {
-  manager.ensureResourceLimitsForCreate(owner,Map.of("ETCD",2L),Map.of("CONTROL",1L,"WORKER",2L,"ETCD",3L),1L,40L);
+  manager.ensureResourceLimitsForCreate(owner,offerings,Map.of("CONTROL",1L,"WORKER",2L,"ETCD",3L),40L);
   Mockito.verify(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.user_vm,6L);
   Mockito.verify(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.cpu,15L);
   Mockito.verify(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.memory,30720L);
@@ -58,22 +58,22 @@ public class KubernetesCreateResourceLimitsTest {
  }
  @Test public void memoryQuotaFailureStopsBeforeVolumeChecks() throws Exception {
   Mockito.doThrow(new CloudRuntimeException("project memory quota exceeded")).when(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.memory,24576L);
-  try{manager.ensureResourceLimitsForCreate(owner,Map.of(),Map.of("CONTROL",1L,"WORKER",2L),1L,40L);fail("quota must reject request");}
+  try{manager.ensureResourceLimitsForCreate(owner,offerings,Map.of("CONTROL",1L,"WORKER",2L),40L);fail("quota must reject request");}
   catch(CloudRuntimeException e){assertTrue(e.getMessage().contains("3 VMs"));assertTrue(e.getMessage().contains("project memory quota exceeded"));}
   Mockito.verify(manager.resourceLimitService,Mockito.never()).checkResourceLimit(Mockito.eq(owner),Mockito.eq(Resource.ResourceType.volume),Mockito.anyLong());
  }
  @Test public void storageQuotaFailureIsNotIgnored() throws Exception {
   Mockito.doThrow(new CloudRuntimeException("project primary quota exceeded")).when(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.primary_storage,120L*(1L<<30));
-  try{manager.ensureResourceLimitsForCreate(owner,Map.of(),Map.of("CONTROL",1L,"WORKER",2L),1L,40L);fail("storage quota must reject request");}
+  try{manager.ensureResourceLimitsForCreate(owner,offerings,Map.of("CONTROL",1L,"WORKER",2L),40L);fail("storage quota must reject request");}
   catch(CloudRuntimeException e){assertTrue(e.getMessage().contains("project primary quota exceeded"));}
  }
  @Test public void unknownTemplateDefaultSizeIsStillCheckedDuringVmAllocation() throws Exception {
-  manager.ensureResourceLimitsForCreate(owner,Map.of(),Map.of("CONTROL",1L,"WORKER",2L),1L,null);
+  manager.ensureResourceLimitsForCreate(owner,offerings,Map.of("CONTROL",1L,"WORKER",2L),null);
   Mockito.verify(manager.resourceLimitService,Mockito.never()).checkResourceLimit(Mockito.eq(owner),Mockito.eq(Resource.ResourceType.primary_storage),Mockito.anyLong());
   Mockito.verify(manager.resourceLimitService).checkResourceLimit(owner,Resource.ResourceType.volume,3L);
  }
  @Test public void overflowCannotWrapIntoAnAllowedQuota() {
-  try{manager.ensureResourceLimitsForCreate(owner,Map.of(),Map.of("CONTROL",Long.MAX_VALUE),1L,40L);fail("overflow accepted");}
+  try{manager.ensureResourceLimitsForCreate(owner,offerings,Map.of("CONTROL",Long.MAX_VALUE),40L);fail("overflow accepted");}
   catch(InvalidParameterValueException e){assertTrue(e.getMessage().contains("numeric range"));}
   Mockito.verifyNoInteractions(manager.resourceLimitService);
  }

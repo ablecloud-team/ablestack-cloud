@@ -223,6 +223,7 @@ class MoldApi:
         self.url = normalize_mold_url(args.mold_url) if args.mold_url else discover_mold_url()
         self.key = args.admin_apikey
         self.secret = args.admin_secretkey
+        self.ca_file = getattr(args, "mold_api_ca_file", None) or os.environ.get("MOLD_API_CA_FILE")
 
     def call(self, command, **params):
         data = {"command": command, "response": "json", "apikey": self.key, **params}
@@ -231,7 +232,17 @@ class MoldApi:
         canonical = encoded.lower()
         data["signature"] = base64.b64encode(hmac.new(self.secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode()
         request = Request(self.url, data=urlencode(data, safe="*").encode(), headers={"Accept": "application/json"})
+        request_options = {"timeout": 120}
         try:
+            if urlsplit(self.url).scheme == "https":
+                ca_file = self.ca_file
+                if ca_file or os.environ.get("MOLD_API_SKIP_TLS_VERIFY", "true").lower() != "true":
+                    context = ssl.create_default_context()
+                    if ca_file:
+                        context.load_verify_locations(cafile=ca_file)
+                else:
+                    context = ssl._create_unverified_context()
+                request_options["context"] = context
             with urlopen(request, **request_options) as response:
                 result = json.load(response)
         except HTTPError as exc:
@@ -601,7 +612,8 @@ def refresh_runtime_settings(files, locations):
             continue
         key = Path(values.get("MOLD_SECRET_KEY_FILE") or "/root/.ssh/ablestack.key")
         secret = values.get("MOLD_API_SECRET") or decrypt_secret(values["MOLD_API_SECRET_ENC_FILE"], key, "veeam").decode()
-        api = MoldApi(argparse.Namespace(mold_url=values["MOLD_API_URL"], admin_apikey=values["MOLD_API_KEY"], admin_secretkey=secret))
+        api = MoldApi(argparse.Namespace(mold_url=values["MOLD_API_URL"], admin_apikey=values["MOLD_API_KEY"],
+                                          admin_secretkey=secret, mold_api_ca_file=values.get("MOLD_API_CA_FILE")))
         hostname = values.get("KVM_HOSTNAME") or socket.gethostname().split(".")[0]
         fetch_runtime(api, hostname)
         current = api.configuration(VM_SCHEDULE_CONFIG_NAME).lower()
@@ -647,6 +659,8 @@ def write_job(files, locations, args, host, stage, offering):
         "VEEAM_AGENT_PAYLOAD_PATH": payload,
         "RESTORE_WATCH_TRIGGER_MOLD": "true", "VEEAM_RESTORE_WATCH_WINDOW_MIN": "10",
     }
+    if ca_file := os.environ.get("MOLD_API_CA_FILE"):
+        values["MOLD_API_CA_FILE"] = ca_file
     if args.agent_payload_path:
         values["VEEAM_AGENT_PAYLOAD_MODE"] = "EXPLICIT"
     optional = {"MOLD_SECRET_KEY_FILE": args.secret_key_file, "ABLESTACK_VEEAM_STATE_DIR": locations["state"],

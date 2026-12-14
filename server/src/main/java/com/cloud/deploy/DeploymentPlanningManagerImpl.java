@@ -117,6 +117,7 @@ import com.cloud.storage.StoragePool;
 import com.cloud.storage.StoragePoolHostVO;
 import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.Volume;
+import com.cloud.storage.VolumeAllocationLifecycle;
 import com.cloud.storage.VolumeAllocationPolicy;
 import com.cloud.storage.VolumeVO;
 import com.cloud.storage.dao.DiskOfferingDao;
@@ -147,12 +148,14 @@ import com.cloud.utils.fsm.StateListener;
 import com.cloud.utils.fsm.StateMachine2;
 import com.cloud.vm.DiskProfile;
 import com.cloud.vm.UserVmManager;
+import com.cloud.vm.UserVmVO;
 import com.cloud.vm.VMInstanceVO;
 import com.cloud.vm.VirtualMachine;
 import com.cloud.vm.VirtualMachine.Event;
 import com.cloud.vm.VirtualMachine.State;
 import com.cloud.vm.VirtualMachineProfile;
 import com.cloud.vm.dao.UserVmDao;
+import org.apache.cloudstack.storage.sharedfs.SharedFSAllocationValidator;
 import com.cloud.vm.dao.VMInstanceDao;
 
 public class DeploymentPlanningManagerImpl extends ManagerBase implements DeploymentPlanningManager, Manager, Listener,
@@ -240,6 +243,8 @@ StateListener<State, VirtualMachine.Event, VirtualMachine>, Configurable {
     protected VolumeDao _volsDao;
     @Inject
     private VolumeDetailsDao volumeDetailsDao;
+    @Inject
+    private SharedFSAllocationValidator sharedFsAllocationValidator;
     @Inject
     protected CapacityManager _capacityMgr;
     @Inject
@@ -1923,14 +1928,24 @@ StateListener<State, VirtualMachine.Event, VirtualMachine>, Configurable {
 
     private boolean tryToFindPotentialPoolsToAlocateVolume(VirtualMachineProfile vmProfile, DeploymentPlan plan, ExcludeList avoid, int returnUpTo,
             Map<Volume, List<StoragePool>> suitableVolumeStoragePools, VolumeVO toBeCreated, DiskProfile diskProfile) {
+        UserVmVO userVm = vmProfile.getType() == VirtualMachine.Type.User ? _vmDao.findById(vmProfile.getId()) : null;
+        Map<String, String> sharedFsIntent = userVm != null && UserVmManager.SHAREDFSVM.equals(userVm.getUserVmType())
+                ? VolumeAllocationLifecycle.intent(volumeDetailsDao.listDetailsKeyPairs(toBeCreated.getId())) : Map.of();
+        DiskOfferingVO sharedFsOffering = sharedFsIntent.isEmpty() ? null : _diskOfferingDao.findById(toBeCreated.getDiskOfferingId());
         for (StoragePoolAllocator allocator : _storagePoolAllocators) {
             logger.debug("Trying to find suitable pools to allocate volume [{}] necessary to deploy VM [{}], using StoragePoolAllocator: [{}].",
                     toBeCreated, vmProfile, allocator.getClass().getSimpleName());
 
-            List<StoragePool> suitablePools = allocator.allocateToPool(diskProfile, vmProfile, plan, avoid, returnUpTo);
+            List<StoragePool> suitablePools = allocator.allocateToPool(diskProfile, vmProfile, plan, avoid,
+                    sharedFsOffering == null ? returnUpTo : StoragePoolAllocator.RETURN_UPTO_ALL);
             Long requiredPool = storageSelectionService.requiredPool(toBeCreated, vmProfile.getVirtualMachine());
             if (requiredPool != null && suitablePools != null) {
                 suitablePools = suitablePools.stream().filter(pool -> requiredPool.equals(pool.getId()))
+                        .collect(java.util.stream.Collectors.toList());
+            }
+            if (sharedFsOffering != null && suitablePools != null) {
+                suitablePools = suitablePools.stream().filter(pool -> sharedFsAllocationValidator.supportsCreationPool(sharedFsOffering,
+                        sharedFsIntent, plan.getDataCenterId(), pool.getId(), toBeCreated.getVolumeType() == Volume.Type.ROOT))
                         .collect(java.util.stream.Collectors.toList());
             }
             if (suitablePools != null && !suitablePools.isEmpty()) {

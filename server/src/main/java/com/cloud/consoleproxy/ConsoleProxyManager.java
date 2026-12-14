@@ -66,7 +66,7 @@ public interface ConsoleProxyManager extends Manager, ConsoleProxyService {
             String.valueOf(DEFAULT_PROXY_WSS_PORT), "Secure WebSocket (WSS) port used by console proxy VM noVNC server when SSL is enabled",
             true, ConfigKey.Scope.Zone, null);
 
-    ConfigKey<Boolean> ConsoleProxySslEnabled = new ConfigKey<>(Boolean.class, "consoleproxy.sslEnabled",  ConfigKey.CATEGORY_ADVANCED, "false",
+    ConfigKey<Boolean> ConsoleProxySslEnabled = new ConfigKey<>(Boolean.class, "consoleproxy.sslEnabled",  ConfigKey.CATEGORY_ADVANCED, "true",
             "Enable SSL for console proxy", false, ConfigKey.Scope.Zone, null);
 
     ConfigKey<Boolean> NoVncConsoleDefault = new ConfigKey<>(Boolean.class, "novnc.console.default", ConfigKey.CATEGORY_ADVANCED, "true",

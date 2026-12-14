@@ -104,6 +104,7 @@ load_config() {
     case "${key}" in
       MOLD_URL) [[ -n "${MOLD_URL}" ]] || MOLD_URL="${value}" ;;
       MOLD_API_SKIP_TLS_VERIFY) MOLD_API_SKIP_TLS_VERIFY="${value}" ;;
+      MOLD_API_CA_FILE) MOLD_API_CA_FILE="${MOLD_API_CA_FILE:-${value}}" ;;
       ADMIN_APIKEY) [[ -n "${ADMIN_APIKEY}" ]] || ADMIN_APIKEY="${value}" ;;
       LOG_FILE) [[ "${LOG_FILE}" == "/var/log/netbackup-mold-restore.log" ]] && LOG_FILE="${value}" ;;
       MOLD_SECRET_FILE) [[ -n "${MOLD_SECRET_FILE}" ]] || MOLD_SECRET_FILE="${value}" ;;
@@ -193,8 +194,12 @@ invoke_mold_api() {
   signed_url="$(build_signed_url "${api_params}")"
   # Match the preflight and backup hooks for temporary Host-to-Mold HTTPS calls.
   local curl_args=(--silent --show-error)
-  if [[ "${MOLD_API_SKIP_TLS_VERIFY}" == "true" && "${signed_url}" == https://* ]]; then
-    curl_args+=(--insecure)
+  if [[ "${signed_url}" == https://* ]]; then
+    if [[ -n "${MOLD_API_CA_FILE:-}" ]]; then
+      curl_args+=(--cacert "${MOLD_API_CA_FILE}")
+    elif [[ "${MOLD_API_SKIP_TLS_VERIFY}" == "true" ]]; then
+      curl_args+=(--insecure)
+    fi
   fi
   # Ownership inventories for a VM with many disks can exceed the HTTP URI
   # limit. The already-signed parameters have the same API meaning in a POST

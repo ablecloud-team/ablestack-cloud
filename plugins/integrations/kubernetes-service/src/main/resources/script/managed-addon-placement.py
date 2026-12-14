@@ -18,6 +18,7 @@
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -28,9 +29,38 @@ TARGETS = {
     "HEADLAMP": ("headlamp", "headlamp", ("ghcr.io/headlamp-k8s/headlamp@sha256:",)),
 }
 CONTROL_TAINTS = ("node-role.kubernetes.io/control-plane", "node-role.kubernetes.io/master")
+CA_CONFIG_MAP = "mold-api-root-ca"
+CA_MOUNT = "/etc/mold-ca"
+DEFAULT_CA_DIRS = "/etc/ssl/certs:/etc/pki/tls/certs"
 
 
-def normalize(document, component):
+def add_mold_ca_trust(template, container, ca_digest):
+    if not re.fullmatch(r"[0-9a-f]{64}", ca_digest):
+        raise ValueError("invalid Mold Root CA digest")
+    volumes = template["spec"].setdefault("volumes", [])
+    mounts = container.setdefault("volumeMounts", [])
+    volume = {"name": CA_CONFIG_MAP, "configMap": {"name": CA_CONFIG_MAP}}
+    mount = {"name": CA_CONFIG_MAP, "mountPath": CA_MOUNT, "readOnly": True}
+    for entries, identity, desired in ((volumes, "name", volume), (mounts, "mountPath", mount)):
+        current = next((entry for entry in entries if entry.get(identity) == desired[identity]), None)
+        if current is None:
+            entries.append(desired)
+        elif current != desired:
+            raise ValueError("Mold Root CA volume or mount conflicts with the manifest")
+    env = container.setdefault("env", [])
+    cert_dir = next((entry for entry in env if entry.get("name") == "SSL_CERT_DIR"), None)
+    if cert_dir is None:
+        cert_dir = {"name": "SSL_CERT_DIR", "value": DEFAULT_CA_DIRS}
+        env.append(cert_dir)
+    if "valueFrom" in cert_dir:
+        raise ValueError("cannot extend dynamic SSL_CERT_DIR")
+    paths = (cert_dir.get("value") or DEFAULT_CA_DIRS).split(":")
+    if CA_MOUNT not in paths:
+        cert_dir["value"] = ":".join(paths + [CA_MOUNT])
+    template.setdefault("metadata", {}).setdefault("annotations", {})["mold.ablecloud.io/api-ca-sha256"] = ca_digest
+
+
+def normalize(document, component, ca_digest=""):
     """Normalize only the Deployment in a verified Mold ISO, before API apply."""
     if component not in TARGETS:
         raise ValueError("unsupported component")
@@ -59,6 +89,8 @@ def normalize(document, component):
                       and t.get("effect", "") in ("", "NoSchedule") for t in tolerations)
         if not covered:
             tolerations.append({"key": key, "operator": "Exists", "effect": "NoSchedule"})
+    if component == "CCM" and ca_digest:
+        add_mold_ca_trust(matches[0]["spec"]["template"], containers[0], ca_digest)
     return result
 
 
@@ -103,7 +135,7 @@ def cli(manifest, component):
             if not any(image.startswith(prefix) for image in images for prefix in TARGETS[component][2]):
                 print("MOLD_MANAGED_ADDON_LEGACY_UNCHANGED component=" + component)
                 return 0
-        normalized = normalize(document, component)
+        normalized = normalize(document, component, "" if existing else os.environ.get("MOLD_CCM_CA_SHA256", ""))
         if existing:
             before = document["spec"]["template"]["spec"].get("tolerations")
             after = normalized["spec"]["template"]["spec"]["tolerations"]

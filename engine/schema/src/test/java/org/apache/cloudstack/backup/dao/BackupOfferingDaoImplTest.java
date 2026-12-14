@@ -22,8 +22,10 @@ import org.apache.cloudstack.backup.BackupOfferingVO;
 import org.junit.Test;
 import com.cloud.dc.dao.DataCenterDao;
 import com.google.gson.Gson;
-import static org.junit.Assert.*;
-import static org.mockito.Mockito.*;
+import static org.junit.Assert.assertEquals;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class BackupOfferingDaoImplTest {
     @Test public void offeringResponseDoesNotExposePlanRetention() {

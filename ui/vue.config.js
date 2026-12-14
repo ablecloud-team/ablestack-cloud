@@ -177,6 +177,11 @@ const vueConfig = {
   }
 }
 
+if (process.env.MOLD_RPM_UI_BUILD === '1') {
+  vueConfig.configureWebpack.optimization.concatenateModules = false
+  vueConfig.productionSourceMap = false
+}
+
 vueConfig.configureWebpack.plugins.push(createThemeColorReplacerPlugin())
 
 module.exports = vueConfig

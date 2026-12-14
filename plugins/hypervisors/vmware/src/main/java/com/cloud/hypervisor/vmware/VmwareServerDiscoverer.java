@@ -66,12 +66,6 @@ import com.cloud.resource.DiscovererBase;
 import com.cloud.resource.ResourceStateAdapter;
 import com.cloud.resource.ServerResource;
 import com.cloud.resource.UnableDeleteHostException;
-import com.cloud.storage.Storage.ImageFormat;
-import com.cloud.storage.Storage.TemplateType;
-import com.cloud.storage.VMTemplateVO;
-import com.cloud.storage.dao.VMTemplateDao;
-import com.cloud.template.TemplateManager;
-import com.cloud.user.Account;
 import com.cloud.utils.Pair;
 import com.cloud.utils.UriUtils;
 import com.cloud.utils.UuidUtils;
@@ -83,8 +77,6 @@ public class VmwareServerDiscoverer extends DiscovererBase implements Discoverer
     VmwareManager _vmwareMgr;
     @Inject
     AlertManager _alertMgr;
-    @Inject
-    VMTemplateDao _tmpltDao;
     @Inject
     ClusterDetailsDao _clusterDetailsDao;
     @Inject
@@ -546,31 +538,11 @@ public class VmwareServerDiscoverer extends DiscovererBase implements Discoverer
 
         super.configure(name, params);
 
-        createVmwareToolsIso();
-
         if (logger.isInfoEnabled()) {
             logger.info("VmwareServerDiscoverer has been successfully configured");
         }
         _resourceMgr.registerResourceStateAdapter(this.getClass().getSimpleName(), this);
         return true;
-    }
-
-    private void createVmwareToolsIso() {
-        String isoName = TemplateManager.VMWARE_TOOLS_ISO;
-        VMTemplateVO tmplt = _tmpltDao.findByTemplateName(isoName);
-        Long id;
-        if (tmplt == null) {
-            id = _tmpltDao.getNextInSequence(Long.class, "id");
-            VMTemplateVO template =
-                    VMTemplateVO.createPreHostIso(id, isoName, isoName, ImageFormat.ISO, true, true, TemplateType.PERHOST, null, null, true, 64, Account.ACCOUNT_ID_SYSTEM,
-                            null, "VMware Tools Installer ISO", false, 1, false, HypervisorType.VMware);
-            _tmpltDao.persist(template);
-        } else {
-            id = tmplt.getId();
-            tmplt.setTemplateType(TemplateType.PERHOST);
-            tmplt.setUrl(null);
-            _tmpltDao.update(id, tmplt);
-        }
     }
 
     @Override

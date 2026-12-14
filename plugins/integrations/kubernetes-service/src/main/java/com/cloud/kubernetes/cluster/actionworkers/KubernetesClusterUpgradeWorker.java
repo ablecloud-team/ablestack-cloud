@@ -526,7 +526,7 @@ public class KubernetesClusterUpgradeWorker extends KubernetesClusterActionWorke
         if (StringUtils.isEmpty(publicIpAddress)) {
             logAndThrow(Level.ERROR, String.format("Upgrade failed for Kubernetes cluster: %s, unable to retrieve associated public IP", kubernetesCluster));
         }
-        clusterVMs = getKubernetesClusterVMs();
+        clusterVMs = getKubernetesNodesForUpgrade();
         if (CollectionUtils.isEmpty(clusterVMs)) {
             logAndThrow(Level.ERROR, String.format("Upgrade failed for Kubernetes cluster: %s, unable to retrieve VMs for cluster", kubernetesCluster));
         }
@@ -578,6 +578,17 @@ public class KubernetesClusterUpgradeWorker extends KubernetesClusterActionWorke
             KubernetesVersionReferences.clear(kubernetesCluster.getId(), upgradeVersion.getId(), kubernetesClusterDetailsDao);
         }
         return updated;
+    }
+
+    protected List<UserVm> getKubernetesNodesForUpgrade() {
+        // External etcd VMs have their own lifecycle and are not part of the Kubernetes SSH forwarding sequence.
+        Set<Long> externalEtcdIds = getKubernetesClusterVMMaps().stream()
+                .filter(KubernetesClusterVmMapVO::isEtcdNode)
+                .map(KubernetesClusterVmMapVO::getVmId)
+                .collect(Collectors.toSet());
+        return getKubernetesClusterVMs().stream()
+                .filter(vm -> !externalEtcdIds.contains(vm.getId()))
+                .collect(Collectors.toList());
     }
 
     protected void filterOutManualUpgradeNodesFromClusterUpgrade() {

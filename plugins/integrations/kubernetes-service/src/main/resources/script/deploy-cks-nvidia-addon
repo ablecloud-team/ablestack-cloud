@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+
+import base64
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+
+LABEL = "ablestack.io.node-restriction.kubernetes.io/nvidia-worker"
+OWNER = "ablestack.io/cks-nvidia-addon"
+NAME = "ablestack-nvidia-device-plugin"
+NAMESPACE = "kube-system"
+RESOURCE = "nvidia.com/gpu"
+BIN_DIR = Path(__file__).resolve().parent
+
+
+class ReconcileError(Exception):
+    pass
+
+
+def kubectl(*args):
+    result = subprocess.run(
+        [str(BIN_DIR / "kubectl"), "--kubeconfig", "/etc/kubernetes/admin.conf",
+         "--request-timeout=15s", *args],
+        check=False, capture_output=True, text=True, timeout=20,
+    )
+    if result.returncode:
+        raise ReconcileError("Kubernetes API rejected an NVIDIA add-on operation")
+    return result.stdout
+
+
+def get(*args):
+    return json.loads(kubectl("get", *args, "-o", "json") or "{}")
+
+
+def owned(obj):
+    return obj.get("metadata", {}).get("annotations", {}).get(OWNER) == "mold"
+
+
+def verify_ownership():
+    runtime = get("runtimeclass", "nvidia", "--ignore-not-found")
+    if runtime and not owned(runtime):
+        raise ReconcileError("RuntimeClass nvidia is managed outside Mold")
+    daemonsets = get("daemonsets", "-A")["items"]
+    for ds in daemonsets:
+        meta = ds["metadata"]
+        ours = meta["name"] == NAME and meta["namespace"] == NAMESPACE
+        containers = ds["spec"]["template"]["spec"]["containers"]
+        has_nvidia = any(re.search(r"(^|/)k8s-device-plugin([:@]|$)", c["image"]) for c in containers)
+        if (ours and not owned(ds)) or (not ours and has_nvidia):
+            raise ReconcileError("An NVIDIA device plugin is managed outside Mold")
+
+
+def is_ready(node, expected):
+    provider = node.get("spec", {}).get("providerID", "").lower()
+    if not re.fullmatch(r"(?:external-)?cloudstack:///?[a-f0-9-]{36}", provider):
+        return False
+    if provider.rsplit("/", 1)[-1] != expected["uuid"].lower():
+        return False
+    return any(c["type"] == "Ready" and c["status"] == "True"
+               for c in node.get("status", {}).get("conditions", []))
+
+
+def node_list():
+    return {n["metadata"]["name"]: n for n in get("nodes")["items"]}
+
+
+def select_workers(workers):
+    nodes = node_list()
+    for name, node in nodes.items():
+        current = node["metadata"].get("labels", {}).get(LABEL)
+        eligible = name in workers and is_ready(node, workers[name])
+        if current == "true" and not eligible:
+            kubectl("label", "node", name, LABEL + "-")
+        elif eligible and current != "true":
+            kubectl("label", "node", name, LABEL + "=true", "--overwrite")
+    if not all(name in nodes and is_ready(nodes[name], worker) for name, worker in workers.items()):
+        raise ReconcileError("Expected NVIDIA workers are not Ready with their registered VM identity")
+
+
+def plugin_failure_reason():
+    pods = get("pods", "-n", NAMESPACE, "-l", "app=" + NAME)["items"]
+    reasons = {
+        "ErrImageNeverPull": "Embedded NVIDIA device plugin image is missing",
+        "CreateContainerConfigError": "NVIDIA device plugin container configuration failed",
+        "CreateContainerError": "NVIDIA device plugin container runtime failed",
+        "CrashLoopBackOff": "NVIDIA device plugin is failing to initialize",
+    }
+    for pod in pods:
+        for status in pod.get("status", {}).get("containerStatuses", []):
+            reason = status.get("state", {}).get("waiting", {}).get("reason")
+            if reason in reasons:
+                return reasons[reason]
+    return "NVIDIA workers did not report the expected allocatable GPU count"
+
+
+def wait_until_ready(workers):
+    deadline = time.monotonic() + 125
+    while time.monotonic() < deadline:
+        nodes = node_list()
+        daemonset = get("daemonset", NAME, "-n", NAMESPACE)
+        ds = daemonset.get("status", {})
+        if (ds.get("observedGeneration") == daemonset["metadata"]["generation"]
+                and ds.get("desiredNumberScheduled") == len(workers)
+                and ds.get("numberReady") == len(workers)
+                and all(name in nodes and is_ready(nodes[name], expected)
+                        and nodes[name]["status"].get("allocatable", {}).get(RESOURCE) == str(expected["count"])
+                        for name, expected in workers.items())):
+            return
+        time.sleep(4)
+    raise ReconcileError(plugin_failure_reason())
+
+
+def main():
+    workers = json.loads(base64.b64decode(sys.argv[1], validate=True))
+    for name, expected in workers.items():
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", name) or len(name) > 253:
+            raise ReconcileError("Invalid NVIDIA worker name")
+        if not re.fullmatch(r"[a-f0-9-]{36}", expected["uuid"], re.IGNORECASE):
+            raise ReconcileError("Invalid NVIDIA worker VM identity")
+        if expected["count"] <= 0 or expected["allocated"] != expected["count"]:
+            raise ReconcileError("Mold GPU assignments do not match the worker offering")
+    verify_ownership()
+    select_workers(workers)
+    if not workers:
+        print("CKS_GPU_ADDON_WAITING")
+        return
+    kubectl("apply", "--server-side", "--field-manager=ablestack-cks-nvidia",
+            "-f", str(BIN_DIR / "cks-nvidia-addon-manifest"))
+    wait_until_ready(workers)
+    print("CKS_GPU_ADDON_READY")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ReconcileError as error:
+        print("CKS_GPU_ADDON_ERROR " + str(error))
+        sys.exit(1)
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError):
+        print("CKS_GPU_ADDON_ERROR Unable to inspect or apply the NVIDIA add-on")
+        sys.exit(1)

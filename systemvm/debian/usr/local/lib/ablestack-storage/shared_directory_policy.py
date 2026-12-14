@@ -1794,6 +1794,25 @@ class FileSharePathBindings:
                     result.append(row)
         return result
 
+    @classmethod
+    def committed_smb_acl_matches(cls, row, previous):
+        """Keep an existing ACL only for the same identity-verified share."""
+        if (not previous or previous.get("uuid") != row["uuid"] or not cls.bound(previous)
+                or previous.get("state") in ("Disabled", "Destroyed", "Error")):
+            return False
+        old, new = previous["config"], row["config"]
+        keys = ("volumeMountPath", "relativeSharePath", "backingPath", "pathIdentity",
+                "guestOk", "crossProtocol", "directoryMode", "fileIdentity")
+        if not new.get("pathIdentity") or any(old.get(key) != new.get(key) for key in keys):
+            return False
+
+        def active_acls(share):
+            return {(a.get("principalType"), a.get("principal"), a.get("permission"))
+                    for a in share.get("acls", [])
+                    if a.get("principal") and a.get("state") not in ("Disabled", "Destroyed", "Error")}
+
+        return active_acls(previous) == active_acls(row)
+
     def smb_parent_traversal(self, share, defer_mount=False, defer_binding=False):
         if share.get("state") in ("Disabled", "Destroyed", "Error"):
             return {"code": "SMB_PARENT_TRAVERSAL_NOT_APPLICABLE"}

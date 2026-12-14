@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import uuid
 
 MODULE = Path(os.environ.get("CONFIGURATION_MODULE", Path(__file__).resolve().parents[1] /
@@ -33,6 +33,67 @@ class SmbListenerLaunchTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_share_membership_requires_unchanged_acl_and_endpoints(self):
+        old_share = {"uuid": "old", "acls": [
+            {"principal": "reader", "permission": "READ_ONLY", "config": {"passwordSupplied": True}}]}
+        additional = {"uuid": "new", "acls": [{"principal": "writer", "password": "fixture"}]}
+        old = {"listeners": [self.endpoint], "shares": [old_share]}
+        new = {**old, "shares": [old_share, additional]}
+        def membership(before, after):
+            return configuration.smb_share_membership_change({
+                "before": {"smb share apply": before}, "candidate": {"smb share apply": after}})
+        self.assertTrue(membership(old, new))
+        self.assertTrue(membership(new, old))
+        self.assertFalse(membership(old, {**new, "listeners": [{**self.endpoint, "port": 1445}]}))
+        self.assertFalse(membership(old, {**new, "shares": [{**old_share, "readOnly": True}, additional]}))
+        changed = {**old_share, "acls": [{**old_share["acls"][0], "password": "fixture"}]}
+        self.assertFalse(membership(old, {**new, "shares": [changed, additional]}))
+
+    def test_share_membership_reload_keeps_owned_process(self):
+        instance = str(uuid.uuid4())
+        value = {"instanceUuid": instance, "listeners": [self.endpoint]}
+        configuration.atomic_json(self.controller.manifest,
+                                  {"instanceUuid": instance, "profiles": {self.row["key"]: self.row}})
+        with patch.object(self.controller, "raw_pid", return_value=234), \
+             patch.object(self.controller, "pid", return_value=234), \
+             patch.object(self.controller, "ready", return_value=True), \
+             patch.object(self.controller, "configuration", return_value=self.root / "binding.conf"), \
+             patch.object(self.controller, "verify") as verify, \
+             patch.object(self.controller, "stop") as stop, \
+             patch.object(self.controller, "start") as start, \
+             patch.object(configuration, "checked") as checked:
+            self.controller.refresh(value, share_membership_only=True)
+        stop.assert_not_called()
+        start.assert_not_called()
+        verify.assert_called_once()
+        self.assertEqual(["reload-config", "ping"], [c.args[0][-1] for c in checked.call_args_list[1:]])
+        self.assertTrue(all(c.args[0][-2] == "234" for c in checked.call_args_list[1:]))
+
+    def test_share_membership_rollback_replays_before_without_stopping_smb(self):
+        before = {"smb share apply": {"shares": [{"uuid": "original"}]}}
+        candidate = {"smb share apply": {"shares": [{"uuid": "original"}, {"uuid": "new"}]}}
+        adapter = configuration.RuntimeAdapter(self.root)
+        configuration.atomic_json(adapter.snapshot_path, {"kernel": {}, "metadata": {}})
+        configuration.atomic_json(adapter.payload_path, {"before": before, "candidate": candidate})
+        configuration.atomic_json(self.controller.manifest, {})
+        configuration.atomic_json(self.root / "pathbindings.json", {})
+        paths = Mock()
+        paths.journal_value.return_value = {}
+        paths.rows.return_value = []
+        with patch.object(configuration, "SmbListenerProfiles", return_value=self.controller), \
+             patch.object(self.controller, "stop_all") as stop, \
+             patch.object(adapter, "path_bindings", return_value=paths), \
+             patch.multiple(adapter, restore_files=Mock(), restore_accounts=Mock(),
+                            capture_new_ports_for_restore=Mock(), restore_kernel=Mock(),
+                            restore_lio_credentials=Mock(), apply=Mock(),
+                            cleanup_new_backstores=Mock(), restore_alias_mounts=Mock(),
+                            restore_network=Mock()):
+            adapter.restore()
+            adapter.apply.assert_called_once_with(before)
+        paths.rollback.assert_called_once_with()
+        self.assertTrue(configuration.load(self.root / "path-restore.json")["restoring"])
+        stop.assert_not_called()
 
     @unittest.skipUnless(hasattr(os, "setsid"), "Linux/systemd execution contract")
     def test_systemd_session_leader_does_not_run_samba_setsid_again(self):

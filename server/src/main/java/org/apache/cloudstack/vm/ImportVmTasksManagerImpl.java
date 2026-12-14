@@ -769,6 +769,9 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                 return;
             }
             AblestackV2KStatusAnswer status = (AblestackV2KStatusAnswer) answer;
+            if (isOlderPhaseFailure(task, status.getPhase(), status.getMigrationState())) {
+                return;
+            }
             ImportVmTaskStatus normalizedStatus = normalizeV2KStatus(status);
             response.setPhase(normalizedStatus.getCurrentPhase());
             response.setCurrentPhase(normalizedStatus.getCurrentPhase());
@@ -813,6 +816,9 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                 response.setV2kStep(task.getV2kStep());
                 response.setDescription(task.getDescription());
             } else if (!running) {
+                return;
+            }
+            if (isOlderPhaseFailure(task, status.getPhase(), status.getMigrationState())) {
                 return;
             }
             ImportVmTaskStatus normalizedStatus = normalizeN2KStatusForTask(task, status);
@@ -871,7 +877,17 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
             task.setStatusJson(statusJson);
             changed = true;
         }
-        String statusMessage = buildN2KStatusMessage(normalizedStatus);
+        if (task.getState() == ImportVmTask.TaskState.Running && isFailedV2KMigrationState(normalizedStatus.getMigrationState())) {
+            Date now = DateUtil.now();
+            task.setState(ImportVmTask.TaskState.Failed);
+            task.setUpdated(now);
+            if (task.getCreated() != null) {
+                task.setDuration(Duration.between(task.getCreated().toInstant(), now.toInstant()).toMillis());
+            }
+            response.setState(task.getState().name());
+            changed = true;
+        }
+        String statusMessage = buildN2KStatusMessage(normalizedStatus, status.getDetails());
         if (!StringUtils.equals(task.getDescription(), statusMessage)) {
             task.setDescription(statusMessage);
             response.setDescription(statusMessage);
@@ -942,7 +958,7 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
         }
         importVMTaskDao.update(task.getId(), task);
         if (statusChanged) {
-            appendImportVMTaskEvent(task, EVENT_TYPE_STATUS, normalizedStatus, buildV2KStatusMessage(status), null);
+            appendImportVMTaskEvent(task, EVENT_TYPE_STATUS, normalizedStatus, v2kStatusMessage, null);
         }
     }
 
@@ -1144,6 +1160,24 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
         return ImportVmTask.TaskState.Running;
     }
 
+    private boolean isOlderPhaseFailure(ImportVMTaskVO task, String phase, String migrationState) {
+        return ImportVmTask.V2KStep.Phase2_In_Progress.name().equals(task.getV2kStep())
+                && "phase1".equalsIgnoreCase(phase) && isFailedV2KMigrationState(migrationState);
+    }
+
+    private String moldTlsFailureDescription(String errorCode) {
+        switch (StringUtils.defaultString(errorCode)) {
+            case "MOLD_TLS_CERTIFICATE_VERIFY_FAILED":
+                return "MOLD_TLS_CERTIFICATE_VERIFY_FAILED: Check the Mold certificate chain, endpoint name and expiry. | ";
+            case "MOLD_TLS_CA_INVALID":
+                return "MOLD_TLS_CA_INVALID: Check the Mold API CA bundle on the conversion worker. | ";
+            case "MOLD_TLS_HANDSHAKE_FAILED":
+                return "MOLD_TLS_HANDSHAKE_FAILED: Check the worker's HTTPS connection to the Mold API. | ";
+            default:
+                return "";
+        }
+    }
+
     private boolean isFailedV2KMigrationState(String migrationState) {
         String state = StringUtils.lowerCase(StringUtils.trimToEmpty(migrationState));
         return state.contains("fail") || state.contains("error") || state.contains("abort") || state.contains("cancel");
@@ -1245,8 +1279,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
     }
 
     private String buildV2KStatusMessage(AblestackV2KStatusAnswer status) {
-        return String.format("%sPHASE: %s | STATE: %s | STEP: %s | SYNC(Physical): %s | WORKDIR: %s",
-                V2K_STATUS_PREFIX,
+        return String.format("%s%sPHASE: %s | STATE: %s | STEP: %s | SYNC(Physical): %s | WORKDIR: %s",
+                V2K_STATUS_PREFIX, moldTlsFailureDescription(status.getDetails()),
                 StringUtils.defaultString(status.getPhase(), "-"),
                 StringUtils.defaultString(status.getMigrationState(), "-"),
                 StringUtils.defaultString(status.getMigrationStep(), "-"),
@@ -1254,8 +1288,9 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                 StringUtils.defaultString(status.getWorkdir(), "-"));
     }
 
-    private String buildN2KStatusMessage(ImportVmTaskStatus status) {
-        return String.format("[N2K] PHASE: %s | STATE: %s | STEP: %s | SYNC(Physical): %s | WORKDIR: %s",
+    private String buildN2KStatusMessage(ImportVmTaskStatus status, String errorCode) {
+        return String.format("[N2K] %sPHASE: %s | STATE: %s | STEP: %s | SYNC(Physical): %s | WORKDIR: %s",
+                moldTlsFailureDescription(errorCode),
                 StringUtils.defaultString(status.getCurrentPhase(), "-"),
                 StringUtils.defaultString(status.getMigrationState(), "-"),
                 StringUtils.defaultString(status.getMigrationStep(), "-"),

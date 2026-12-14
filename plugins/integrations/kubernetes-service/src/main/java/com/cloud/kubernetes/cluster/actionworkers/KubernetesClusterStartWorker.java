@@ -150,7 +150,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
 
     private Pair<String, String> getKubernetesControlNodeConfig(final String controlNodeIp, final String serverIp,
             final List<Network.IpAddresses> etcdIps, final String hostName, final boolean haSupported,
-            final boolean ejectIso, final boolean externalCni, final boolean setupCsi) throws IOException {
+            final boolean ejectIso, final boolean externalCni, final boolean setupCsi, final boolean privateBootstrap) throws IOException {
         String k8sControlNodeConfig = readK8sConfigFile("/conf/k8s-control-node.yml");
         final String apiServerCert = "{{ k8s_control_node.apiserver.crt }}";
         final String apiServerKey = "{{ k8s_control_node.apiserver.key }}";
@@ -203,10 +203,11 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         k8sControlNodeConfig = k8sControlNodeConfig.replace(sshPubKey, pubKey);
         k8sControlNodeConfig = k8sControlNodeConfig.replace(clusterToken, KubernetesClusterUtil.generateClusterToken(kubernetesCluster));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(externalEtcdNodes, String.valueOf(externalEtcd));
+        String bootstrapIp = privateBootstrap ? controlNodeIp : serverIp;
         String initArgs = "";
         if (haSupported) {
             initArgs = String.format("--control-plane-endpoint %s:%d --upload-certs --certificate-key %s ",
-                    serverIp,
+                    bootstrapIp,
                     CLUSTER_API_PORT,
                     KubernetesClusterUtil.generateClusterHACertificateKey(kubernetesCluster));
         }
@@ -215,13 +216,15 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         k8sControlNodeConfig = k8sControlNodeConfig.replace(clusterInitArgsKey, initArgs);
         k8sControlNodeConfig = k8sControlNodeConfig.replace(ejectIsoKey, String.valueOf(ejectIso));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(etcdEndpointList, endpointList);
-        k8sControlNodeConfig = k8sControlNodeConfig.replace(k8sServerIp, serverIp);
+        k8sControlNodeConfig = k8sControlNodeConfig.replace(k8sServerIp, bootstrapIp);
         k8sControlNodeConfig = k8sControlNodeConfig.replace(k8sApiPort, String.valueOf(CLUSTER_API_PORT));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(certSans, String.format("- %s", serverIp));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(k8sCertificate, KubernetesClusterUtil.generateClusterHACertificateKey(kubernetesCluster));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(externalCniPlugin, String.valueOf(externalCni));
         k8sControlNodeConfig = k8sControlNodeConfig.replace(setupCsiDriver, String.valueOf(setupCsi));
 
+        KubernetesClusterDetailsVO podNetwork = kubernetesClusterDetailsDao.findDetail(kubernetesCluster.getId(), "bootstrap.pod.cidr");
+        k8sControlNodeConfig = k8sControlNodeConfig.replace("{{ k8s.pod.cidr }}", podNetwork == null ? "" : podNetwork.getValue());
         k8sControlNodeConfig = updateKubeConfigWithRegistryDetails(k8sControlNodeConfig);
 
         return new Pair<>(k8sControlNodeConfig, controlNodeIp);
@@ -242,7 +245,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         }
         Network.IpAddresses addrs = new Network.IpAddresses(controlNodeIp, null);
         long rootDiskSize = kubernetesCluster.getNodeRootDiskSize();
-        Map<String, String> customParameterMap = new HashMap<String, String>();
+        Map<String, String> customParameterMap = getNodeComputeParameters(CONTROL, serviceOffering);
         if (rootDiskSize > 0) {
             customParameterMap.put("rootdisksize", String.valueOf(rootDiskSize));
         }
@@ -255,7 +258,8 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         Long userDataId = kubernetesCluster.getCniConfigId();
         Pair<String, String> k8sControlNodeConfigAndControlIp = new Pair<>(null, null);
         try {
-            k8sControlNodeConfigAndControlIp = getKubernetesControlNodeConfig(controlNodeIp, serverIp, etcdIps, hostName, haSupported, Hypervisor.HypervisorType.VMware.equals(clusterTemplate.getHypervisorType()), Objects.nonNull(userDataId), kubernetesCluster.isCsiEnabled());
+            k8sControlNodeConfigAndControlIp = getKubernetesControlNodeConfig(controlNodeIp, serverIp, etcdIps, hostName, haSupported, Hypervisor.HypervisorType.VMware.equals(clusterTemplate.getHypervisorType()), Objects.nonNull(userDataId), kubernetesCluster.isCsiEnabled(),
+                    network.getVpcId() != null && kubernetesCluster.getControlNodeCount() == 1);
         } catch (IOException e) {
             logAndThrow(Level.ERROR, "Failed to read Kubernetes control node configuration file", e);
         }
@@ -418,7 +422,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         networkIds.add(kubernetesCluster.getNetworkId());
         Network.IpAddresses addrs = new Network.IpAddresses(null, null);
         long rootDiskSize = kubernetesCluster.getNodeRootDiskSize();
-        Map<String, String> customParameterMap = new HashMap<String, String>();
+        Map<String, String> customParameterMap = getNodeComputeParameters(CONTROL, serviceOffering);
         if (rootDiskSize > 0) {
             customParameterMap.put("rootdisksize", String.valueOf(rootDiskSize));
         }
@@ -488,7 +492,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         }
         List<Long> affinityGroupIds = getMergedAffinityGroupIds(ETCD, domainId, accountId);
         String hostName = etcdNodeHostnames.get(etcdNodeIndex);
-        Map<String, String> customParameterMap = new HashMap<String, String>();
+        Map<String, String> customParameterMap = getNodeComputeParameters(ETCD, serviceOffering);
         long rootDiskSize = kubernetesCluster.getNodeRootDiskSize();
         if (rootDiskSize > 0) {
             customParameterMap.put("rootdisksize", String.valueOf(rootDiskSize));
@@ -959,6 +963,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
             logTransitStateAndThrow(Level.ERROR, String.format("Failed to initialize Kubernetes CSI driver for cluster : %s",
                     kubernetesCluster.getName()), kubernetesCluster.getId(), KubernetesCluster.Event.CreateFailed);
         }
+        reconcileNvidiaAddon();
         updateLoginUserDetails(clusterVMs.stream().map(InternalIdentity::getId).collect(Collectors.toList()));
         kubernetesClusterDetailsDao.addDetail(kubernetesCluster.getId(), "lifecycle.provisioning.phase", "Ready", false);
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
@@ -1031,6 +1036,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
             logTransitStateAndThrow(Level.ERROR, String.format("Failed to start HA Kubernetes cluster : %s as CoreDNS is not Ready on distinct nodes",
                     kubernetesCluster.getName()), kubernetesCluster.getId(), KubernetesCluster.Event.OperationFailed);
         }
+        reconcileNvidiaAddon();
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);
         if (logger.isInfoEnabled()) {
             logger.info("Kubernetes cluster: {} successfully started", kubernetesCluster);
@@ -1076,6 +1082,7 @@ public class KubernetesClusterStartWorker extends KubernetesClusterResourceModif
         if (!validateStartedNodes(startTimeoutTime) || !reconcileRuntimeComponents()) {
             return false;
         }
+        reconcileNvidiaAddon();
         // mark the cluster to be running
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.RecoveryRequested);
         stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.OperationSucceeded);

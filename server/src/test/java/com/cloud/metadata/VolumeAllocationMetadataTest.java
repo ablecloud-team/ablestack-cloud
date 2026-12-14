@@ -25,10 +25,13 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnitRunner;
 import org.apache.cloudstack.resourcedetail.dao.DiskOfferingDetailsDao;
 import com.cloud.exception.InvalidParameterValueException;
+import com.cloud.storage.Volume;
 import com.cloud.storage.VolumeAllocationPolicy;
+import com.cloud.storage.VolumeDetailVO;
 import com.cloud.server.ResourceManagerUtil;
 import com.cloud.storage.dao.VolumeDetailsDao;
 import com.cloud.server.ResourceTag.ResourceObjectType;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.Mockito.when;
@@ -68,5 +71,19 @@ public class VolumeAllocationMetadataTest {
     @Test public void unrelatedVolumeDetailsCanStillBeRemoved() {
         assertTrue(manager.deleteResourceMetaData("fixture", ResourceObjectType.Volume, "ordinary"));
         verify(volumeDao).removeDetail(1L, "ordinary");
+    }
+    @Test
+    public void snapshotRestoreSourceCannotBeForgedOrDeleted() {
+        String key = Volume.SOURCE_SNAPSHOT_DETAIL;
+        when(volumeDao.findDetail(1L, key)).thenReturn(new VolumeDetailVO(1L, key, "snapshot", false));
+
+        assertThrows(InvalidParameterValueException.class, () ->
+                manager.addResourceMetaData("fixture", ResourceObjectType.Volume, Map.of(key, "fake"), false));
+        assertThrows(InvalidParameterValueException.class, () ->
+                manager.deleteResourceMetaData("fixture", ResourceObjectType.Volume, key));
+        assertThrows(InvalidParameterValueException.class, () ->
+                manager.deleteResourceMetaData("fixture", ResourceObjectType.Volume, null));
+        verify(volumeDao, never()).removeDetails(1L);
+        verify(volumeDao, never()).removeDetail(1L, key);
     }
 }

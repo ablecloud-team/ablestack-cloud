@@ -198,7 +198,7 @@
                   </template>
                   <a-switch v-model:checked="form.advancedmode" />
               </a-form-item>
-              <div v-if="form.advancedmode">
+              <div v-if="form.advancedmode || customComputeRoles.length">
                 <section>
                   <h4 class="network-form-group-label">{{ $t('label.kubernetes.node.control') }}</h4>
                   <div class="mold-form-grid">
@@ -240,6 +240,12 @@
                           </a-select-option>
                         </a-select>
                     </a-form-item>
+                    <KubernetesNodeComputeInputs
+                      v-if="customComputeRoles.includes('control')"
+                      role="control"
+                      :fields="nodeComputeFields('control')"
+                      :show-errors="nodeComputeErrors"
+                      @set-value="(key, value) => setNodeComputeValue('control', key, value)" />
                   </div>
                 </section>
                 <section>
@@ -283,9 +289,15 @@
                           </a-select-option>
                         </a-select>
                     </a-form-item>
+                    <KubernetesNodeComputeInputs
+                      v-if="customComputeRoles.includes('worker')"
+                      role="worker"
+                      :fields="nodeComputeFields('worker')"
+                      :show-errors="nodeComputeErrors"
+                      @set-value="(key, value) => setNodeComputeValue('worker', key, value)" />
                   </div>
                 </section>
-                <section>
+                <section v-if="form.advancedmode">
                   <h4 class="network-form-group-label">{{ $t('label.kubernetes.node.etcd') }}</h4>
                   <div class="mold-form-grid">
                     <div class="mold-form-full">
@@ -336,6 +348,12 @@
                           </a-select-option>
                         </a-select>
                     </a-form-item>
+                    <KubernetesNodeComputeInputs
+                      v-if="customComputeRoles.includes('etcd')"
+                      role="etcd"
+                      :fields="nodeComputeFields('etcd')"
+                      :show-errors="nodeComputeErrors"
+                      @set-value="(key, value) => setNodeComputeValue('etcd', key, value)" />
                   </div>
                 </section>
               </div>
@@ -524,6 +542,13 @@
                   </template>
                   <a-switch v-model:checked="form.enablecsi" />
               </a-form-item>
+              <a-form-item v-if="apiParams.nvidiaaddonmode" name="nvidiaaddonmode" :label="$t('label.kubernetes.nvidia.addon')">
+                <a-select v-model:value="form.nvidiaaddonmode" :placeholder="$t('label.kubernetes.nvidia.auto')">
+                  <a-select-option value="default">{{ $t('label.kubernetes.nvidia.auto') }}</a-select-option>
+                  <a-select-option value="external">{{ $t('label.kubernetes.nvidia.external') }}</a-select-option>
+                  <a-select-option value="off">{{ $t('label.disabled') }}</a-select-option>
+                </a-select>
+              </a-form-item>
             </section>
             <section v-if="$store.getters.features.kubernetesclusterexperimentalfeaturesenabled" v-show="wizardStep === 3" class="mold-form-full">
               <h3 class="network-form-group-label">{{ $t('label.private.registry') }}</h3>
@@ -600,6 +625,7 @@ import CniVariableTools from './CniVariableTools'
 import OwnershipSelection from '@/views/compute/wizard/OwnershipSelection'
 import ExternalKubernetesCluster from '@/views/compute/ExternalKubernetesCluster'
 import KubernetesStoragePreflight from '@/views/compute/KubernetesStoragePreflight'
+import KubernetesNodeComputeInputs from '@/views/compute/wizard/KubernetesNodeComputeInputs'
 
 export default {
   directives: { scrollActivity },
@@ -610,6 +636,7 @@ export default {
     KubernetesCreateReview,
     KubernetesWizardSteps,
     KubernetesStoragePreflight,
+    KubernetesNodeComputeInputs,
     ExternalKubernetesCluster,
     TooltipLabel,
     ResourceIcon,
@@ -630,6 +657,8 @@ export default {
       kubernetesVersionLoading: false,
       selectedKubernetesVersion: {},
       serviceOfferings: [],
+      nodeComputeValues: { control: {}, worker: {}, etcd: {} },
+      nodeComputeErrors: false,
       serviceOfferingLoading: false,
       networks: [],
       networkLoading: false,
@@ -696,18 +725,43 @@ export default {
       return Boolean(this.form.advancedmode && this.form.cniconfigurationid &&
         (!this.cniSelectionReady || !this.$store.getters.apis?.listCniConfiguration))
     },
+    customComputeRoles () {
+      if (!this.apiParams.nodecomputespecs) return []
+      const roles = ['control', 'worker']
+      if (this.form.advancedmode && Number(this.form.etcdnodes) > 0) roles.push('etcd')
+      return roles.filter(role => this.effectiveNodeOffering(role)?.iscustomized)
+    },
     createSummary () {
       const f = this.form
       const base = this.serviceOfferings[f.serviceofferingid]
       const counts = { control: f.haenable ? Number(f.controlnodes || 3) : 1, worker: Number(f.size || 1), etcd: f.advancedmode ? Number(f.etcdnodes || 0) : 0 }
-      let cpu = 0; let memory = 0
-      for (const [role, count] of Object.entries(counts)) { const offering = f.advancedmode ? this.serviceOfferings[f[role + 'offeringid']] || base : base; cpu += Number(offering?.cpunumber || 0) * count; memory += Number(offering?.memory || 0) * count }
+      let cpu = 0
+      let memory = 0
+      const custom = []
+      for (const [role, count] of Object.entries(counts)) {
+        const offering = this.effectiveNodeOffering(role)
+        const fields = this.customComputeRoles.includes(role) ? this.nodeComputeFields(role) : []
+        const shape = fields.length ? Object.fromEntries(fields.map(field => [field.key, field.value])) : offering
+        cpu += Number(shape?.cpunumber || 0) * count
+        memory += Number(shape?.memory || 0) * count
+        if (fields.length) {
+          const label = 'label.kubernetes.node.' + role
+          custom.push({
+            label,
+            group: 'label.kubernetes.ui.step.nodes',
+            value: fields.every(field => field.valid)
+              ? `${offering.name} · ${shape.cpunumber} vCPU · ${shape.cpuspeed} MHz · ${shape.memory} MB`
+              : '—'
+          })
+        }
+      }
       return [
         { label: 'label.kubernetesversionid', group: 'label.kubernetes.ui.step.basic', value: this.selectedKubernetesVersion?.name },
         { label: 'label.zoneid', group: 'label.kubernetes.ui.step.basic', value: this.selectedZone?.name },
         { label: 'label.clustertype', group: 'label.kubernetes.ui.step.basic', value: this.$t('label.cloud.managed') },
         { label: 'label.serviceofferingid', group: 'label.kubernetes.ui.step.nodes', value: base?.name },
         { label: 'label.size', group: 'label.kubernetes.ui.step.nodes', value: this.$t('label.kubernetes.node.control') + ': ' + counts.control + ' / ' + this.$t('label.kubernetes.node.worker') + ': ' + counts.worker + ' / etcd: ' + counts.etcd },
+        ...custom,
         { label: 'label.cks.cluster.total.allocated.resources', group: 'label.kubernetes.ui.step.nodes', value: cpu + ' vCPU · ' + memory.toLocaleString() + ' MB' },
         { label: 'label.noderootdisksize', group: 'label.kubernetes.ui.step.nodes', value: (f.noderootdisksize || 8) + ' GiB × ' + (counts.control + counts.worker + counts.etcd) },
         { label: 'label.networkid', group: 'label.kubernetes.ui.step.network', value: this.networks[f.networkid]?.name || this.$t('label.automatic') },
@@ -884,6 +938,39 @@ export default {
       this.selectedKubernetesVersion = version
       this.fetchServiceOfferingData()
     },
+    effectiveNodeOffering (role) {
+      const base = this.serviceOfferings[this.form.serviceofferingid]
+      return this.form.advancedmode ? this.serviceOfferings[this.form[role + 'offeringid']] || base : base
+    },
+    nodeComputeFields (role) {
+      const offering = this.effectiveNodeOffering(role)
+      if (!offering) return []
+      const stored = this.nodeComputeValues[role]
+      const values = stored.offeringId === offering.id ? stored : {}
+      const version = this.selectedKubernetesVersion
+      const fields = [
+        { key: 'cpunumber', label: 'label.cpunumber', min: Math.max(2, version?.mincpunumber || 0, offering.mincpunumber || 0), max: Number(offering.maxcpunumber) || 2147483647 },
+        { key: 'cpuspeed', label: 'label.cpuspeed', min: 1, max: 2147483647 },
+        { key: 'memory', label: 'label.memory', unit: 'MB', min: Math.max(2048, version?.minmemory || 0, offering.minmemory || 0), max: Number(offering.maxmemory) || 2147483647 }
+      ]
+      return fields.map(field => {
+        const fixed = Number(offering[field.key]) || null
+        const value = fixed ?? values[field.key]
+        const valid = Number.isInteger(value) && value >= field.min && value <= field.max
+        return { ...field, fixed, value, valid }
+      })
+    },
+    setNodeComputeValue (role, key, value) {
+      const offeringId = this.effectiveNodeOffering(role).id
+      const previous = this.nodeComputeValues[role]
+      this.nodeComputeValues[role] = { ...(previous.offeringId === offeringId ? previous : {}), offeringId, [key]: value }
+    },
+    validateNodeCompute () {
+      const valid = this.customComputeRoles.every(role => this.nodeComputeFields(role).every(field => field.valid))
+      this.nodeComputeErrors = !valid
+      if (!valid) this.$message.error(this.$t('message.kubernetes.custom.compute.invalid'))
+      return valid
+    },
     fetchServiceOfferingData () {
       this.serviceOfferings = []
       const params = {}
@@ -891,20 +978,17 @@ export default {
       this.serviceOfferingLoading = true
       getAPI('listServiceOfferings', params).then(json => {
         var items = json.listserviceofferingsresponse.serviceoffering
-        var minCpu = 2
-        var minMemory = 2048
-        if (!this.isObjectEmpty(this.selectedKubernetesVersion)) {
-          minCpu = this.selectedKubernetesVersion.mincpunumber
-          minMemory = this.selectedKubernetesVersion.minmemory
-        }
-        if (items != null) {
-          for (var i = 0; i < items.length; i++) {
-            if (items[i].iscustomized === false &&
-                items[i].cpunumber >= minCpu && items[i].memory >= minMemory) {
-              this.serviceOfferings.push(items[i])
-            }
+        const minCpu = Math.max(2, this.selectedKubernetesVersion?.mincpunumber || 0)
+        const minMemory = Math.max(2048, this.selectedKubernetesVersion?.minmemory || 0)
+        this.serviceOfferings = (items || []).filter(offering => {
+          if (offering.iscustomized === false) {
+            return offering.cpunumber >= minCpu && offering.memory >= minMemory
           }
-        }
+          if (!this.apiParams.nodecomputespecs || !offering.iscustomized) return false
+          const cpu = offering.cpunumber || offering.maxcpunumber || Infinity
+          const memory = offering.memory || offering.maxmemory || Infinity
+          return cpu >= minCpu && memory >= minMemory
+        })
       }).finally(() => {
         this.serviceOfferingLoading = false
         if (this.arrayHasItems(this.serviceOfferings)) {
@@ -1094,6 +1178,7 @@ export default {
       this.cniVariableErrors = true; this.$message.error(this.$t('message.cni.variables.missing', { names: this.cniMissingValues.join(', ') })); return false
     },
     async nextWizardStep () {
+      if (this.wizardStep === 1 && !this.validateNodeCompute()) return
       if (this.wizardStep === 3 && (this.cniSelectionBlocked || !this.validateCniValues())) return
       const fields = [
         ['name', 'zoneid', 'hypervisor', 'kubernetesversionid'],
@@ -1107,7 +1192,7 @@ export default {
       if (e && e.preventDefault) e.preventDefault()
       if (this.wizardStep < 4) { this.nextWizardStep(); return }
       if (this.loading) return
-      if (this.cniSelectionBlocked || !this.validateCniValues()) return
+      if (this.cniSelectionBlocked || !this.validateCniValues() || !this.validateNodeCompute()) return
       const selectionScope = this.cniScopeKey
       const selectedId = this.form.cniconfigurationid
       this.loading = true
@@ -1136,6 +1221,12 @@ export default {
         if (values.hypervisor !== null) {
           params.hypervisor = this.selectedZoneHypervisors[values.hypervisor].name.toLowerCase()
         }
+        this.customComputeRoles.forEach((role, index) => {
+          params[`nodecomputespecs[${index}].node`] = role
+          for (const field of this.nodeComputeFields(role)) {
+            params[`nodecomputespecs[${index}].${field.key}`] = field.value
+          }
+        })
         var advancedOfferings = 0
         if (this.isValidValueForKey(values, 'advancedmode') && values.advancedmode && this.isValidValueForKey(values, 'controlofferingid') && this.arrayHasItems(this.serviceOfferings) && this.serviceOfferings[values.controlofferingid].id != null) {
           params['nodeofferings[' + advancedOfferings + '].node'] = 'control'
@@ -1218,6 +1309,10 @@ export default {
 
         if (values.enablecsi) {
           params.enablecsi = values.enablecsi
+        }
+        if (this.apiParams.nvidiaaddonmode && values.advancedmode &&
+            ['external', 'off'].includes(values.nvidiaaddonmode)) {
+          params.nvidiaaddonmode = values.nvidiaaddonmode
         }
 
         var idx = 0

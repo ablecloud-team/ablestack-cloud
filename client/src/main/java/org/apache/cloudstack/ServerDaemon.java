@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.lang.management.ManagementFactory;
 import java.net.URL;
 import java.util.Properties;
+import java.util.StringJoiner;
 
 import org.apache.commons.daemon.Daemon;
 import org.apache.commons.daemon.DaemonContext;
@@ -117,8 +118,7 @@ public class ServerDaemon implements Daemon {
     public void init(final DaemonContext context) {
         final File confFile = PropertiesUtil.findConfigFile("server.properties");
         if (confFile == null) {
-            logger.warn(String.format("Server configuration file not found. Initializing server daemon on %s, with http.enable=%s, http.port=%s, https.enable=%s, https.port=%s, context.path=%s",
-                    bindInterface, httpEnable, httpPort, httpsEnable, httpsPort, contextPath));
+            logger.warn("Server configuration file not found. Initializing server daemon with {}", describeStartupConfiguration());
             return;
         }
 
@@ -154,8 +154,7 @@ public class ServerDaemon implements Daemon {
                 logger.warn("Server configuration malformed, neither http nor https is enabled, http will be enabled.");
             }
         }
-        logger.info(String.format("Initializing server daemon on %s, with http.enable=%s, http.port=%s, https.enable=%s, https.port=%s, context.path=%s",
-                bindInterface, httpEnable, httpPort, httpsEnable, httpsPort, contextPath));
+        logger.info("Initializing server daemon with {}", describeStartupConfiguration());
     }
 
     @Override
@@ -220,6 +219,20 @@ public class ServerDaemon implements Daemon {
     ///////////////////////////////////////////////////
     /////////////// Private methods ///////////////////
     ///////////////////////////////////////////////////
+
+    private String describeStartupConfiguration() {
+        StringJoiner settings = new StringJoiner(", ");
+        if (StringUtils.isNotBlank(bindInterface)) {
+            settings.add("bind.interface=" + bindInterface);
+        }
+        if (httpEnable) {
+            settings.add("http.enable=true").add("http.port=" + httpPort);
+        }
+        if (httpsEnable) {
+            settings.add("https.enable=true").add("https.port=" + httpsPort);
+        }
+        return settings.add("context.path=" + contextPath).toString();
+    }
 
     private void createHttpConnector(final HttpConfiguration httpConfig) {
         if (httpEnable) {

@@ -193,6 +193,28 @@ public class KubernetesCreatedFailureCleanupTest {
         Mockito.verify(details).addDetail(3L,"lifecycle.provisioning.phase","NodeProvisioningFailed",false);
         Mockito.verify(worker,Mockito.never()).stateTransitTo(Mockito.anyLong(),Mockito.any());
     }
+    @Test
+    public void retiredVmOnRetainedNetworkDoesNotBlockVerifiedFailureCleanup() {
+        java.util.List<KubernetesClusterVmMapVO> nodes = uninstalledNodes();
+        VMInstanceVO retired = Mockito.mock(VMInstanceVO.class);
+        Mockito.when(retired.getId()).thenReturn(30L);
+        Mockito.when(retired.getState()).thenReturn(com.cloud.vm.VirtualMachine.State.Destroyed);
+        Mockito.when(details.findDetail(3L, "networkCleanup"))
+                .thenReturn(new KubernetesClusterDetailsVO(3L, "networkCleanup", "false", true));
+        java.util.List<VMInstanceVO> networkVms = java.util.List.of(
+                worker.userVmDao.findById(11L), worker.userVmDao.findById(12L), retired);
+        Mockito.when(worker.vmInstanceDao.listNonRemovedVmsByTypeAndNetwork(Mockito.eq(7L), Mockito.any())).thenReturn(networkVms);
+        assertTrue(worker.reconcileUninstalledNodeProvisioningFailure(nodes));
+
+        Mockito.when(retired.getState()).thenReturn(com.cloud.vm.VirtualMachine.State.Running);
+        assertFalse(worker.reconcileUninstalledNodeProvisioningFailure(nodes));
+
+        Mockito.when(retired.getState()).thenReturn(com.cloud.vm.VirtualMachine.State.Destroyed);
+        Mockito.when(details.findDetail(3L, "networkCleanup"))
+                .thenReturn(new KubernetesClusterDetailsVO(3L, "networkCleanup", "true", true));
+        assertFalse(worker.reconcileUninstalledNodeProvisioningFailure(nodes));
+    }
+
     @Test public void bootstrapReceiptRejectsPartialNodeShortcut() {
         uninstalledNodes();
         Mockito.when(details.findDetail(3L,"lifecycle.bootstrap.started")).thenReturn(new com.cloud.kubernetes.cluster.KubernetesClusterDetailsVO(3L,"lifecycle.bootstrap.started","v1",false));

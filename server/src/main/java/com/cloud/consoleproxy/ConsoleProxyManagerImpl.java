@@ -48,6 +48,7 @@ import org.apache.cloudstack.storage.datastore.db.PrimaryDataStoreDao;
 import org.apache.cloudstack.storage.datastore.db.StoragePoolVO;
 import org.apache.cloudstack.storage.datastore.db.TemplateDataStoreDao;
 import org.apache.cloudstack.userdata.UserDataManager;
+import org.apache.cloudstack.utils.security.MoldRootCaCertIssuer;
 import org.apache.commons.collections.CollectionUtils;
 import org.apache.commons.lang3.BooleanUtils;
 
@@ -333,7 +334,7 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
         }
 
         KeystoreVO ksVo = _ksDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME);
-        if (proxy.isSslEnabled() && ksVo == null) {
+        if (proxy.isSslEnabled() && ksVo == null && !isMoldRootCaAvailable()) {
             logger.warn(String.format("SSL is enabled for console proxy [%s] but no server certificate found in database.", proxy.toString()));
         }
 
@@ -1137,7 +1138,18 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
     }
 
     boolean isVncSslEnabled(Long dataCenterId) {
-        return isSslEnabled(dataCenterId) && _ksDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME) != null;
+        if (!isSslEnabled(dataCenterId)) {
+            return false;
+        }
+        String consoleProxyUrlDomain = ConsoleProxyUrlDomain.valueIn(dataCenterId);
+        if (StringUtils.isNotBlank(consoleProxyUrlDomain) && _ksDao.findByName(ConsoleProxyManager.CERTIFICATE_NAME) != null) {
+            return true;
+        }
+        return isMoldRootCaAvailable();
+    }
+
+    protected boolean isMoldRootCaAvailable() {
+        return MoldRootCaCertIssuer.isAvailable();
     }
 
     private int resolvePort(ConfigKey<Integer> key, Long dataCenterId, int fallback) {
@@ -1651,12 +1663,15 @@ public class ConsoleProxyManagerImpl extends ManagerBase implements ConsoleProxy
 
     private boolean isSslEnabled(Long dataCenterId) {
         boolean sslEnabled = ConsoleProxySslEnabled.valueIn(dataCenterId);
-        String consoleProxyUrlDomain = ConsoleProxyUrlDomain.valueIn(dataCenterId);
-        if( sslEnabled && (consoleProxyUrlDomain == null || consoleProxyUrlDomain.isEmpty())) {
-            logger.warn("Empty console proxy domain, explicitly disabling SSL");
-            sslEnabled = false;
+        if (!sslEnabled) {
+            return false;
         }
-        return sslEnabled;
+        String consoleProxyUrlDomain = ConsoleProxyUrlDomain.valueIn(dataCenterId);
+        if (StringUtils.isBlank(consoleProxyUrlDomain) && !isMoldRootCaAvailable()) {
+            logger.warn("Empty console proxy domain and Mold Root CA is unavailable, explicitly disabling SSL");
+            return false;
+        }
+        return true;
     }
 
     private Integer getStandbyCapacity(Long datacenterId) {

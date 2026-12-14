@@ -17,35 +17,32 @@
 
 <template>
   <a-form
-    class="form"
+    class="account-delete-form"
     :ref="formRef"
     :model="form"
     :rules="rules"
     layout="vertical"
     @finish="handleSubmit"
     v-ctrl-enter="handleSubmit"
-   >
-    <div style="margin-bottom: 10px">
-      <a-alert type="warning">
-        <template #message>
-          <div v-html="$t('message.delete.account.warning')"></div>
-        </template>
-    </a-alert>
-    </div>
-    <div style="margin-bottom: 10px">
-      <a-alert>
-        <template #message>
-          <div v-html="$t('message.delete.account.confirm')"></div>
-        </template>
-      </a-alert>
-    </div>
-    <a-form-item name="name" ref="name">
+  >
+    <a-alert type="warning" show-icon :message="$t('message.delete.account.warning')" />
+    <a-form-item
+      name="name"
+      html-for="account-delete-name"
+      :label="$t('label.account.name')"
+      :validate-status="error ? 'error' : undefined"
+      :help="error || undefined"
+      class="account-delete-field">
+      <p id="account-delete-name-hint" class="account-delete-hint">
+        {{ $t('message.delete.account.confirm') }}
+      </p>
       <a-input
+        id="account-delete-name"
         v-model:value="form.name"
         :placeholder="$t('label.enter.account.name')"
-        style="width: 100%"/>
+        aria-describedby="account-delete-name-hint"
+        @update:value="error = ''" />
     </a-form-item>
-    <p v-if="error" class="error">{{ error }}</p>
     <MoldDialogActions>
       <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
       <a-button type="primary" ref="submit" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
@@ -88,9 +85,11 @@ export default {
       this.$emit('close-action')
     },
     handleSubmit (e) {
-      e.preventDefault()
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault()
+      }
       if (this.isDeleting) return // Prevent double submission
-      this.formRef.value.validate().then(async () => {
+      this.formRef.value.validate().then(() => {
         if (this.form.name !== this.resource.name) {
           this.error = `${this.$t('message.error.account.delete.name.mismatch')}`
           return
@@ -98,81 +97,83 @@ export default {
         if (this.hasActiveResources) {
           return
         }
+        this.error = ''
         this.isDeleting = true
-        // Store the account ID and name before we close the modal
+        // Capture references and translated strings before closing the modal unmounts this component
         const accountId = this.resource.id
         const accountName = this.resource.name
+        const router = this.$router
+        const currentPath = this.$route ? this.$route.path : ''
+        const pollJob = this.$pollJob.bind(this)
+        const notifyError = this.$notifyError.bind(this)
+        const title = this.$t('label.action.delete.account')
+        const successMessage = `${this.$t('message.delete.account.success')} - ${accountName}`
+        const errorMessage = `${this.$t('message.delete.account.failed')} - ${accountName}`
+        const loadingMessage = `${this.$t('message.delete.account.processing')} - ${accountName}`
+        const catchMessage = this.$t('error.fetching.async.job.result')
+
+        const executeDelete = () => {
+          return postAPI('deleteAccount', {
+            id: accountId
+          }).then(response => {
+            pollJob({
+              jobId: response.deleteaccountresponse.jobid,
+              title,
+              description: accountId,
+              successMessage,
+              errorMessage,
+              loadingMessage,
+              catchMessage
+            })
+          }).catch(error => {
+            notifyError(error)
+            this.isDeleting = false
+          })
+        }
+
         // Close the modal first
         this.closeModal()
-        // Immediately navigate to the accounts page to avoid "unable to find account" errors
-        this.$router.push({ path: '/account' })
-          .then(() => {
-            // After successful navigation, start the deletion job
-            postAPI('deleteAccount', {
-              id: accountId
-            }).then(response => {
-              this.$pollJob({
-                jobId: response.deleteaccountresponse.jobid,
-                title: this.$t('label.action.delete.account'),
-                description: accountId,
-                successMessage: `${this.$t('message.delete.account.success')} - ${accountName}`,
-                errorMessage: `${this.$t('message.delete.account.failed')} - ${accountName}`,
-                loadingMessage: `${this.$t('message.delete.account.processing')} - ${accountName}`,
-                catchMessage: this.$t('error.fetching.async.job.result')
-              })
-            }).catch(error => {
-              this.$notifyError(error)
-              this.isDeleting = false
+        if (router && currentPath !== '/account') {
+          // Immediately navigate to the accounts page to avoid "unable to find account" errors
+          router.push({ path: '/account' })
+            .then(() => executeDelete())
+            .catch(err => {
+              console.error('Navigation failed:', err)
+              executeDelete()
             })
-          })
-          .catch(err => {
-            console.error('Navigation failed:', err)
-            this.isDeleting = false
-            // If navigation fails, still try to delete the account
-            // but don't navigate afterwards
-            postAPI('deleteAccount', {
-              id: accountId
-            }).then(response => {
-              this.$pollJob({
-                jobId: response.deleteaccountresponse.jobid,
-                title: this.$t('label.action.delete.account'),
-                description: accountId,
-                successMessage: `${this.$t('message.delete.account.success')} - ${accountName}`,
-                errorMessage: `${this.$t('message.delete.account.failed')} - ${accountName}`,
-                loadingMessage: `${this.$t('message.delete.account.processing')} - ${accountName}`,
-                catchMessage: this.$t('error.fetching.async.job.result')
-              })
-            }).catch(error => {
-              this.$notifyError(error)
-            })
-          })
+        } else {
+          executeDelete()
+        }
       }).catch((error) => {
-        this.formRef.value.scrollToField(error.errorFields[0].name)
+        if (error && error.errorFields && error.errorFields.length > 0 && this.formRef && this.formRef.value) {
+          this.formRef.value.scrollToField(error.errorFields[0].name)
+        }
       })
     }
   }
 }
 </script>
 
-<style lang="scss" scoped>
-.form {
-  width: 80vw;
-  @media (min-width: 500px) {
-    width: 400px;
-  }
+<style scoped>
+.account-delete-form {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-  button {
-    &:not(:last-child) {
-      margin-right: 10px;
-    }
-  }
+/* AntD's mobile form columns must keep the account label and input stacked. */
+.account-delete-form .account-delete-field {
+  display: block;
+  min-width: 0;
+  margin-bottom: 0;
 }
-.error {
-  color: red;
-  margin-top: 10px;
+.account-delete-field :deep(.ant-form-item-label),
+.account-delete-field :deep(.ant-form-item-control) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+.account-delete-hint {
+  margin: 0 0 8px;
 }
 </style>

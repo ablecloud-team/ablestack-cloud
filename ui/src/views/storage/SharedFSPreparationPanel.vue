@@ -1,18 +1,22 @@
-<!-- Licensed to the Apache Software Foundation (ASF) under one or more
-contributor license agreements. See the NOTICE file distributed with this work
-for additional information regarding copyright ownership. The ASF licenses this
-file to you under the Apache License, Version 2.0 (the "License"); you may not use
-this file except in compliance with the License. You may obtain a copy at
-http://www.apache.org/licenses/LICENSE-2.0 . Unless required by applicable law or
-agreed to in writing, software distributed under the License is distributed on
-an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND. See the License
-for the specific language governing permissions and limitations. -->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <div class="sharedfs-preparation">
-    <a-space wrap class="preparation-actions">
-      <a-button type="primary" :loading="busy" @click="$emit('update')"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
-      <a-button :disabled="busy || !resumable" @click="$emit('resume')">{{ $t('label.sharedfs.preparation.resume') }}</a-button>
-    </a-space>
     <a-alert show-icon :type="state.status === 'RECOVERY_REQUIRED' ? 'warning' : 'info'" :message="$t('label.sharedfs.preparation.phase.' + (state.phase || 'NOT_OBSERVED'))">
       <template #description>
         <div>{{ $t('message.sharedfs.preparation.summary') }}</div>
@@ -35,13 +39,10 @@ for the specific language governing permissions and limitations. -->
   </div>
 </template>
 <script>
-import { canResumePreparation } from '@/utils/sharedFsPreparation'
 export default {
   name: 'SharedFSPreparationPanel',
-  props: { state: { type: Object, default: () => ({}) }, resource: { type: Object, required: true }, busy: Boolean, allowResume: { type: Boolean, default: true } },
-  emits: ['update', 'resume'],
+  props: { state: { type: Object, default: () => ({}) }, resource: { type: Object, required: true } },
   computed: {
-    resumable () { return this.allowResume && canResumePreparation(this.state) },
     elapsed () {
       if (!this.state.startedAt || !this.state.lastObservedAt) return '-'
       return Math.max(0, Math.floor(this.state.lastObservedAt - this.state.startedAt)) + ' s'
@@ -51,6 +52,5 @@ export default {
 }
 </script>
 <style scoped>
-.preparation-actions { margin-bottom: 16px; }
 .sharedfs-preparation { overflow-wrap: anywhere; }
 </style>

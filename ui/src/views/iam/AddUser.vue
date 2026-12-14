@@ -275,7 +275,7 @@ export default {
       this.idpLoading = true
       getAPI('listIdps').then(response => {
         this.idps = response.listidpsresponse.idp || []
-        this.form.samlentity = this.idps[0].id || ''
+        this.form.samlentity = this.idps.length > 0 ? (this.idps[0].id || '') : ''
       }).finally(() => {
         this.idpLoading = false
       })
@@ -287,50 +287,26 @@ export default {
       return key in obj && obj[key] != null
     },
     async handleSubmit (e) {
-      e.preventDefault()
+      if (e && typeof e.preventDefault === 'function') {
+        e.preventDefault()
+      }
       if (this.loading) return
       this.formRef.value.validate().then(() => {
         const values = toRaw(this.form)
         this.loading = true
-        const params = {
-          username: values.username,
-          password: values.password,
-          email: values.email,
-          firstname: values.firstname,
-          lastname: values.lastname,
-          accounttype: 0
-        }
-        // Account: use route query account if available, otherwise use form value (which is the account name)
-        if (this.account) {
-          params.account = this.account
-        } else if (values.account) {
-          params.account = values.account
-        }
-
-        // Domain: use route query domainid if available, otherwise use form value
-        if (this.domainid) {
-          params.domainid = this.domainid
-        } else if (values.domainid) {
-          params.domainid = values.domainid
-        }
-
-        if (this.isValidValueForKey(values, 'timezone') && values.timezone.length > 0) {
-          params.timezone = values.timezone
-        }
-
-        postAPI('createAccount', params).then(response => {
+        this.createUser(values).then(response => {
           this.$emit('refresh-data')
           this.$notification.success({
             message: this.$t('label.create.user'),
-            description: `${this.$t('message.success.create.user')} ${params.username}`
+            description: `${this.$t('message.success.create.user')} ${values.username}`
           })
-          const user = response.createuserresponse.user
-          if (values.samlenable && user) {
+          const user = response && response.createuserresponse ? response.createuserresponse.user : null
+          if (this.samlEnable && user) {
             postAPI('authorizeSamlSso', {
-              enable: values.samlenable,
+              enable: this.samlEnable,
               entityid: values.samlentity,
               userid: user.id
-            }).then(response => {
+            }).then(() => {
               this.$notification.success({
                 message: this.$t('label.samlenable'),
                 description: this.$t('message.success.enable.saml.auth')
@@ -354,7 +330,9 @@ export default {
           this.loading = false
         })
       }).catch(error => {
-        this.formRef.value.scrollToField(error.errorFields[0].name)
+        if (error && error.errorFields && error.errorFields.length > 0 && this.formRef && this.formRef.value) {
+          this.formRef.value.scrollToField(error.errorFields[0].name)
+        }
       })
     },
     async createUser (rawParams) {
@@ -363,14 +341,13 @@ export default {
         password: rawParams.password,
         email: rawParams.email,
         firstname: rawParams.firstname,
-        lastname: rawParams.lastname,
-        accounttype: 0
+        lastname: rawParams.lastname
       }
 
       if (this.account) {
         params.account = this.account
-      } else if (this.accountList[rawParams.account]) {
-        params.account = this.accountList[rawParams.account].name
+      } else if (rawParams.account) {
+        params.account = rawParams.account
       }
 
       if (this.domainid) {

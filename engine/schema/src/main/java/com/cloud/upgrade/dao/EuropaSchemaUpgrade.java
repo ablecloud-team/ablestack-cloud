@@ -40,6 +40,7 @@ public final class EuropaSchemaUpgrade {
     private static final String DIPLO_SCHEMA_REPLAY = "diplo-42100";
     private static final String LEGACY_DIPLO_SCHEMA_REPLAY = "europa-4.23-diplo-schema-replay-v1";
     public static final String S4 = "europa-4.23-s4-v1";
+    public static final String UBUNTU_2604_GUEST_OS = "europa-4.23-ubuntu-26.04-guest-os-v1";
     public static final String S5A = "europa-4.23-s5a-v1";
     public static final String S5B = "europa-4.23-s5b-v1";
     public static final String S5C = "europa-4.23-s5c-v1";
@@ -107,6 +108,14 @@ public final class EuropaSchemaUpgrade {
             ensureVolumeUsageIndex(conn);
         } catch (Exception e) {
             throw new CloudRuntimeException("Unable to apply Europa S4 schema migration", e);
+        }
+    }
+
+    public static void migrateUbuntu2604GuestOs(Connection conn) {
+        try {
+            runMigrationScript(conn, "schema-europa-4.23-ubuntu-26.04-guest-os.sql");
+        } catch (IOException | SQLException e) {
+            throw new CloudRuntimeException("Unable to apply the Ubuntu 26.04 LTS guest OS migration", e);
         }
     }
 

@@ -79,6 +79,7 @@ class MoldApiTlsTest(unittest.TestCase):
         cls.addClassCleanup(temporary.cleanup)
         cls.root = Path(temporary.name)
         cls.urls = {}
+        cls.certificates = {}
         for kind in ("valid", "expired", "wrong-address"):
             key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
             name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mold.example")])
@@ -92,6 +93,7 @@ class MoldApiTlsTest(unittest.TestCase):
                            .add_extension(x509.SubjectAlternativeName(names), critical=False).sign(key, hashes.SHA256()))
             cert, private_key = cls.root / (kind + ".crt"), cls.root / (kind + ".key")
             cert.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+            cls.certificates[kind] = cert
             private_key.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                                                      serialization.NoEncryption()))
             server = ThreadingHTTPServer(("127.0.0.1", 0), MoldHandler)
@@ -131,6 +133,19 @@ class MoldApiTlsTest(unittest.TestCase):
                 # The exception is local to these API clients, not Python's global HTTPS behavior.
                 with self.assertRaises(URLError):
                     urlopen(url, timeout=5)
+
+    def test_explicit_mold_ca_enables_verification_for_backup_clients(self):
+        url = self.urls["valid"]
+        with patch.dict(os.environ, MOLD_API_CA_FILE=str(self.certificates["valid"])):
+            data = netbackup.invoke_mold_api("GET", "listHosts", {}, url, "key", "secret")
+            self.assertTrue(data["listhostsresponse"]["success"])
+            api = veeam.MoldApi(SimpleNamespace(mold_url=url, admin_apikey="key", admin_secretkey="secret"))
+            self.assertTrue(api.call("listHosts")["success"])
+            wrong = veeam.MoldApi(SimpleNamespace(mold_url=self.urls["wrong-address"], admin_apikey="key",
+                                                  admin_secretkey="secret",
+                                                  mold_api_ca_file=str(self.certificates["wrong-address"])))
+            with self.assertRaises(veeam.ConfigurationError):
+                wrong.call("listHosts")
 
     def test_preconfiguration_http_keeps_its_existing_transport(self):
         url = "http://mold.example:18080/client/api"

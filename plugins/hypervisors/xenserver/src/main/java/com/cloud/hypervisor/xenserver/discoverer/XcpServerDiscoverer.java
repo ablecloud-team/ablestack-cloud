@@ -493,7 +493,6 @@ public class XcpServerDiscoverer extends DiscovererBase implements Discoverer, L
 
         _agentMgr.registerForHostEvents(this, true, false, true);
 
-        createXenServerToolsIsoEntryInDatabase();
         _resourceMgr.registerResourceStateAdapter(this.getClass().getSimpleName(), this);
         return true;
     }

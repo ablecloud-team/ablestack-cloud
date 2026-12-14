@@ -220,6 +220,9 @@
         </a-descriptions-item>
         <a-descriptions-item :label="$t('label.phase')">{{ selectedTask.phase || selectedTask.currentphase || '-' }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.state')">{{ selectedTask.migrationstate || selectedTask.state || '-' }}</a-descriptions-item>
+        <a-descriptions-item v-if="selectedTask.state === 'Failed' && selectedTask.description" :label="$t('label.description')">
+          {{ selectedTask.description }}
+        </a-descriptions-item>
         <a-descriptions-item v-if="selectedTask.guestconfigurationmode" :label="$t('label.vmware.import.guest.mode')">
           {{ $t('label.vmware.import.guest.' + selectedTask.guestconfigurationmode) }}
         </a-descriptions-item>

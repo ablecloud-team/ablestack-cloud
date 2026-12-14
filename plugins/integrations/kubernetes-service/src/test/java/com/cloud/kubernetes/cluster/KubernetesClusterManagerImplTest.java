@@ -366,7 +366,7 @@ public class KubernetesClusterManagerImplTest {
     public void testValidateServiceOfferingNodeType() {
         Map<String, Long> map = new HashMap<>();
         map.put(WORKER.name(), 1L);
-        map.put(CONTROL.name(), 2L);
+        map.put(CONTROL.name(), 1L);
         ServiceOfferingVO serviceOffering = Mockito.mock(ServiceOfferingVO.class);
         Mockito.when(serviceOfferingDao.findById(1L)).thenReturn(serviceOffering);
         Mockito.when(serviceOffering.isDynamic()).thenReturn(false);
@@ -375,25 +375,25 @@ public class KubernetesClusterManagerImplTest {
         KubernetesSupportedVersion version = Mockito.mock(KubernetesSupportedVersion.class);
         Mockito.when(version.getMinimumCpu()).thenReturn(2);
         Mockito.when(version.getMinimumRamSize()).thenReturn(2048);
-        kubernetesClusterManager.validateServiceOfferingForNode(map, 1L, WORKER.name(), null, version);
-        Mockito.verify(kubernetesClusterManager).validateServiceOffering(serviceOffering, version);
+        Map<String, KubernetesNodeComputeOffering> resolved =
+                kubernetesClusterManager.resolveServiceOfferingsForNodeTypes(map, 1L, null, version, Map.of());
+        Assert.assertSame(serviceOffering, resolved.get(WORKER.name()).getOffering());
+        Mockito.verify(kubernetesClusterManager, Mockito.times(2)).validateServiceOffering(serviceOffering, version);
     }
 
     @Test(expected = InvalidParameterValueException.class)
     public void testValidateServiceOfferingNodeTypeInvalidOffering() {
         Map<String, Long> map = new HashMap<>();
         map.put(WORKER.name(), 1L);
-        map.put(CONTROL.name(), 2L);
+        map.put(CONTROL.name(), 1L);
         ServiceOfferingVO serviceOffering = Mockito.mock(ServiceOfferingVO.class);
         Mockito.when(serviceOfferingDao.findById(1L)).thenReturn(serviceOffering);
         Mockito.when(serviceOffering.isDynamic()).thenReturn(true);
-        kubernetesClusterManager.validateServiceOfferingForNode(map, 1L, WORKER.name(), null, null);
+        kubernetesClusterManager.resolveServiceOfferingsForNodeTypes(map, 1L, null, null, Map.of());
     }
 
     @Test
     public void testClusterCapacity() {
-        long workerOfferingId = 1L;
-        long controlOfferingId = 2L;
         long workerCount = 2L;
         long controlCount = 2L;
 
@@ -402,19 +402,19 @@ public class KubernetesClusterManagerImplTest {
         int controlOfferingCpus = 2;
         int controlOfferingMemory = 2048;
 
-        Map<String, Long> map = Map.of(WORKER.name(), workerOfferingId, CONTROL.name(), controlOfferingId);
         Map<String, Long> nodeCount = Map.of(WORKER.name(), workerCount, CONTROL.name(), controlCount);
 
         ServiceOfferingVO workerOffering = Mockito.mock(ServiceOfferingVO.class);
-        Mockito.when(serviceOfferingDao.findById(workerOfferingId)).thenReturn(workerOffering);
         ServiceOfferingVO controlOffering = Mockito.mock(ServiceOfferingVO.class);
-        Mockito.when(serviceOfferingDao.findById(controlOfferingId)).thenReturn(controlOffering);
         Mockito.when(workerOffering.getCpu()).thenReturn(workerOfferingCpus);
         Mockito.when(workerOffering.getRamSize()).thenReturn(workerOfferingMemory);
         Mockito.when(controlOffering.getCpu()).thenReturn(controlOfferingCpus);
         Mockito.when(controlOffering.getRamSize()).thenReturn(controlOfferingMemory);
 
-        Pair<Long, Long> pair = kubernetesClusterManager.calculateClusterCapacity(map, nodeCount, 1L);
+        Map<String, KubernetesNodeComputeOffering> offerings = Map.of(
+                WORKER.name(), KubernetesNodeComputeOffering.resolve(WORKER.name(), workerOffering, null, null, null),
+                CONTROL.name(), KubernetesNodeComputeOffering.resolve(CONTROL.name(), controlOffering, null, null, null));
+        Pair<Long, Long> pair = kubernetesClusterManager.calculateClusterCapacity(offerings, nodeCount);
         Long expectedCpu = (workerOfferingCpus * workerCount) + (controlOfferingCpus * controlCount);
         Long expectedMemory = (workerOfferingMemory * workerCount) + (controlOfferingMemory * controlCount);
         Assert.assertEquals(expectedCpu, pair.first());

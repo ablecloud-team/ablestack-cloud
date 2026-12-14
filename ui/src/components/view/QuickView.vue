@@ -73,24 +73,18 @@ export default {
       default: 'hover'
     }
   },
-  watch: {
-    actions: {
-      deep: true,
-      handler () {
-        this.actionsExist = this.doActionsExist()
-      }
-    }
-  },
   data () {
     return {
-      actionsExist: false,
       internalVisible: false
     }
   },
-  mounted () {
-    this.actionsExist = this.doActionsExist()
-  },
   computed: {
+    actionsExist () {
+      const getters = this.$store.getters
+      return this.actions.some(action =>
+        action.dataView && action.api in getters.apis &&
+        (!('show' in action) || action.show(this.resource, getters)))
+    },
     triggerList () {
       return Array.isArray(this.trigger) ? this.trigger : [this.trigger]
     },
@@ -112,12 +106,6 @@ export default {
       } else {
         this.$emit('update:visible', value)
       }
-    },
-    doActionsExist () {
-      return this.actions.filter(x =>
-        x.api in this.$store.getters.apis &&
-        ('show' in x ? x.show(this.resource, this.$store.getters) : true) &&
-        x.dataView).length > 0
     }
   }
 }

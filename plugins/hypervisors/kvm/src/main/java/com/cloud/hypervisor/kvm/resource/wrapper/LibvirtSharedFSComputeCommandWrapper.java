@@ -125,7 +125,9 @@ public class LibvirtSharedFSComputeCommandWrapper
         Element osType = first(root, "type");
         Element topology = first(root, "topology");
         Element numa = first(root, "numa");
-        require("x86_64".equals(osType.getAttribute("arch")) && "pc-i440fx-rhel7.6.0".equals(osType.getAttribute("machine"))
+        String machine = osType.getAttribute("machine");
+        require("x86_64".equals(osType.getAttribute("arch"))
+                && ("pc-i440fx-rhel7.6.0".equals(machine) || "pc-i440fx-10.1".equals(machine))
                 && "1".equals(topology.getAttribute("sockets")) && "1".equals(topology.getAttribute("threads"))
                 && numa.getElementsByTagName("cell").getLength() == 1 && "0".equals(first(numa, "cell").getAttribute("id")),
                 "COMPUTE_HOST_PROFILE_UNSUPPORTED");

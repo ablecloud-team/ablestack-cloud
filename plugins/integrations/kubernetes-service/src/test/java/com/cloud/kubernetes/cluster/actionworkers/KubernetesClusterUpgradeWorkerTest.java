@@ -188,6 +188,27 @@ public class KubernetesClusterUpgradeWorkerTest {
                 "MOLD_UPGRADE_APPLY_FAILURE reason=raw-private-error\nMOLD_UPGRADE_FAILED stage=CNI_APPLY exit=1\n"));
     }
 
+    @Test
+    public void testKubernetesNodesForUpgradeExcludesEtcdAndKeepsSshOrder() {
+        KubernetesClusterUpgradeWorker checked = Mockito.spy(worker);
+        UserVm etcd = Mockito.mock(UserVm.class);
+        Mockito.when(etcd.getId()).thenReturn(10L);
+        UserVm control = Mockito.mock(UserVm.class);
+        Mockito.when(control.getId()).thenReturn(20L);
+        UserVm manual = Mockito.mock(UserVm.class);
+        Mockito.when(manual.getId()).thenReturn(30L);
+        UserVm workerNode = Mockito.mock(UserVm.class);
+        Mockito.when(workerNode.getId()).thenReturn(40L);
+
+        KubernetesClusterVmMapVO etcdMap = Mockito.mock(KubernetesClusterVmMapVO.class);
+        Mockito.when(etcdMap.getVmId()).thenReturn(10L);
+        Mockito.when(etcdMap.isEtcdNode()).thenReturn(true);
+        Mockito.doReturn(Arrays.asList(etcdMap)).when(checked).getKubernetesClusterVMMaps();
+        Mockito.doReturn(Arrays.asList(etcd, control, manual, workerNode)).when(checked).getKubernetesClusterVMs();
+
+        Assert.assertEquals(Arrays.asList(control, manual, workerNode), checked.getKubernetesNodesForUpgrade());
+    }
+
     @Test public void targetImagePreparationIncludesOriginalManualNodeOrderingWithoutDrain() throws Exception {
         KubernetesClusterUpgradeWorker checked = Mockito.spy(worker);
         checked.kubernetesClusterDetailsDao = Mockito.mock(com.cloud.kubernetes.cluster.dao.KubernetesClusterDetailsDao.class);

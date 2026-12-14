@@ -19,13 +19,7 @@
   <div>
     <!-- Show error message if account is not disabled -->
     <template v-if="resource.state !== 'disabled'">
-      <div style="margin-bottom: 10px">
-        <a-alert type="error">
-          <template #message>
-            <div>{{ $t('message.delete.account.not.disabled') }}</div>
-          </template>
-        </a-alert>
-      </div>
+      <a-alert type="error" show-icon :message="$t('message.delete.account.not.disabled')" />
       <MoldDialogActions>
         <a-button type="primary" @click="closeModal">{{ $t('label.ok') }}</a-button>
       </MoldDialogActions>
@@ -61,16 +55,3 @@ export default {
   }
 }
 </script>
-
-<style lang="scss" scoped>
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 20px;
-  button {
-    &:not(:last-child) {
-      margin-right: 10px;
-    }
-  }
-}
-</style>

@@ -330,6 +330,27 @@ def public_hash(value):
 
 
 
+def smb_share_membership_change(payload):
+    """Only a share-set change with identical surviving shares can reload live."""
+    operation = "smb share apply"
+    before, candidate = payload.get("before", {}), payload.get("candidate", {})
+    if set(before) != {operation} or set(candidate) != {operation}:
+        return False
+    old, new = before[operation], candidate[operation]
+    if not old.get("enabled", True) or not new.get("enabled", True):
+        return False
+    if redact({k: v for k, v in old.items() if k != "shares"}) != redact(
+            {k: v for k, v in new.items() if k != "shares"}):
+        return False
+    old_shares = {row["uuid"]: row for row in old.get("shares", [])}
+    new_shares = {row["uuid"]: row for row in new.get("shares", [])}
+    retained = old_shares.keys() & new_shares.keys()
+    return (bool(retained) and old_shares.keys() != new_shares.keys()
+            and all(redact(old_shares[key]) == redact(new_shares[key])
+                    and not any(acl.get("password") for acl in new_shares[key].get("acls", []))
+                    for key in retained))
+
+
 class NfsIdentityMapping:
     """Process-bound, volatile evidence. A configuration read never starts a service."""
     VERSION = 1
@@ -1412,13 +1433,14 @@ class SmbListenerProfiles:
             for row in state.get("profiles", {}).values():
                 self.stop(row)
 
-    def refresh(self, value):
-        # Full share/auth changes retain their existing all-SMB restart semantics.
+    def refresh(self, value, share_membership_only=False):
         with self.locked():
             old = load(self.manifest, {})
             if old.get("pending"):
                 for row in sorted(old["profiles"].values(), key=lambda row: row.get("kind") == "covered"):
                     self.start(row, old["profiles"])
+                return
+            if share_membership_only and self.reload_running_profiles(value, old):
                 return
             for row in old.get("profiles", {}).values():
                 self.stop(row)
@@ -1436,6 +1458,30 @@ class SmbListenerProfiles:
                 self.start(row, state["profiles"])
                 atomic_json(self.manifest, state)
             self.verify(value, state)
+
+    def reload_running_profiles(self, value, state):
+        profiles = state.get("profiles", {})
+        owned = [row for row in profiles.values() if row.get("kind") != "covered"]
+        if not any(self.raw_pid(row) for row in owned):
+            return False  # A stopped service still needs to be started.
+        desired = {(r["id"], r["listenIp"], r["port"]) for r in self.normalized(value)}
+        observed = {(r["id"], r["listenIp"], r["port"]) for r in profiles.values()}
+        if (state.get("instanceUuid") != token(value.get("instanceUuid")) or desired != observed
+                or not all(self.ready(row, profiles) for row in profiles.values())):
+            raise Rejected("SMB_RELOAD_LISTENER_IDENTITY_CHANGED")
+        saved = {row["key"]: self.pid(row) for row in owned}
+        if not all(saved.values()):
+            raise Rejected("SMB_RELOAD_LISTENER_IDENTITY_CHANGED")
+        for row in owned:
+            config = self.base if row.get("kind") == "legacy" else self.configuration(row)
+            checked(["testparm", "-s", str(config)])
+            control = ["smbcontrol", "-s", str(config), "-t", "10", str(saved[row["key"]])]
+            checked([*control, "reload-config"], timeout=15)
+            checked([*control, "ping"], timeout=15)
+        if any(self.pid(row) != saved[row["key"]] for row in owned):
+            raise Rejected("SMB_RELOAD_LISTENER_IDENTITY_CHANGED")
+        self.verify(value, state)
+        return True
 
     def show(self):
         state = load(self.manifest, {})
@@ -2508,7 +2554,8 @@ class RuntimeAdapter:
             self.restore_files(snapshot)
             self.restore_network(snapshot, payload)
             return
-        if "smb share apply" in payload.get("candidate", {}) and SmbListenerProfiles().manifest.exists():
+        if ("smb share apply" in payload.get("candidate", {}) and SmbListenerProfiles().manifest.exists()
+                and not smb_share_membership_change(payload)):
             SmbListenerProfiles().stop_all()
         if (self.private / "pathbindings.json").exists():
             atomic_json(self.private / "path-restore.json", {"restoring": True})
@@ -3076,11 +3123,18 @@ def run_child(private, operation, descriptor):
     descriptor = int(descriptor)
     argv = ["/usr/local/bin/ablestack-storagectl"] + operation.split() + [f"/proc/self/fd/{descriptor}"]
     try:
+        payload = load(private / "request.json", {})
+        share_membership = operation == "smb share apply" and smb_share_membership_change(payload)
+        if share_membership and not (private / "path-restore.json").exists():
+            # The durable request is redacted; check the current command in memory
+            # so a password change on a surviving share cannot take this path.
+            command = json.loads(os.pread(descriptor, os.fstat(descriptor).st_size, 0))
+            share_membership = smb_share_membership_change({**payload, "candidate": {operation: command}})
         process = subprocess.Popen(argv, pass_fds=(descriptor,), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    env={**os.environ, "ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION": "1",
                                         "ABLESTACK_STORAGE_PATH_JOURNAL": str(private / "pathbindings.json"),
-                                        "ABLESTACK_STORAGE_PATH_RESTORE": "1" if (private / "path-restore.json").exists() else "0"})
-        payload = load(private / "request.json", {})
+                                        "ABLESTACK_STORAGE_PATH_RESTORE": "1" if (private / "path-restore.json").exists() else "0",
+                                        "ABLESTACK_STORAGE_SMB_SHARE_RELOAD": "1" if share_membership else "0"})
         budget = min(1800, max(300, int((payload.get("executionProfile") or {}).get("softdeadlineseconds", 300))))
         began = time.time()
         child_identity = {"pid": process.pid, "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
@@ -3656,7 +3710,7 @@ def main(argv):
         value = load(source)
         profiles = SmbListenerProfiles()
         if argv[1] == "full":
-            profiles.refresh(value)
+            profiles.refresh(value, share_membership_only=os.environ.get("ABLESTACK_STORAGE_SMB_SHARE_RELOAD") == "1")
         elif os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
             before = value.pop("listenerBefore", {})
             operation = value.pop("configurationOperationId", None)

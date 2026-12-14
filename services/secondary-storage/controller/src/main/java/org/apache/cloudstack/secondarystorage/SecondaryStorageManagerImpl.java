@@ -51,6 +51,7 @@ import org.apache.cloudstack.storage.datastore.db.ImageStoreDao;
 import org.apache.cloudstack.storage.datastore.db.ImageStoreVO;
 import org.apache.cloudstack.storage.datastore.db.TemplateDataStoreDao;
 import org.apache.cloudstack.storage.datastore.db.VolumeDataStoreDao;
+import org.apache.cloudstack.utils.security.MoldRootCaCertIssuer;
 import org.apache.cloudstack.userdata.UserDataManager;
 import org.apache.cloudstack.utils.identity.ManagementServerNode;
 import org.apache.commons.collections.CollectionUtils;
@@ -320,19 +321,14 @@ public class SecondaryStorageManagerImpl extends ManagerBase implements Secondar
                 return false;
             }
 
+            KeystoreManager.Certificates certs = resolveSecStorageCertificates(secStorageVm);
             List<DataStore> ssStores = _dataStoreMgr.getImageStoresByScope(new ZoneScope(zoneId));
             for (DataStore ssStore : ssStores) {
                 if (!(ssStore.getTO() instanceof NfsTO)) {
                     continue;
                 }
                 String secUrl = ssStore.getUri();
-                SecStorageSetupCommand setupCmd = null;
-                if (!_useSSlCopy) {
-                    setupCmd = new SecStorageSetupCommand(ssStore.getTO(), secUrl, null);
-                } else {
-                    KeystoreManager.Certificates certs = _keystoreMgr.getCertificates(ConsoleProxyManager.CERTIFICATE_NAME);
-                    setupCmd = new SecStorageSetupCommand(ssStore.getTO(), secUrl, certs);
-                }
+                SecStorageSetupCommand setupCmd = new SecStorageSetupCommand(ssStore.getTO(), secUrl, certs);
 
                 String nfsVersion = imageStoreDetailsUtil.getNfsVersion(ssStore.getId());
                 setupCmd.setNfsVersion(nfsVersion);
@@ -358,6 +354,31 @@ public class SecondaryStorageManagerImpl extends ManagerBase implements Secondar
         }
 
         return result;
+    }
+
+    protected KeystoreManager.Certificates issueMoldRootCaCertificates(SecondaryStorageVmVO secStorageVm) {
+        MoldRootCaCertIssuer.IssuedCertificate issued = MoldRootCaCertIssuer.issueServerCertificate(
+                secStorageVm.getPublicIpAddress(),
+                null,
+                secStorageVm.getHostName());
+        if (issued == null) {
+            return null;
+        }
+        return new KeystoreManager.Certificates(
+                issued.getPrivateKeyPem(),
+                issued.getCertificatePem(),
+                issued.getCaCertificatePem(),
+                issued.getCaCertificatePem());
+    }
+
+    protected KeystoreManager.Certificates resolveSecStorageCertificates(SecondaryStorageVmVO secStorageVm) {
+        if (_useSSlCopy) {
+            KeystoreManager.Certificates customCerts = _keystoreMgr.getCertificates(ConsoleProxyManager.CERTIFICATE_NAME);
+            if (customCerts != null) {
+                return customCerts;
+            }
+        }
+        return issueMoldRootCaCertificates(secStorageVm);
     }
 
     @Override

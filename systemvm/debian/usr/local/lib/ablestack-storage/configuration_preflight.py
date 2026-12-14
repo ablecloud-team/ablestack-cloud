@@ -70,6 +70,31 @@ def available_memory(meminfo=Path("/proc/meminfo"), groups=Path("/proc/self/cgro
             pass
     return available
 
+def smb_share_connections(intent, desired_path=Path("/etc/ablestack-storage/desired-state/smb-share-apply.json")):
+    """Count tree connections to the share being removed while its siblings stay online."""
+    if (intent.get("protocol") != "SMB" or intent.get("pathoperation") != "deleteStorageSmbShare"
+            or intent.get("action") != "DELETE"):
+        return None
+    target = intent["pathtarget"]["uuid"]
+    desired = _read_json(desired_path)
+    if desired.get("instanceUuid") != intent.get("instanceUuid"):
+        raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+    active = {row["uuid"]: row for row in desired.get("shares", [])
+              if row.get("state") not in ("Disabled", "Destroyed", "Error")}
+    if target not in active or len(active) < 2:
+        return None
+    share_name = (active[target].get("name") or target).casefold()
+    result = subprocess.run(["smbstatus", "--json"], capture_output=True, text=True, timeout=5)
+    if result.returncode:
+        raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+    trees = json.loads(result.stdout).get("tcons")
+    if (not isinstance(trees, dict)
+            or not all(isinstance(row, dict) and isinstance(row.get("service"), str) and row["service"]
+                       for row in trees.values())):
+        raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+    return sum(row["service"].casefold() == share_name for row in trees.values())
+
+
 def sample(intent):
     available = available_memory()
     filesystems = []
@@ -85,12 +110,16 @@ def sample(intent):
     ports = {int(v) for v in intent.get("ports", [])} or {DEFAULT_PORTS[intent["protocol"]]}
     if any(v < 1 or v > 65535 for v in ports):
         raise ValueError("INVALID_PORT")
-    result = subprocess.run(["ss", "-H", "-tn", "state", "established"], capture_output=True, text=True, timeout=5)
-    if result.returncode:
-        raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
-    connections = sum(1 for line in result.stdout.splitlines()
-                      if len(line.split()) > 3 and line.split()[2].rsplit(":", 1)[-1].isdigit()
-                      and int(line.split()[2].rsplit(":", 1)[-1]) in ports)
+    connections = smb_share_connections(intent)
+    confidence = "SMB_SHARE_TREE_CONNECTIONS"
+    if connections is None:
+        confidence = "ENDPOINT_TCP_CONNECTIONS"
+        result = subprocess.run(["ss", "-H", "-tn", "state", "established"], capture_output=True, text=True, timeout=5)
+        if result.returncode:
+            raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+        connections = sum(1 for line in result.stdout.splitlines()
+                          if len(line.split()) > 3 and line.split()[2].rsplit(":", 1)[-1].isdigit()
+                          and int(line.split()[2].rsplit(":", 1)[-1]) in ports)
     busy = []
     selected = set(intent.get("volumeuuids", []))
     for path in Path("/var/lib/ablestack-storage/volume-preparation").glob("*.json"):
@@ -119,7 +148,7 @@ def sample(intent):
             if before_bytes > 8 * MIB:
                 raise ValueError("BEFORE_IMAGE_LIMIT")
     return {"memoryavailablebytes": available, "filesystems": filesystems, "load1": os.getloadavg()[0],
-            "cpucount": os.cpu_count() or 1, "connections": connections, "busyvolumes": busy,
+            "cpucount": os.cpu_count() or 1, "connections": connections, "busyvolumes": busy, "confidence": confidence,
             "runtimebusy": runtime_busy, "snapshotbytes": min(8 * MIB, 2 * before_bytes), "observedat": time.time()}
 
 def evaluate(intent, measured):
@@ -149,7 +178,8 @@ def evaluate(intent, measured):
             "impact": {"class": "DRAIN_REQUIRED" if intent.get("drainrequired") else
                        "TEMPORARY_INTERRUPTION" if intent.get("ackrequired") else "ONLINE",
                        "affectedcount": intent.get("resourcecount", len(intent.get("resourceids", []))), "connections": measured["connections"],
-                       "confidence": "ENDPOINT_TCP_CONNECTIONS", "ackrequired": bool(intent.get("ackrequired")),
+                       "confidence": measured.get("confidence", "ENDPOINT_TCP_CONNECTIONS"),
+                       "ackrequired": bool(intent.get("ackrequired")),
                        "drainrequired": bool(intent.get("drainrequired"))},
             "profile": {"name": "RECURSIVE_POSIX" if recursive else "CONFIGURATION",
                         "softdeadlineseconds": 1800 if recursive else 300, "pollintervalseconds": 2,

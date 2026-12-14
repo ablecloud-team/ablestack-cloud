@@ -16,21 +16,24 @@
 // under the License.
 
 <template>
-  <MoldDialog v-if="preparationMode" :title="$t('label.sharedfs.preparation.status')" size="md" @cancel="closeModal">
-    <SharedFSPreparationPanel
-:state="preparationObservation"
-:resource="resource"
-:busy="loading || preparationObserving"
-      :allow-resume="resource.state !== 'Ready' || !!pendingCreation?.setup?.services?.length"
-      @update="observePreparation"
-@resume="resumePreparation">
+  <MoldDialog v-if="preparationMode" :title="$t('label.sharedfs.preparation.status')" size="md" form-actions @cancel="closeModal">
+    <SharedFSPreparationPanel :state="preparationObservation" :resource="resource">
       <a-form v-if="needsPreparationPassword" layout="vertical" style="margin-top: 16px">
         <a-alert type="info" show-icon :message="$t('message.sharedfs.preparation.password')" />
         <a-form-item :label="$t('label.storage.service.local.user')">{{ pendingCreation.setup.smblocalusername }}</a-form-item>
         <a-form-item :label="$t('label.password')"><a-input-password v-model:value="form.smblocalpassword" autocomplete="new-password" /></a-form-item>
       </a-form>
     </SharedFSPreparationPanel>
-    <template #footer><a-button @click="closeModal">{{ $t('label.close') }}</a-button></template>
+    <MoldDialogActions>
+      <a-button @click="closeModal">{{ $t('label.close') }}</a-button>
+      <a-button :disabled="preparationBusy || !preparationResumable" @click="resumePreparation">
+        {{ $t('label.sharedfs.preparation.resume') }}
+      </a-button>
+      <a-button type="primary" :loading="preparationBusy" @click="observePreparation">
+        <template #icon><reload-outlined /></template>
+        {{ $t('label.refresh') }}
+      </a-button>
+    </MoldDialogActions>
   </MoldDialog>
   <a-spin v-else :spinning="loading">
     <div class="sharedfs-create-dialog">
@@ -1174,6 +1177,13 @@ export default {
     }
   },
   computed: {
+    preparationBusy () {
+      return this.loading || this.preparationObserving
+    },
+    preparationResumable () {
+      return canResumePreparation(this.preparationObservation) &&
+        (this.resource.state !== 'Ready' || !!this.pendingCreation?.setup?.services?.length)
+    },
     needsPreparationPassword () {
       const setup = this.pendingCreation?.setup
       return setup?.services?.includes('SMB') && !setup.smbguestok && setup.smbidentitymode === 'LOCAL'
@@ -2485,7 +2495,7 @@ export default {
           filesystem: (snapshot.filesystem || 'XFS').toLowerCase(),
           quotabytes: this.toCapacityBytes(snapshot.smbquotaamount, snapshot.smbquotaunit),
           readonly: snapshot.smbreadonly,
-          browseable: snapshot.smbbrowseable,
+          browseable: snapshot.smbbrowseable, // codespell:ignore browseable
           guestok: snapshot.smbguestok,
           ...initialSmbAcl
         })
