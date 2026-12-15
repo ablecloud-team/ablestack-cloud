@@ -132,6 +132,24 @@
 
     </div>
     <a-spin :spinning="loading || saving">
+      <a-alert
+        v-if="duplicateHostLinks.length"
+        class="rack-host-link-warning"
+        :message="t('rackDiagram.duplicateHostLinks', { count: duplicateHostLinks.length })"
+        type="warning"
+        show-icon
+      >
+        <template #description>
+          <details>
+            <summary>{{ t('rackDiagram.duplicateHostLinkLocations') }}</summary>
+            <ul>
+              <li v-for="link in duplicateHostLinks" :key="link.hostId">
+                {{ link.name }} · {{ link.racks.join(', ') }}
+              </li>
+            </ul>
+          </details>
+        </template>
+      </a-alert>
       <div v-if="showRackList" class="rack-list-view">
         <div v-if="!parsedRacks.length" class="rack-list-grid rack-list-grid--empty">
           <button type="button" class="rack-list-add-card" @click="openRackModal('add')">
@@ -1073,18 +1091,29 @@
           />
         </a-form-item>
 
-        <a-form-item :label="t('rackDiagram.selectInfraAsset')" v-if="deviceForm.type === 'server'">
+        <a-form-item
+          v-if="deviceForm.type === 'server'"
+          :label="t('rackDiagram.selectInfraAsset')"
+          :validateStatus="deviceFormErrors.sourceRef ? 'error' : ''"
+          :help="deviceFormErrors.sourceRef"
+        >
           <a-select
             v-model:value="deviceForm.sourceRef"
             :loading="inventoryLoading"
-            :options="inventoryOptions"
+            :options="deviceLinkOptions"
+            :virtual="false"
             :show-search="true"
             option-filter-prop="label"
             :placeholder="t('rackDiagram.selectHost')"
             allow-clear
             style="width: 100%"
             @change="handleSourceChange"
-          />
+          >
+            <template #option="{ label, hostLabel, linkConflict }">
+              <span class="rack-host-option-name">{{ hostLabel || label }}</span>
+              <span v-if="linkConflict" class="rack-host-option-location">{{ linkConflict }}</span>
+            </template>
+          </a-select>
         </a-form-item>
 
         <a-form-item
@@ -1315,14 +1344,19 @@
       <a-select
         v-model:value="assetLinkDraft"
         :loading="inventoryLoading"
-        :options="inventoryOptions"
+        :options="assetLinkOptions"
+        :virtual="false"
         :show-search="true"
         option-filter-prop="label"
         :placeholder="t('rackDiagram.selectHost')"
         allow-clear
         style="width: 100%"
-        @change="handleAssetLinkDraftChange"
-      />
+      >
+        <template #option="{ label, hostLabel, linkConflict }">
+          <span class="rack-host-option-name">{{ hostLabel || label }}</span>
+          <span v-if="linkConflict" class="rack-host-option-location">{{ linkConflict }}</span>
+        </template>
+      </a-select>
     </a-modal>
     <a-modal
       v-model:visible="hostVmModalVisible"
@@ -2147,6 +2181,12 @@ const handleAssetLinkDraftChange = (value) => {
 }
 
 const submitAssetLinkModal = async () => {
+  const conflict = getHostLinkConflict(assetLinkDraft.value, selectedDevice.value)
+  if (conflict) {
+    message.warning(conflict)
+    return
+  }
+
   const before = JSON.stringify(getSideDraftSnapshot())
   selectedDeviceDraft.sourceRef = assetLinkDraft.value || null
   handleAssetLinkDraftChange(selectedDeviceDraft.sourceRef)
@@ -2564,6 +2604,12 @@ const handleImport = (event) => {
   reader.readAsText(file)
 }
 
+const cloneEquipment = (item) => {
+  const clone = { ...item }
+  if (typeof clone.sourceRef === 'string' && /^host:/i.test(clone.sourceRef)) clone.sourceRef = null
+  return clone
+}
+
 const cloneRack = (rIndex) => {
   const targetRack = parsedRacks.value[rIndex]
   const newRack = {
@@ -2572,7 +2618,7 @@ const cloneRack = (rIndex) => {
     createdAt: new Date().toISOString(),
     created: undefined,
     createDate: undefined,
-    items: targetRack.items.map(item => ({ ...item }))
+    items: targetRack.items.map(cloneEquipment)
   }
   const nextRacks = [...parsedRacks.value, newRack]
   if (!validateRackLayoutLimits(nextRacks)) return
@@ -2886,13 +2932,14 @@ const deviceForm = reactive({
   sourceRef: undefined,
   hardwareInfo: createEmptyHardwareInfo()
 })
-const deviceFormErrors = reactive({ type: '', label: '', customType: '', height: '' })
+const deviceFormErrors = reactive({ type: '', label: '', customType: '', height: '', sourceRef: '' })
 
 const clearDeviceFormErrors = () => {
   deviceFormErrors.type = ''
   deviceFormErrors.label = ''
   deviceFormErrors.customType = ''
   deviceFormErrors.height = ''
+  deviceFormErrors.sourceRef = ''
 }
 
 const validateDeviceModalForm = () => {
@@ -2917,7 +2964,11 @@ const validateDeviceModalForm = () => {
     deviceFormErrors.height = t('rackDiagram.msg.deviceLargerThanGap')
   }
 
-  return !deviceFormErrors.type && !deviceFormErrors.label && !deviceFormErrors.customType && !deviceFormErrors.height
+  if (deviceForm.type === 'server') {
+    deviceFormErrors.sourceRef = getHostLinkConflict(deviceForm.sourceRef, deviceModalItem.value)
+  }
+
+  return Object.values(deviceFormErrors).every(error => !error)
 }
 
 watch(() => deviceForm.type, () => {
@@ -2939,6 +2990,57 @@ watch(() => deviceForm.height, () => {
 const inventoryLoading = ref(false)
 const inventoryOptions = ref([])
 const hostCache = ref({})
+const hostSourcePattern = /^host:([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i
+const getRackHostId = (item) => {
+  return item?.type === 'server' && typeof item.sourceRef === 'string'
+    ? hostSourcePattern.exec(item.sourceRef)?.[1].toLowerCase()
+    : undefined
+}
+const linkedHostPlacements = computed(() => {
+  const placements = new Map()
+  for (const rack of parsedRacks.value) {
+    if (!Array.isArray(rack?.items)) continue
+    for (const item of rack.items) {
+      const hostId = getRackHostId(item)
+      if (!hostId) continue
+      if (!placements.has(hostId)) placements.set(hostId, [])
+      placements.get(hostId).push({ rackName: rack.name, label: item.label })
+    }
+  }
+  return placements
+})
+const duplicateHostLinks = computed(() => [...linkedHostPlacements.value]
+  .filter(([, placements]) => placements.length > 1)
+  .map(([hostId, placements]) => ({
+    hostId,
+    name: hostCache.value[hostId]?.name || placements[0].label || hostId,
+    racks: [...new Set(placements.map(({ rackName }) => rackName))]
+  })))
+
+const getHostLinkConflict = (sourceRef, currentItem) => {
+  const hostId = getRackHostId({ type: 'server', sourceRef })
+  if (!hostId || hostId === getRackHostId(currentItem)) return ''
+
+  const placements = linkedHostPlacements.value.get(hostId)
+  if (!placements) return ''
+  const racks = [...new Set(placements.map(({ rackName }) => rackName))].join(', ')
+  return t('rackDiagram.hostAlreadyLinked', { racks })
+}
+
+const getHostLinkOptions = (currentItem) => inventoryOptions.value.map(option => {
+  const conflict = getHostLinkConflict(option.value, currentItem)
+  return conflict ? {
+    ...option,
+    disabled: true,
+    label: `${option.label} · ${conflict}`,
+    hostLabel: option.label,
+    linkConflict: conflict
+  } : option
+})
+
+const deviceModalItem = computed(() => parsedRacks.value[targetRackIndex.value]?.items?.[targetItemIndex.value])
+const deviceLinkOptions = computed(() => getHostLinkOptions(deviceModalItem.value))
+const assetLinkOptions = computed(() => getHostLinkOptions(selectedDevice.value))
 const hostVmModalVisible = ref(false)
 const hostVmModalTitle = ref(t('rackDiagram.hostVmList'))
 const hostVmLoading = ref(false)
@@ -3066,6 +3168,7 @@ const buildInventoryOptions = async () => {
 }
 
 const handleSourceChange = (value) => {
+  deviceFormErrors.sourceRef = ''
   if (!value) return
   const selected = inventoryOptions.value.find(o => o.value === value)
   if (!selected) return
@@ -3761,7 +3864,7 @@ const cloneItem = (rIndex, iIndex) => {
   const rack = parsedRacks.value[rIndex]
   const itemToClone = rack.items[iIndex]
   const neededHeight = itemToClone.height
-  const newItem = { ...itemToClone }
+  const newItem = cloneEquipment(itemToClone)
 
   const placeIntoGap = (gapIndex, placeAtBottom = false) => {
     const gap = rack.items[gapIndex]
@@ -4648,20 +4751,47 @@ onBeforeUnmount(() => {
   margin: 0 4px;
 }
 
+.rack-host-option-name,
+.rack-host-option-location {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.rack-host-option-location {
+  color: var(--ui-text-secondary, #64748b);
+  font-size: 12px;
+}
+
+.rack-host-link-warning {
+  margin-bottom: 12px;
+}
+
+.rack-host-link-warning summary {
+  cursor: pointer;
+}
+
+.rack-host-link-warning ul {
+  margin: 6px 0 0;
+  padding-inline-start: 20px;
+}
+
 /* 화면 배율 텍스트 */
 .zoom-input {
-  width: 70px;
+  width: 84px;
   text-align: center;
   flex-shrink: 0;
 }
 
 .zoom-input :deep(.ant-input-number-input-wrap) {
   height: 100%;
+  /* Reserve space for Ant Design's overlaid step buttons. */
+  margin-inline-end: 22px;
 }
 
 .zoom-input :deep(.ant-input-number-input) {
   height: 30px !important;
-  padding: 0 8px !important;
+  padding: 0 4px !important;
   line-height: 30px !important;
   text-align: center;
 }

@@ -20,7 +20,7 @@
     <a-table
       size="middle"
       :loading="loading"
-      :columns="isOrderUpdatable() ? columns : columns.filter(x => x.dataIndex !== 'order')"
+      :columns="tableColumns"
       :dataSource="items"
       :rowKey="(record, idx) => record.uid || (record.metadata && record.metadata.rule_uid) || record.id || record.name || record.usageType || (idx + '-' + Math.random())"
       :pagination="false"
@@ -306,10 +306,10 @@
       <template v-if="column.key === 'ispaused'">
         <status :text="text ? text : ''" displayText />
       </template>
-      <template v-if="column.key === 'cpunumber'">
+      <template v-if="column.key === 'cpunumber' && !($route.meta.name === 'kubernetes' && record.clustertype === 'ExternalManaged')">
         <span>{{ record.serviceofferingdetails?.mincpunumber && record.serviceofferingdetails?.maxcpunumber ? `${record.serviceofferingdetails.mincpunumber} - ${record.serviceofferingdetails.maxcpunumber}` : record.cpunumber }}</span>
       </template>
-      <template v-if="column.key === 'memory'">
+      <template v-if="column.key === 'memory' && !($route.meta.name === 'kubernetes' && record.clustertype === 'ExternalManaged')">
         <span>{{ record.serviceofferingdetails?.minmemory && record.serviceofferingdetails?.maxmemory ? `${record.serviceofferingdetails.minmemory} - ${record.serviceofferingdetails.maxmemory}` : record.memory }}</span>
       </template>
       <template v-if="column.key === 'quotastate'">
@@ -317,7 +317,8 @@
       </template>
       <template v-if="column.key === 'qemuagentversion'">
         <a-tag v-if="text === 'Not Installed'" color="error">{{ this.$t('label.state.qemuagentversion.notinstalled') }}</a-tag>
-        <a-tag v-else-if="text" color="success">{{ text }}</a-tag>
+        <a-tag v-else-if="text" color="success">{{ $route.path === '/vm' ? $t('label.state.qemuagentversion.installed') : text }}</a-tag>
+        <span v-else-if="$route.path === '/vm'">{{ $t('label.state.qemuagentversion.noversion') }}</span>
       </template>
       <template v-if="column.key === 'resources'">
         <div v-if="hasValue(record.cpunumber) || hasValue(record.memory)" class="resource-summary">
@@ -393,7 +394,7 @@
         <span v-else>{{ text }}</span>
       </template>
       <template v-if="column.key === 'diskofferingname'">
-        <router-link v-if="record.diskofferingname" :to="{ path: '/diskoffering/' + record.diskofferingid }">{{ text }}</router-link>
+        <router-link v-if="record.diskofferingname && record.diskofferingid && record.diskofferingcomputeonly !== true" :to="{ path: '/diskoffering/' + record.diskofferingid }">{{ text }}</router-link>
         <span v-else>{{ text }}</span>
       </template>
       <template v-for="(value, name) in thresholdMapping" :key="name">
@@ -546,11 +547,6 @@
       <template v-if="column.key === 'kvdoenable'">
         <status :text="record.kvdoenable ? 'enabled' : 'disabled'" displayText/>
       </template>
-      <template v-if="column.key === 'usedfsbytes'">
-        <span v-if="text">
-          {{ isNaN(text) ? text : (parseFloat(parseFloat(text) / 1024.0 / 1024.0 / 1024.0).toFixed(2) + ' GiB') }}
-        </span>
-      </template>
       <template v-if="['cluster', 'zone'].includes($route.meta.name) && column.key === 'haenable'">
         <status :text="record.resourcedetails?.resourceHAEnabled === 'true' ? 'enabled' : 'disabled'" displayText/>
       </template>
@@ -701,6 +697,9 @@
 </template>
 
 <script>
+import { h } from 'vue'
+import { Tooltip } from 'ant-design-vue'
+import { InfoCircleOutlined } from '@ant-design/icons-vue'
 import { api } from '@/api'
 import ResourceContextMenu from '@/components/view/ResourceContextMenu'
 import ResourceIcon from '@/components/view/ResourceIcon'
@@ -852,6 +851,31 @@ export default {
     this.getUsageTypes()
   },
   computed: {
+    tableColumns () {
+      const columns = this.isOrderUpdatable() ? this.columns : this.columns.filter(column => column.dataIndex !== 'order')
+      if (!['/vm', '/volume'].includes(this.$route.path)) return columns
+
+      const vmList = this.$route.path === '/vm'
+      const key = vmList ? 'qemuagentversion' : 'physicalsize'
+      const description = this.$t(vmList ? 'message.qemuagentstatus.description' : 'message.volume.physicalsize.meaning')
+      const label = vmList ? this.$t('label.qemuagentstatus.help') : description
+      return columns.map(column => column.key === key && typeof column.title === 'string' ? {
+        ...column,
+        title: () => h('span', { class: 'resource-header-help' }, [
+          h('span', column.title),
+          h(Tooltip, { title: description, trigger: ['hover', 'focus'] }, {
+            default: () => h('button', {
+              type: 'button',
+              'aria-label': label,
+              onClick: event => event.stopPropagation(),
+              onKeydown: event => {
+                if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+              }
+            }, [h(InfoCircleOutlined)])
+          })
+        ])
+      } : column)
+    },
     hasSelected () {
       return this.selectedRowKeys.length > 0
     },
@@ -1435,6 +1459,19 @@ export default {
 </style>
 
 <style scoped lang="scss">
+.list-view-table-wrapper :deep(.resource-header-help) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.list-view-table-wrapper :deep(.resource-header-help button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: help;
+}
+
 .list-state-with-flatten {
   display: inline-flex;
   align-items: center;

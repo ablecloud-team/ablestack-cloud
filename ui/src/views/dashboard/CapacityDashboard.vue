@@ -174,12 +174,38 @@
         <template #title>
           <div class="center">
             <h3><cloud-outlined /> {{ $t('label.compute') }}</h3>
-            <a-switch
-              :checked-children="$t('label.allocated') + ' ' + $t('label.capacity')"
-              :un-checked-children="$t('label.used') + ' ' + $t('label.capacity')"
-              v-model:checked="this.displayAllocatedCompute"
-              @change="val => { this.displayAllocatedCompute = val }"
-            />
+            <a-radio-group
+              v-model:value="displayAllocatedCompute"
+              :aria-label="$t('label.compute') + ' ' + $t('label.capacity')"
+              size="small"
+              button-style="solid"
+            >
+              <a-radio-button :value="false">{{ $t('label.dashboard.compute.capacity.used') }}</a-radio-button>
+              <a-radio-button :value="true">{{ $t('label.dashboard.compute.capacity.allocated') }}</a-radio-button>
+            </a-radio-group>
+            <a-tooltip :trigger="['hover', 'focus']" :overlay-style="{ maxWidth: '320px' }">
+              <template #title>
+                <div class="capacity-tooltip">
+                  <div class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.dashboard.compute.capacity.used') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.used') }}</span>
+                  </div>
+                  <div class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.dashboard.compute.capacity.allocated') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.allocated') }}</span>
+                  </div>
+                  <hr class="compute-capacity-tooltip-divider">
+                  <span>{{ $t('message.dashboard.compute.capacity.overlimit') }}</span>
+                  <div v-if="computeCapacityTypes.includes('GPU')" class="compute-capacity-tooltip-item">
+                    <strong>{{ $t('label.gpu') }}</strong>
+                    <span>{{ $t('message.dashboard.compute.capacity.gpu') }}</span>
+                  </div>
+                </div>
+              </template>
+              <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.compute.capacity.help')">
+                <info-circle-outlined />
+              </button>
+            </a-tooltip>
           </div>
         </template>
         <div>
@@ -191,10 +217,10 @@
               <a-progress
               status="active"
               :percent="statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
+                displayPercentUsedOrAllocated(statsMap[ctype]?.capacityused, computeAllocatedCapacity(ctype), statsMap[ctype]?.capacitytotal)
                 : 0"
               :format="p => statsMap[ctype]?.capacitytotal > 0 ?
-                displayPercentFormatUsedOrAllocated(statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated, statsMap[ctype]?.capacitytotal)
+                displayPercentFormatUsedOrAllocated(statsMap[ctype]?.capacityused, computeAllocatedCapacity(ctype), statsMap[ctype]?.capacitytotal)
                 : '0%'"
               stroke-color="#52c41a"
               size="small"
@@ -202,7 +228,7 @@
               />
               <br/>
               <div style="text-align: center">
-                {{ displayDataUsedOrAllocated(ctype, statsMap[ctype]?.capacityused, statsMap[ctype]?.capacityallocated) }} {{ this.displayAllocatedCompute ? $t('label.allocated') : $t('label.used') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
+                {{ displayDataUsedOrAllocated(ctype, statsMap[ctype]?.capacityused, computeAllocatedCapacity(ctype)) }} {{ $t(ctype !== 'GPU' && displayAllocatedCompute ? 'label.allocated' : 'label.used') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
               </div>
             </div>
           </div>
@@ -251,6 +277,21 @@
             <div v-if="statsMap[ctype]">
               <div>
                 <strong>{{ $t(ts[ctype]) }}</strong>
+                <a-tooltip
+                  v-if="ctype === 'VIRTUAL_NETWORK_PUBLIC_IP'"
+                  :trigger="['hover', 'click']"
+                >
+                  <template #title>
+                    <div class="capacity-tooltip">
+                      <span>{{ $t('message.dashboard.public.ip.pool') }}</span>
+                      <span>{{ $t('message.dashboard.public.ip.pool.scope') }}</span>
+                      <span>{{ $t('message.dashboard.public.ip.pool.projects') }}</span>
+                    </div>
+                  </template>
+                  <button type="button" class="capacity-info" :aria-label="$t('label.dashboard.public.ip.pool.help')">
+                    <info-circle-outlined />
+                  </button>
+                </a-tooltip>
               </div>
               <a-progress
               status="active"
@@ -262,7 +303,7 @@
               />
               <br/>
               <div style="text-align: center">
-                {{ displayData(ctype, statsMap[ctype]?.capacityused) }} {{ $t('label.allocated') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
+                {{ displayData(ctype, statsMap[ctype]?.capacityused) }} {{ $t(ctype === 'VIRTUAL_NETWORK_PUBLIC_IP' ? 'label.dashboard.public.ip.pool.occupied' : 'label.allocated') }} | {{ displayData(ctype, statsMap[ctype]?.capacitytotal) }} {{ $t('label.total') }}
               </div>
             </div>
           </div>
@@ -381,7 +422,7 @@ export default {
         OBJECT_STORAGE: 'label.object.storage',
         STORAGE: 'label.primary.storage.used',
         STORAGE_ALLOCATED: 'label.primary.storage.allocated',
-        VIRTUAL_NETWORK_PUBLIC_IP: 'label.public.ips',
+        VIRTUAL_NETWORK_PUBLIC_IP: 'label.dashboard.public.ip.pool',
         VLAN: 'label.vlan',
         VIRTUAL_NETWORK_IPV6_SUBNET: 'label.ipv6.subnets'
       }
@@ -422,6 +463,10 @@ export default {
         return 'active'
       }
       return 'normal'
+    },
+    computeAllocatedCapacity (type) {
+      // Diplo reports GPU occupancy only, so both views display the same occupancy.
+      return type === 'GPU' ? this.statsMap.GPU?.capacityused : this.statsMap[type]?.capacityallocated
     },
     displayPercentUsedOrAllocated (used, allocated, total) {
       var value = this.displayAllocatedCompute ? allocated : used
@@ -708,6 +753,42 @@ export default {
 .center {
   display: block;
   text-align: center;
+}
+
+.capacity-tooltip {
+  display: grid;
+  gap: 8px;
+}
+
+.compute-capacity-tooltip-item {
+  display: grid;
+  gap: 4px;
+}
+
+.compute-capacity-tooltip-divider {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid currentColor;
+  opacity: 0.3;
+}
+
+.capacity-info {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 20px;
+  block-size: 20px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ui-text-secondary);
+  vertical-align: middle;
+  cursor: help;
+
+  &:focus-visible {
+    outline: 2px solid var(--ui-action-primary-bg);
+  }
 }
 
 </style>

@@ -52,8 +52,12 @@
       <a-list-item v-if="(item in dataResource && !customDisplayItems.includes(item)) || (offeringDetails.includes(item) && dataResource.serviceofferingdetails)|| ($route.path.includes('/alertRules') && ['summary', 'description'].includes(item))">
         <div style="width: 100%">
           <strong>{{ item === 'service' ? $t('label.supportedservices') : $t(getDetailTitle(item)) }}</strong>
-          <a-tooltip v-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'usedfsbytes'"><template #title>{{ $t('message.usedfsbytes') }}</template><QuestionCircleOutlined style="margin-left: 8px;"/></a-tooltip>
-          <a-tooltip v-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'savingrate'"><template #title>{{ $t('message.savingrate') }}</template><QuestionCircleOutlined style="margin-left: 8px;"/></a-tooltip>
+          <a-tooltip v-if="$route.meta.name === 'volume' && item === 'physicalsize'" :title="$t('message.volume.physicalsize.meaning')" :trigger="['hover', 'focus']" placement="top">
+            <span tabindex="0" :aria-label="$t('message.volume.physicalsize.meaning')" style="margin-left: 8px"><info-circle-outlined /></span>
+          </a-tooltip>
+          <a-tooltip v-if="$route.meta.name === 'vm' && item === 'qemuagentversion'" :title="$t('message.qemuagentversion.description')" :trigger="['hover', 'focus']" placement="top">
+            <span tabindex="0" :aria-label="$t('label.qemuagentversion.help')" style="margin-left: 8px"><info-circle-outlined /></span>
+          </a-tooltip>
           <br/>
           <div v-if="Array.isArray(dataResource[item]) && item === 'service'">
             <div v-for="(service, idx) in dataResource[item]" :key="idx">
@@ -105,6 +109,9 @@
               {{ dataResource.rootdisksize }} GB
             </div>
           </div>
+          <div v-else-if="$route.meta.name === 'computeoffering' && item === 'diskofferingcomputeonly'">
+            {{ dataResource.diskofferingcomputeonly ? $t('label.compute.offering.dedicated.auto.created') : $t('label.general.disk.offering.link') }}
+          </div>
           <div v-else-if="$route.meta.name === 'buckets' && item === 'size'">
             <div>
               {{ convertKB(dataResource.size) }}
@@ -128,11 +135,6 @@
           <div v-else-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'virtualsize'">
             <div>
               {{ parseFloat(dataResource.virtualsize / (1024.0 * 1024.0 * 1024.0)).toFixed(2) }} GiB
-            </div>
-          </div>
-          <div v-else-if="['volume', 'snapshot', 'template', 'iso'].includes($route.meta.name) && item === 'usedfsbytes'">
-            <div>
-              {{ parseFloat(dataResource.usedfsbytes / (1024.0 * 1024.0 * 1024.0)).toFixed(2) }} GiB
             </div>
           </div>
           <div v-else-if="$route.meta.name === 'imagestore' && ['disksizetotal', 'disksizeused'].includes(item)">

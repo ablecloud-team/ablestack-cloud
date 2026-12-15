@@ -17,6 +17,9 @@
 
 package com.cloud.rack;
 
+import java.io.IOException;
+import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import javax.inject.Inject;
@@ -24,13 +27,18 @@ import javax.inject.Inject;
 import org.apache.log4j.Logger;
 import org.springframework.stereotype.Component;
 
+import org.apache.cloudstack.api.ApiErrorCode;
+import org.apache.cloudstack.api.ServerApiException;
 import org.apache.cloudstack.api.command.admin.rack.ListRackLayoutsCmd;
 import org.apache.cloudstack.api.command.admin.rack.UpdateRackLayoutCmd;
 import org.apache.cloudstack.api.response.ListResponse;
 import org.apache.cloudstack.api.response.RackLayoutResponse;
 import com.cloud.dc.DataCenterVO;
 import com.cloud.dc.dao.DataCenterDao;
+import com.cloud.exception.InvalidParameterValueException;
 import com.cloud.utils.component.ManagerBase;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 
 @Component
 public class RackLayoutManagerImpl extends ManagerBase implements RackLayoutService {
@@ -64,22 +72,71 @@ public class RackLayoutManagerImpl extends ManagerBase implements RackLayoutServ
         Long zoneId = cmd.getZoneId();
         String name = cmd.getName();
         String content = cmd.getContent();
+        validateRackLayout(content);
 
         RackLayoutVO vo = rackLayoutDao.findByZoneAndName(zoneId, name);
 
         if (vo == null) {
-            // (INSERT)
-            vo = new RackLayoutVO(zoneId, name, content);
-            rackLayoutDao.persist(vo);
+            vo = rackLayoutDao.persist(new RackLayoutVO(zoneId, name, content));
+            if (vo == null) {
+                throw new ServerApiException(ApiErrorCode.INTERNAL_ERROR, "Failed to create the rack layout");
+            }
             s_logger.debug("Created new rack layout for zone: " + zoneId + ", name: " + name);
-        } else {
-            // (UPDATE)
+        } else if (!content.equals(vo.getContent())) {
             vo.setContent(content);
-            rackLayoutDao.update(vo.getId(), vo);
+            if (!rackLayoutDao.update(vo.getId(), vo)) {
+                throw new ServerApiException(ApiErrorCode.INTERNAL_ERROR, "Failed to update the rack layout");
+            }
             s_logger.debug("Updated existing rack layout for zone: " + zoneId + ", name: " + name);
         }
 
         return createRackLayoutResponse(vo);
+    }
+
+    private static void validateRackLayout(String content) {
+        if (content == null || content.getBytes(StandardCharsets.UTF_8).length > UpdateRackLayoutCmd.MAX_CONTENT_BYTES) {
+            throw new InvalidParameterValueException("Rack layout content is required and must be at most 1 MiB in UTF-8");
+        }
+
+        try (JsonReader reader = new JsonReader(new StringReader(content))) {
+            reader.beginArray();
+            while (reader.hasNext()) {
+                validateRack(reader);
+            }
+            reader.endArray();
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                throw new InvalidParameterValueException("Rack layout content must contain a single JSON array");
+            }
+        } catch (IOException | IllegalStateException e) {
+            throw new InvalidParameterValueException("Rack layout content must be a valid JSON array");
+        }
+    }
+
+    private static void validateRack(JsonReader reader) throws IOException {
+        reader.beginObject();
+        boolean hasItems = false;
+        while (reader.hasNext()) {
+            if (!"items".equals(reader.nextName())) {
+                reader.skipValue();
+                continue;
+            }
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+                throw new InvalidParameterValueException("Each rack must be an object with an items array");
+            }
+            hasItems = true;
+            reader.beginArray();
+            while (reader.hasNext()) {
+                if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+                    throw new InvalidParameterValueException("Each rack item must be an object");
+                }
+                reader.skipValue();
+            }
+            reader.endArray();
+        }
+        reader.endObject();
+        if (!hasItems) {
+            throw new InvalidParameterValueException("Each rack must be an object with an items array");
+        }
     }
 
     // VO 객체를 API Response 포맷으로 예쁘게 변환해 주는 헬퍼 메서드

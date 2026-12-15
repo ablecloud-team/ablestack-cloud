@@ -69,7 +69,7 @@ public class ScaleKubernetesClusterCmd extends BaseAsyncCmd {
     private Long serviceOfferingId;
 
     @Parameter(name=ApiConstants.SIZE, type = CommandType.LONG,
-        description = "number of Kubernetes cluster nodes")
+        description = "Number of Kubernetes cluster worker nodes")
     private Long clusterSize;
 
     @Parameter(name = ApiConstants.NODE_IDS,

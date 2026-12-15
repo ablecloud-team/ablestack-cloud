@@ -40,6 +40,7 @@ import com.cloud.rack.RackLayoutService;
         authorized = {RoleType.Admin, RoleType.ResourceAdmin, RoleType.DomainAdmin})
 public class UpdateRackLayoutCmd extends BaseCmd {
     public static final String APINAME = "updateRackLayout";
+    public static final int MAX_CONTENT_BYTES = 1024 * 1024;
 
     @Inject
     private RackLayoutService rackLayoutService;
@@ -52,12 +53,12 @@ public class UpdateRackLayoutCmd extends BaseCmd {
             description = "the ID of the zone")
     private Long zoneId;
 
-    @Parameter(name = ApiConstants.NAME, type = CommandType.STRING, required = false,
+    @Parameter(name = ApiConstants.NAME, type = CommandType.STRING, required = false, length = 100,
             description = "name of the layout. Defaults to 'default' if not specified.")
     private String name;
 
     // Keep the API below the MEDIUMTEXT capacity while allowing multi-rack layouts.
-    @Parameter(name = "content", type = CommandType.STRING, required = true, length = 1048576,
+    @Parameter(name = "content", type = CommandType.STRING, required = true, length = MAX_CONTENT_BYTES,
             description = "JSON string representing the rack diagram layout")
     private String content;
 
