@@ -2593,6 +2593,8 @@
 "label.vcsdeviceid": "ID",
 "label.verify": "Verify",
 "label.version": "Version",
+"label.sharedfs.version.legacy": "Legacy",
+"label.sharedfs.version.current": "New",
 "label.versions": "Versions",
 "label.vgpu": "VGPU",
 "label.vgputype": "vGPU type",

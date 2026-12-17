@@ -32,6 +32,8 @@ public interface SharedFSJoinDao extends GenericDao<SharedFSJoinVO, Long> {
 
     SharedFSResponse newSharedFSResponse(ResponseObject.ResponseView view, SharedFSJoinVO sharedFSView);
 
+    boolean isLegacyNfsVm(Long vmId);
+
     List<SharedFSResponse> createSharedFSResponses(ResponseObject.ResponseView view, SharedFSJoinVO... sharedFSs);
 
     List<SharedFSJoinVO> searchByIds(Long...sharedFSIds);

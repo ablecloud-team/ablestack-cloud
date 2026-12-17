@@ -71,6 +71,8 @@ public interface VMTemplateDao extends GenericDao<VMTemplateVO, Long>, StateDao<
 
     VMTemplateVO findSystemVMReadyTemplate(long zoneId, HypervisorType hypervisorType);
 
+    List<VMTemplateVO> listReadySystemVMTemplates(long zoneId);
+
     VMTemplateVO findRoutingTemplate(HypervisorType type, String templateName);
 
     VMTemplateVO findLatestTemplateByTypeAndHypervisor(HypervisorType hypervisorType, Storage.TemplateType type);

@@ -20,6 +20,8 @@ package org.apache.cloudstack.storage.sharedfs.query.dao;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.List;
 
 import org.apache.cloudstack.api.ResponseObject;
@@ -51,8 +53,11 @@ import com.cloud.user.dao.VmDiskStatisticsDao;
 import com.cloud.utils.db.SearchBuilder;
 import com.cloud.utils.db.SearchCriteria;
 import com.cloud.vm.NicVO;
+import com.cloud.vm.UserVmManager;
+import com.cloud.vm.UserVmVO;
 import com.cloud.vm.VirtualMachine;
 import com.cloud.vm.dao.NicDao;
+import com.cloud.vm.dao.UserVmDao;
 
 @RunWith(MockitoJUnitRunner.class)
 public class SharedFSJoinDaoImplTest {
@@ -64,6 +69,9 @@ public class SharedFSJoinDaoImplTest {
 
     @Mock
     private VmDiskStatisticsDao vmDiskStatsDao;
+
+    @Mock
+    private UserVmDao userVmDao;
 
     @Spy
     @InjectMocks
@@ -79,6 +87,25 @@ public class SharedFSJoinDaoImplTest {
     @After
     public void tearDown() throws Exception {
         closeable.close();
+    }
+
+    @Test
+    public void identifiesLegacyBootstrapWithoutAReachableVm() {
+        UserVmVO vm = mock(UserVmVO.class);
+        when(userVmDao.findByIdIncludingRemoved(7L)).thenReturn(vm);
+        when(vm.getUserVmType()).thenReturn(UserVmManager.SHAREDFSVM);
+        String legacyCloudConfig = "path: /usr/local/bin/sharedfs/create-shared-filesystem\n"
+                + "tee -a /etc/exports\nsystemctl enable nfs-kernel-server\n";
+        String currentCloudConfig = "path: /usr/local/bin/sharedfs/create-shared-filesystem\n"
+                + "log 'Storage Service QGA commands prepare backing volumes and exports.'\n";
+        when(vm.getUserData()).thenReturn(
+                Base64.getEncoder().encodeToString(legacyCloudConfig.getBytes(StandardCharsets.UTF_8)),
+                Base64.getEncoder().encodeToString(currentCloudConfig.getBytes(StandardCharsets.UTF_8)),
+                null);
+
+        Assert.assertTrue(sharedFSJoinDao.isLegacyNfsVm(7L));
+        Assert.assertFalse(sharedFSJoinDao.isLegacyNfsVm(7L));
+        Assert.assertFalse(sharedFSJoinDao.isLegacyNfsVm(7L));
     }
 
     @Test

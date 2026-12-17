@@ -2593,6 +2593,8 @@
 "label.vcsdeviceid": "ID",
 "label.verify": "\ud655\uc778",
 "label.version": "\ubc84\uc804",
+"label.sharedfs.version.legacy": "\uad6c\ubc84\uc804",
+"label.sharedfs.version.current": "\uc2e0\uaddc \ubc84\uc804",
 "label.versions": "\ubc84\uc804",
 "label.vgpu": "VGPU",
 "label.vgputype": "vGPU \uc720\ud615",

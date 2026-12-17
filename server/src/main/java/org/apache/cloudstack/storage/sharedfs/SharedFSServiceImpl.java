@@ -126,10 +126,10 @@ import com.cloud.vm.NicVO;
 import com.cloud.vm.dao.NicDao;
 
 public class SharedFSServiceImpl extends ManagerBase implements SharedFSService, Configurable, PluggableService {
-    private static final String SHAREDFS_COMPAT_PROVIDER = "SHAREDFS_COMPATIBILITY";
     private static final String CONFIGURE_SHAREDFS_STATIC_NETWORK = "configure-sharedfs-static-network";
     private static final int STATIC_NETWORK_QGA_ATTEMPTS = 30;
     private static final int STATIC_NETWORK_QGA_RETRY_MILLIS = 2000;
+    private static final int STORAGE_SERVICE_PROBE_ATTEMPTS = 5;
 
     protected static class StaticNetworkConfiguration {
         final String ipAddress;
@@ -455,7 +455,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
 
         SharedFSProvider provider = getSharedFSProvider(cmd.getSharedFSProviderName());
         SharedFSLifeCycle lifeCycle = provider.getSharedFSLifeCycle();
-        lifeCycle.checkPrerequisites(zone, cmd.getServiceOfferingId());
+        lifeCycle.checkCreatePrerequisites(zone, cmd.getServiceOfferingId());
 
         NetworkVO networkVO = networkDao.findById(cmd.getNetworkId());
         if (networkVO == null) {
@@ -513,6 +513,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             sharedFS.setVmId(result.second());
             sharedFSDao.update(sharedFS.getId(), sharedFS);
             configureStaticNetwork(sharedFSDao.findById(sharedFS.getId()));
+            requireStorageServiceRuntime(sharedFS.getVmId());
         } catch (Exception ex) {
             stateTransitTo(sharedFS, Event.OperationFailed);
             throw ex;
@@ -520,6 +521,31 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         stateTransitTo(sharedFS, Event.OperationSucceeded);
         syncSharedFSToStorageService(sharedFSDao.findById(sharedFS.getId()));
         return sharedFS;
+    }
+
+    private void requireStorageServiceRuntime(Long vmId) {
+        String lastError = null;
+        for (int attempt = 1; attempt <= STORAGE_SERVICE_PROBE_ATTEMPTS; attempt++) {
+            try {
+                StorageServiceGuestCommandResult result = guestCommandDispatcher.dispatch(
+                        new StorageServiceGuestCommand(vmId, "inventory", "", 10, Set.of()));
+                if (result.isSuccess()) {
+                    return;
+                }
+                lastError = result.getDetails();
+            } catch (CloudRuntimeException failure) {
+                lastError = failure.getMessage();
+            }
+            if (attempt < STORAGE_SERVICE_PROBE_ATTEMPTS) {
+                try {
+                    Thread.sleep(STATIC_NETWORK_QGA_RETRY_MILLIS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new CloudRuntimeException("Interrupted while checking the SharedFS Storage Service runtime", interrupted);
+                }
+            }
+        }
+        throw new CloudRuntimeException("The selected System VM did not provide the Storage Service runtime required for new shared filesystems: " + lastError);
     }
 
     private SharedFS startSharedFS(SharedFS sharedFS) throws OperationTimedoutException, ResourceUnavailableException, InsufficientCapacityException {
@@ -878,10 +904,13 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         }
 
         try {
+            if (sharedFSJoinDao.isLegacyNfsVm(sharedFS.getVmId())) {
+                return;
+            }
             StorageServiceInstanceVO instance = storageServiceInstanceDao.findByVmId(sharedFS.getVmId());
             if (instance == null) {
                 instance = new StorageServiceInstanceVO(sharedFS.getName(), sharedFS.getDescription(), sharedFS.getDomainId(),
-                        sharedFS.getAccountId(), sharedFS.getDataCenterId(), sharedFS.getServiceOfferingId(), SHAREDFS_COMPAT_PROVIDER);
+                        sharedFS.getAccountId(), sharedFS.getDataCenterId(), sharedFS.getServiceOfferingId(), SharedFS.STORAGE_SERVICE_PROVIDER);
                 instance.setVmId(sharedFS.getVmId());
                 instance.setState(toStorageServiceState(sharedFS.getState()));
                 instance = storageServiceInstanceDao.persist(instance);
@@ -889,7 +918,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 instance.setName(sharedFS.getName());
                 instance.setDescription(sharedFS.getDescription());
                 instance.setServiceOfferingId(sharedFS.getServiceOfferingId());
-                instance.setProvider(SHAREDFS_COMPAT_PROVIDER);
+                instance.setProvider(SharedFS.STORAGE_SERVICE_PROVIDER);
                 instance.setState(toStorageServiceState(sharedFS.getState()));
                 storageServiceInstanceDao.update(instance.getId(), instance);
             }
@@ -1039,6 +1068,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 SharedFSCleanupInterval,
                 SharedFSCleanupDelay,
                 SharedFSFeatureEnabled,
+                SharedFS.LegacyTemplateUuids,
                 SharedFSExpungeWorkers
         };
     }

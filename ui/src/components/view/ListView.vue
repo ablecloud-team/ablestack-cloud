@@ -32,8 +32,8 @@
     <template #customFilterDropdown>
       <div style="padding: 8px" class="filter-dropdown">
         <a-menu>
-          <a-menu-item v-for="(column, idx) in columnKeys" :key="idx" @click="updateSelectedColumns(column)">
-            <a-checkbox :id="idx.toString()" :checked="selectedColumns.includes(getColumnKey(column))"/>
+          <a-menu-item v-for="(column, idx) in columnKeys" :key="idx" :disabled="column.required" @click="updateSelectedColumns(column)">
+            <a-checkbox :id="idx.toString()" :checked="column.required || selectedColumns.includes(getColumnKey(column))" :disabled="column.required"/>
             {{ $t('label.' + String(getColumTitle(column)).toLowerCase()) }}
           </a-menu-item>
         </a-menu>

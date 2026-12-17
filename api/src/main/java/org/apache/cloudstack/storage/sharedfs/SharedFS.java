@@ -25,6 +25,10 @@ import org.apache.cloudstack.api.InternalIdentity;
 import org.apache.cloudstack.framework.config.ConfigKey;
 
 import java.util.Date;
+import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 public interface SharedFS extends ControlledEntity, Identity, InternalIdentity, StateObject<SharedFS.State> {
 
@@ -33,6 +37,19 @@ public interface SharedFS extends ControlledEntity, Identity, InternalIdentity, 
             "true",
             " Indicates whether the Shared FileSystem feature is enabled or not. Management server restart needed on change",
             false);
+
+    ConfigKey<String> LegacyTemplateUuids = new ConfigKey<>("Advanced", String.class,
+            "sharedfsvm.legacy.template.uuids", "",
+            "Comma-separated System VM template UUIDs for existing legacy NFS SharedFS instances. These templates are excluded from SharedFS creation.",
+            true, ConfigKey.Scope.Global, SharedFSFeatureEnabled.key());
+
+    static Set<String> legacyTemplateUuids() {
+        return Stream.of(LegacyTemplateUuids.value().split(","))
+                .map(String::trim)
+                .filter(uuid -> !uuid.isEmpty())
+                .map(uuid -> uuid.toLowerCase(Locale.ROOT))
+                .collect(Collectors.toUnmodifiableSet());
+    }
 
     ConfigKey<Integer> SharedFSCleanupInterval = new ConfigKey<>(Integer.class,
             "sharedfs.cleanup.interval",
@@ -66,6 +83,7 @@ public interface SharedFS extends ControlledEntity, Identity, InternalIdentity, 
 
     String SharedFSVmNamePrefix = "sharedfs";
     String SharedFSPath = "/export";
+    String STORAGE_SERVICE_PROVIDER = "SHAREDFS_COMPATIBILITY";
 
     enum FileSystemType {
         EXT4, XFS

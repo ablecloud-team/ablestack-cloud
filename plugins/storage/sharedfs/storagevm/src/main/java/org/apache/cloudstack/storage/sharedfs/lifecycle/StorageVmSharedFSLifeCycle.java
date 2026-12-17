@@ -44,8 +44,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import javax.inject.Inject;
 
@@ -158,12 +161,8 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         ServiceOffering serviceOffering = serviceOfferingDao.findById(serviceOfferingId);
         DataCenter zone = dataCenterDao.findById(zoneId);
 
-        List<Hypervisor.HypervisorType> hypervisors = resourceMgr.getSupportedHypervisorTypes(zoneId, false, null);
-        if (hypervisors.size() > 0) {
-            Collections.shuffle(hypervisors);
-        } else {
-            throw new CloudRuntimeException(String.format("No supported hypervisor found for zone %s.", zone.toString()));
-        }
+        List<VMTemplateVO> templates = creationTemplates(zoneId, SharedFS.legacyTemplateUuids());
+        Collections.shuffle(templates);
 
         String hostName = getStorageVmName(name);
         Network.IpAddresses addrs = new Network.IpAddresses(networkMode == SharedFS.NetworkMode.STATIC ? requestedIp : null, null);
@@ -177,12 +176,8 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         }
         List<String> keypairs = new ArrayList<String>();
 
-        for (final Iterator<Hypervisor.HypervisorType> iter = hypervisors.iterator(); iter.hasNext();) {
-            final Hypervisor.HypervisorType hypervisor = iter.next();
-            VMTemplateVO template = templateDao.findSystemVMReadyTemplate(zoneId, hypervisor);
-            if (template == null && !iter.hasNext()) {
-                throw new CloudRuntimeException(String.format("Unable to find the systemvm template for %s or it was not downloaded in %s.", hypervisor.toString(), zone.toString()));
-            }
+        for (final Iterator<VMTemplateVO> iter = templates.iterator(); iter.hasNext();) {
+            VMTemplateVO template = iter.next();
 
             LaunchPermissionVO existingPermission = launchPermissionDao.findByTemplateAndAccount(template.getId(), owner.getId());
             if (existingPermission == null) {
@@ -222,6 +217,21 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         return null;
     }
 
+    List<VMTemplateVO> creationTemplates(long zoneId, Set<String> legacyTemplateUuids) {
+        List<Hypervisor.HypervisorType> hypervisors = resourceMgr.getSupportedHypervisorTypes(zoneId, false, null);
+        Map<Hypervisor.HypervisorType, VMTemplateVO> templatesByHypervisor = new LinkedHashMap<>();
+        for (VMTemplateVO template : templateDao.listReadySystemVMTemplates(zoneId)) {
+            Hypervisor.HypervisorType hypervisor = template.getHypervisorType();
+            if (hypervisors.contains(hypervisor) && !legacyTemplateUuids.contains(template.getUuid().toLowerCase(Locale.ROOT))) {
+                templatesByHypervisor.putIfAbsent(hypervisor, template);
+            }
+        }
+        if (templatesByHypervisor.isEmpty()) {
+            throw new InvalidParameterValueException("A ready System VM template that supports Storage Service is required to create a shared filesystem in this zone.");
+        }
+        return new ArrayList<>(templatesByHypervisor.values());
+    }
+
     @Override
     public void checkPrerequisites(DataCenter zone, Long serviceOfferingId) {
         ServiceOffering serviceOffering = serviceOfferingDao.findById(serviceOfferingId);
@@ -243,6 +253,12 @@ public class StorageVmSharedFSLifeCycle implements SharedFSLifeCycle {
         if (!serviceOffering.isOfferHA()) {
             throw new InvalidParameterValueException("Service offering's should be HA enabled");
         }
+    }
+
+    @Override
+    public void checkCreatePrerequisites(DataCenter zone, Long serviceOfferingId) {
+        checkPrerequisites(zone, serviceOfferingId);
+        creationTemplates(zone.getId(), SharedFS.legacyTemplateUuids());
     }
 
     @Override

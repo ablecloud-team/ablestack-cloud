@@ -17,10 +17,14 @@
 
 package org.apache.cloudstack.storage.sharedfs.query.dao;
 
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import javax.inject.Inject;
 
@@ -35,14 +39,19 @@ import com.cloud.api.ApiDBUtils;
 import com.cloud.network.dao.NetworkDao;
 import com.cloud.network.dao.NetworkVO;
 import com.cloud.storage.Storage;
+import com.cloud.storage.VMTemplateVO;
 import com.cloud.storage.VolumeStats;
+import com.cloud.storage.dao.VMTemplateDao;
 import com.cloud.user.VmDiskStatisticsVO;
 import com.cloud.user.dao.VmDiskStatisticsDao;
 import com.cloud.utils.db.GenericDaoBase;
 import com.cloud.utils.db.SearchBuilder;
 import com.cloud.utils.db.SearchCriteria;
 import com.cloud.vm.NicVO;
+import com.cloud.vm.UserVmManager;
+import com.cloud.vm.UserVmVO;
 import com.cloud.vm.dao.NicDao;
+import com.cloud.vm.dao.UserVmDao;
 
 public class SharedFSJoinDaoImpl extends GenericDaoBase<SharedFSJoinVO, Long> implements SharedFSJoinDao {
 
@@ -54,6 +63,12 @@ public class SharedFSJoinDaoImpl extends GenericDaoBase<SharedFSJoinVO, Long> im
 
     @Inject
     private VmDiskStatisticsDao vmDiskStatsDao;
+
+    @Inject
+    private UserVmDao userVmDao;
+
+    @Inject
+    private VMTemplateDao templateDao;
 
     private final SearchBuilder<SharedFSJoinVO> fsSearch;
     private final SearchBuilder<SharedFSJoinVO> fsIdInSearch;
@@ -78,6 +93,40 @@ public class SharedFSJoinDaoImpl extends GenericDaoBase<SharedFSJoinVO, Long> im
     }
 
     @Override
+    public boolean isLegacyNfsVm(Long vmId) {
+        if (vmId == null || vmId <= 0) {
+            return false;
+        }
+        UserVmVO vm = userVmDao.findByIdIncludingRemoved(vmId);
+        if (vm == null || !UserVmManager.SHAREDFSVM.equals(vm.getUserVmType())) {
+            return false;
+        }
+        if (hasLegacyNfsBootstrap(vm.getUserData())) {
+            return true;
+        }
+        Set<String> legacyTemplates = SharedFS.legacyTemplateUuids();
+        if (legacyTemplates.isEmpty()) {
+            return false;
+        }
+        VMTemplateVO template = templateDao.findByIdIncludingRemoved(vm.getTemplateId());
+        return template != null && legacyTemplates.contains(template.getUuid().toLowerCase(Locale.ROOT));
+    }
+
+    static boolean hasLegacyNfsBootstrap(String userData) {
+        if (StringUtils.isBlank(userData)) {
+            return false;
+        }
+        try {
+            String cloudConfig = new String(Base64.getDecoder().decode(userData.trim()), StandardCharsets.UTF_8);
+            return cloudConfig.contains("/usr/local/bin/sharedfs/create-shared-filesystem")
+                    && cloudConfig.contains("/etc/exports")
+                    && cloudConfig.contains("systemctl enable nfs-kernel-server");
+        } catch (IllegalArgumentException invalidUserData) {
+            return false;
+        }
+    }
+
+    @Override
     public SharedFSResponse newSharedFSResponse(ResponseObject.ResponseView view, SharedFSJoinVO sharedFS) {
         SharedFSResponse response = new SharedFSResponse();
         response.setId(sharedFS.getUuid());
@@ -86,7 +135,8 @@ public class SharedFSJoinDaoImpl extends GenericDaoBase<SharedFSJoinVO, Long> im
         response.setState(sharedFS.getState().toString());
         response.setProvider(sharedFS.getProvider());
         response.setFilesystem(sharedFS.getFsType().toString());
-        response.setNetworkMode(sharedFS.getNetworkMode().toString());
+        SharedFS.NetworkMode networkMode = sharedFS.getNetworkMode();
+        response.setNetworkMode((networkMode == null ? SharedFS.NetworkMode.DHCP : networkMode).toString());
         response.setIpAddress(sharedFS.getIpAddress());
         if (StringUtils.isNotBlank(sharedFS.getIpAddress()) && StringUtils.contains(sharedFS.getCidr(), "/")) {
             response.setIpCidr(sharedFS.getIpAddress() + sharedFS.getCidr().substring(sharedFS.getCidr().indexOf('/')));
@@ -101,6 +151,7 @@ public class SharedFSJoinDaoImpl extends GenericDaoBase<SharedFSJoinVO, Long> im
         response.setZoneName(sharedFS.getZoneName());
 
         response.setVirtualMachineId(sharedFS.getInstanceUuid());
+        response.setLegacyNfs(isLegacyNfsVm(sharedFS.getInstanceId()));
         if (sharedFS.getInstanceState() != null) {
             response.setVirtualMachineState(sharedFS.getInstanceState().toString());
         }

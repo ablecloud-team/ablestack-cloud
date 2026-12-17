@@ -17,7 +17,7 @@
   under the License.
 -->
 <template>
-  <a-spin :spinning="storageService.initialLoading">
+  <a-spin :spinning="hasStorageServiceApi && storageService.initialLoading">
     <a-tabs
       class="storage-service-tabs"
       :activeKey="currentTab"
@@ -49,6 +49,20 @@
             </dl>
           </template>
         </div>
+      </a-tab-pane>
+
+      <a-tab-pane v-if="legacyNfs" :tab="$t('label.access')" key="access">
+        <h3>{{ $t('label.mount.sharedfs') }}</h3>
+        <a-empty v-if="legacyMountNics.length === 0" />
+        <a-space v-else direction="vertical" class="storage-service">
+          <a-card v-for="nic in legacyMountNics" :key="nic.id">
+            <template #title>
+              <router-link :to="{ path: '/guestnetwork/' + nic.networkid }">{{ nic.networkname }}</router-link>
+            </template>
+            <p><code>mount -t nfs {{ nic.ipaddress }}:{{ resource.path }} &lt;local_mount_path&gt;</code></p>
+            <p><code>showmount -e {{ nic.ipaddress }}</code></p>
+          </a-card>
+        </a-space>
       </a-tab-pane>
 
       <a-tab-pane v-if="hasStorageServiceApi" tab="NFS" key="nfs">
@@ -1307,6 +1321,7 @@
     </a-tabs>
 
     <a-modal
+v-if="!legacyNfs"
 :visible="actionModal.visible"
 :title="actionModalTitle"
 :confirmLoading="actionModal.loading"
@@ -2745,8 +2760,14 @@ export default {
     }
   },
   computed: {
+    legacyNfs () {
+      return this.resource.legacynfs === true
+    },
+    legacyMountNics () {
+      return this.resource.path ? (this.resource.nic || []).filter(nic => nic.ipaddress) : []
+    },
     hasStorageServiceApi () {
-      return 'listStorageServiceInstances' in this.$store.getters.apis
+      return !this.legacyNfs && 'listStorageServiceInstances' in this.$store.getters.apis
     },
     storageIdentityDriftProtocols () {
       return (this.storageService.protocols || []).filter(protocol =>
@@ -4473,6 +4494,19 @@ export default {
       handler (newData, oldData) {
         if (newData !== oldData) {
           this.dataResource = newData
+          if (newData.id !== oldData?.id || newData.legacynfs !== oldData?.legacynfs) {
+            this.storageRefreshGeneration++
+            this.closeActionModal()
+            this.clearStorageServiceRuntime()
+            Object.assign(this.storageService, {
+              instance: null,
+              loading: false,
+              initialLoading: false,
+              refreshing: false,
+              loaded: false
+            })
+            this.setCurrentTab()
+          }
           this.initStorageDefaults()
           this.fetchData()
         }
@@ -4622,7 +4656,12 @@ export default {
       return pairs.map(pair => `\\\\${String(pair.ip || '').trim() || '<service-ip>'}\\${name}`).join(', ')
     },
     setCurrentTab () {
-      const tab = this.$route.query.tab ? this.$route.query.tab : 'details'
+      let tab = this.$route.query.tab || 'details'
+      if (this.isStorageProtocolTab(tab) && this.legacyNfs) {
+        tab = 'access'
+      } else if (tab === 'access' && !this.legacyNfs) {
+        tab = 'details'
+      }
       this.currentTab = tab
       this.protocolWideLayout = this.isStorageProtocolTab(tab) && this.$route.query.wide === 'true'
       this.emitWideLayout()
@@ -4716,6 +4755,9 @@ export default {
     fetchData () {
       this.fetchInstances()
       this.fetchVolumes()
+      if (this.legacyNfs) {
+        return
+      }
       this.fetchAvailableVolumes()
       this.fetchDiskOfferings()
       this.fetchStoragePools()
@@ -4813,13 +4855,17 @@ export default {
       this.storageService.initialLoading = initialLoad
       this.storageService.refreshing = !initialLoad
       const refreshGeneration = ++this.storageRefreshGeneration
+      const vmId = this.resource.virtualmachineid
       try {
         const params = {
           zoneid: this.resource.zoneid,
           listall: true
         }
         const instances = await this.listApi('listStorageServiceInstances', params, 'storageserviceinstance')
-        const instance = instances.find(item => item.virtualmachineid === this.resource.virtualmachineid) || null
+        if (refreshGeneration !== this.storageRefreshGeneration) {
+          return
+        }
+        const instance = instances.find(item => item.virtualmachineid === vmId) || null
         if (!instance) {
           Object.assign(this.storageService, {
             instance: null,
@@ -4883,11 +4929,15 @@ export default {
           loaded: true
         })
       } catch (error) {
-        this.$notifyError(error)
+        if (refreshGeneration === this.storageRefreshGeneration) {
+          this.$notifyError(error)
+        }
       } finally {
-        this.storageService.loading = false
-        this.storageService.initialLoading = false
-        this.storageService.refreshing = false
+        if (refreshGeneration === this.storageRefreshGeneration) {
+          this.storageService.loading = false
+          this.storageService.initialLoading = false
+          this.storageService.refreshing = false
+        }
       }
     },
     clearStorageServiceRuntime () {

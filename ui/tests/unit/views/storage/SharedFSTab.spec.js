@@ -17,6 +17,41 @@
 
 import SharedFSTab from '@/views/storage/SharedFSTab'
 
+describe('SharedFSTab legacy management', () => {
+  it('uses the existing NFS access tab for a legacy resource even when protocol APIs are available', () => {
+    const context = {
+      resource: { legacynfs: true, path: '/export', nic: [{ id: 'nic', ipaddress: '192.0.2.10' }, { id: 'offline' }] },
+      $store: { getters: { apis: { listStorageServiceInstances: {} } } },
+      $route: { query: { tab: 'nfs', wide: 'true' } },
+      isStorageProtocolTab: SharedFSTab.methods.isStorageProtocolTab,
+      emitWideLayout: jest.fn()
+    }
+    context.legacyNfs = SharedFSTab.computed.legacyNfs.call(context)
+    SharedFSTab.methods.setCurrentTab.call(context)
+
+    expect(SharedFSTab.computed.hasStorageServiceApi.call(context)).toBe(false)
+    expect(SharedFSTab.computed.legacyMountNics.call(context)).toEqual([context.resource.nic[0]])
+    expect(context.currentTab).toBe('access')
+    expect(context.protocolWideLayout).toBe(false)
+  })
+
+  it('keeps the current protocol tabs for modern resources', () => {
+    const context = {
+      resource: { legacynfs: false },
+      $store: { getters: { apis: { listStorageServiceInstances: {} } } },
+      $route: { query: { tab: 'smb', wide: 'true' } },
+      isStorageProtocolTab: SharedFSTab.methods.isStorageProtocolTab,
+      emitWideLayout: jest.fn()
+    }
+    context.legacyNfs = SharedFSTab.computed.legacyNfs.call(context)
+    SharedFSTab.methods.setCurrentTab.call(context)
+
+    expect(SharedFSTab.computed.hasStorageServiceApi.call(context)).toBe(true)
+    expect(context.currentTab).toBe('smb')
+    expect(context.protocolWideLayout).toBe(true)
+  })
+})
+
 describe('SharedFSTab protocol listener inventory', () => {
   it('uses API effective endpoints for wildcard listeners', () => {
     const context = {

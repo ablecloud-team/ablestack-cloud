@@ -105,6 +105,7 @@ import org.apache.cloudstack.framework.config.Configurable;
 import org.apache.cloudstack.storage.sharedfs.SharedFS;
 import org.apache.cloudstack.storage.sharedfs.SharedFSVO;
 import org.apache.cloudstack.storage.sharedfs.dao.SharedFSDao;
+import org.apache.cloudstack.storage.sharedfs.query.dao.SharedFSJoinDao;
 import org.apache.cloudstack.storage.dataservice.dao.StorageAccessRuleDao;
 import org.apache.cloudstack.storage.dataservice.dao.StorageBlockTargetDao;
 import org.apache.cloudstack.storage.dataservice.dao.StorageFileShareDao;
@@ -195,6 +196,8 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
     private StorageAccessRuleDao storageAccessRuleDao;
     @Inject
     private SharedFSDao sharedFSDao;
+    @Inject
+    private SharedFSJoinDao sharedFSJoinDao;
     @Inject
     private StorageServiceGuestCommandDispatcher guestCommandDispatcher;
     @Inject
@@ -323,7 +326,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
 
         final List<StorageServiceInstanceResponse> responses = new ArrayList<>();
         for (final StorageServiceInstanceVO instance : instances) {
-            if (cmd.getName() != null && !cmd.getName().equals(instance.getName())) {
+            if ((cmd.getName() != null && !cmd.getName().equals(instance.getName())) || isLegacySharedFS(instance)) {
                 continue;
             }
             responses.add(createInstanceResponse(instance));
@@ -1236,8 +1239,8 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             throw new InvalidParameterValueException("Only Storage Service data backing volumes can be resized");
         }
         final long currentSizeGiB = bytesToGiBRoundUp(volume.getSize());
-        if (cmd.getSize() <= currentSizeGiB) {
-            throw new InvalidParameterValueException("New backing volume size must be greater than the current size (" + currentSizeGiB + " GiB)");
+        if (cmd.getSize() < currentSizeGiB) {
+            throw new InvalidParameterValueException("Backing volume size must be at least the current size (" + currentSizeGiB + " GiB)");
         }
         final Set<StorageServiceInstance.Protocol> affectedProtocols = findProtocolsForBackingVolume(instance, volume.getId());
         if (affectedProtocols.isEmpty()) {
@@ -1250,8 +1253,13 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             throw new InvalidParameterValueException("Requested backing volume size is too large");
         }
 
-        resizeBackingVolume(volume.getId(), cmd.getSize());
-        final VolumeVO resizedVolume = requireVolume(volume.getId());
+        final VolumeVO resizedVolume;
+        if (volume.getSize() == null || volume.getSize() < expectedSizeBytes) {
+            resizeBackingVolume(volume.getId(), cmd.getSize());
+            resizedVolume = requireVolume(volume.getId());
+        } else {
+            resizedVolume = volume;
+        }
         if (resizedVolume.getSize() == null || resizedVolume.getSize() < expectedSizeBytes) {
             throw new CloudRuntimeException("Backing volume resize did not persist the requested size for volume " + volume.getUuid());
         }
@@ -1275,6 +1283,10 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         payload.addProperty("volumeUuid", volume.getUuid());
         payload.addProperty("volumeName", volume.getName());
         payload.addProperty("volumeSizeBytes", volume.getSize());
+        final String knownMountRoot = findKnownFileShareVolumeMountRoot(instance, volume.getId());
+        if (StringUtils.isNotBlank(knownMountRoot)) {
+            payload.addProperty("mountPath", knownMountRoot);
+        }
         final StorageServiceGuestCommandResult result = guestCommandDispatcher.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
                 "volume rescan", GSON.toJson(payload), StorageServiceInstance.StorageServiceCommandTimeout.value(), Collections.emptySet()));
         if (!result.isSuccess()) {
@@ -2726,6 +2738,10 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             final Long volumeSizeGb, final Long quotaBytes) {
         final VolumeVO volume = requireVolume(share.getVolumeId());
         final JsonObject payload = createFileShareVolumePayload(instance, share, volume);
+        final String knownMountRoot = findKnownFileShareVolumeMountRoot(instance, volume.getId());
+        if (StringUtils.isNotBlank(knownMountRoot)) {
+            payload.addProperty("path", knownMountRoot);
+        }
         if (volumeSizeGb != null) {
             payload.addProperty("volumeSizeGb", volumeSizeGb);
         }
@@ -3251,10 +3267,15 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             throw new InvalidParameterValueException("Storage Service instance id is required");
         }
         final StorageServiceInstanceVO instance = storageServiceInstanceDao.findById(id);
-        if (instance == null) {
+        if (instance == null || isLegacySharedFS(instance)) {
             throw new InvalidParameterValueException("Unable to find Storage Service instance with id " + id);
         }
         return instance;
+    }
+
+    private boolean isLegacySharedFS(StorageServiceInstanceVO instance) {
+        return SharedFS.STORAGE_SERVICE_PROVIDER.equals(instance.getProvider())
+                && sharedFSJoinDao.isLegacyNfsVm(instance.getVmId());
     }
 
     protected StorageFileShareVO requireFileShare(final Long id) {

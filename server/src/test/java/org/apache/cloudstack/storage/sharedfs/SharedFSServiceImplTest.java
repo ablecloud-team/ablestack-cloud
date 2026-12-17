@@ -44,6 +44,7 @@ import org.apache.cloudstack.storage.sharedfs.dao.SharedFSDao;
 import org.apache.cloudstack.storage.sharedfs.query.dao.SharedFSJoinDao;
 import org.apache.cloudstack.storage.sharedfs.query.vo.SharedFSJoinVO;
 import org.apache.cloudstack.storage.dataservice.StorageServiceGuestCommandDispatcher;
+import org.apache.cloudstack.storage.dataservice.StorageServiceGuestCommandResult;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -228,6 +229,7 @@ public class SharedFSServiceImplTest {
         Pair<Long, Long> result = new Pair<>(s_volumeId, s_vmId);
         when(lifeCycle.deploySharedFS(sharedFS, s_networkId, s_diskOfferingId, s_storageId, s_size, s_minIops, s_maxIops)).thenReturn(result);
         when(sharedFSDao.update(sharedFS.getId(), sharedFS)).thenReturn(true);
+        when(guestCommandDispatcher.dispatch(any())).thenReturn(new StorageServiceGuestCommandResult(true, null, "{}"));
 
         Assert.assertEquals(sharedFSServiceImpl.deploySharedFS(cmd), sharedFS);
         Assert.assertEquals(Optional.ofNullable(sharedFS.getVmId()), Optional.ofNullable(s_vmId));
@@ -246,6 +248,21 @@ public class SharedFSServiceImplTest {
 
         Assert.assertThrows(CloudRuntimeException.class, () -> sharedFSServiceImpl.deploySharedFS(cmd));
         verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.OperationFailed, null, sharedFSDao);
+        verify(_stateMachine, never()).transitTo(sharedFS, SharedFS.Event.OperationSucceeded, null, sharedFSDao);
+    }
+
+    @Test
+    public void testNewSharedFSDoesNotBecomeReadyWithoutTheStorageServiceRuntime() throws Exception {
+        CreateSharedFSCmd cmd = getMockCreateSharedFSCmd();
+        SharedFSVO sharedFS = getMockSharedFS();
+        when(sharedFSDao.findById(0L)).thenReturn(sharedFS);
+        when(lifeCycle.deploySharedFS(sharedFS, s_networkId, s_diskOfferingId, s_storageId, s_size, s_minIops, s_maxIops))
+                .thenReturn(new Pair<>(s_volumeId, s_vmId));
+        when(guestCommandDispatcher.dispatch(any())).thenReturn(new StorageServiceGuestCommandResult(false, "runtime missing", null));
+
+        CloudRuntimeException error = Assert.assertThrows(CloudRuntimeException.class, () -> sharedFSServiceImpl.deploySharedFS(cmd));
+        Assert.assertTrue(error.getMessage().contains("runtime missing"));
+        verify(_stateMachine).transitTo(sharedFS, SharedFS.Event.OperationFailed, null, sharedFSDao);
         verify(_stateMachine, never()).transitTo(sharedFS, SharedFS.Event.OperationSucceeded, null, sharedFSDao);
     }
 
@@ -282,6 +299,7 @@ public class SharedFSServiceImplTest {
         when(networkModel.areServicesSupportedInNetwork(s_networkId, Network.Service.UserData)).thenReturn(true);
 
         sharedFSServiceImpl.allocSharedFS(cmd);
+        verify(lifeCycle).checkCreatePrerequisites(zone, s_serviceOfferingId);
         Assert.assertEquals(Optional.ofNullable(sharedFS.getAccountId()), Optional.ofNullable(s_ownerId));
         Assert.assertEquals(Optional.ofNullable(sharedFS.getDataCenterId()), Optional.ofNullable(s_zoneId));
         Assert.assertEquals(Optional.ofNullable(sharedFS.getServiceOfferingId()), Optional.ofNullable(s_serviceOfferingId));
@@ -639,6 +657,8 @@ public class SharedFSServiceImplTest {
         when(lifeCycle.changeSharedFSServiceOffering(sharedFS, newServiceOfferingId)).thenReturn(true);
 
         sharedFSServiceImpl.changeSharedFSServiceOffering(cmd);
+        verify(lifeCycle).checkPrerequisites(zone, newServiceOfferingId);
+        verify(lifeCycle, never()).checkCreatePrerequisites(zone, newServiceOfferingId);
         Assert.assertEquals(Optional.ofNullable(sharedFS.getServiceOfferingId()), Optional.ofNullable(newServiceOfferingId));
     }
 

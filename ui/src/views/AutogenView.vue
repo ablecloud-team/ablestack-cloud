@@ -1349,6 +1349,7 @@ export default {
           key: key,
           title: this.$t('label.' + String(title).toLowerCase()),
           dataIndex: key,
+          required: columnKey.required === true,
           sorter: sorter
         })
         this.selectedColumns.push(key)
@@ -2171,7 +2172,7 @@ export default {
         }
       }
 
-      this.columns = this.allColumns.filter(x => this.selectedColumns.includes(x.dataIndex))
+      this.columns = this.allColumns.filter(column => column.required || this.selectedColumns.includes(column.dataIndex))
       const filterColumn = {
         key: 'filtercolumn',
         dataIndex: 'filtercolumn',

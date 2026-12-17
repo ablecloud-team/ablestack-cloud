@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.apache.cloudstack.api.ApiCommandResourceType;
 import org.apache.cloudstack.api.BaseCmd;
@@ -80,7 +81,6 @@ import com.cloud.user.AccountManager;
 import com.cloud.uservm.UserVm;
 import com.cloud.utils.FileUtil;
 import com.cloud.utils.Pair;
-import com.cloud.utils.exception.CloudRuntimeException;
 import com.cloud.vm.UserVmManager;
 import com.cloud.vm.UserVmService;
 import com.cloud.vm.UserVmVO;
@@ -179,7 +179,7 @@ public class StorageVmSharedFSLifeCycleTest {
     }
 
     @Test
-    public void testCheckPrerequisites() {
+    public void testOnlyCreationRequiresAReadyTemplate() {
         DataCenterVO zone = mock(DataCenterVO.class);
         when(zone.getId()).thenReturn(s_zoneId);
         ServiceOfferingVO serviceOfferingVO = mock(ServiceOfferingVO.class);
@@ -187,7 +187,35 @@ public class StorageVmSharedFSLifeCycleTest {
         when(serviceOfferingVO.getRamSize()).thenReturn(1024);
         when(serviceOfferingVO.isOfferHA()).thenReturn(true);
         when(serviceOfferingDao.findById(s_serviceOfferingId)).thenReturn(serviceOfferingVO);
+        when(resourceMgr.getSupportedHypervisorTypes(s_zoneId, false, null)).thenReturn(List.of(Hypervisor.HypervisorType.KVM));
+        when(templateDao.listReadySystemVMTemplates(s_zoneId)).thenReturn(List.of());
+
         lifeCycle.checkPrerequisites(zone, s_serviceOfferingId);
+        Assert.assertThrows(InvalidParameterValueException.class,
+                () -> lifeCycle.checkCreatePrerequisites(zone, s_serviceOfferingId));
+
+        VMTemplateVO current = readyTemplate("current");
+        when(templateDao.listReadySystemVMTemplates(s_zoneId)).thenReturn(List.of(current));
+        lifeCycle.checkCreatePrerequisites(zone, s_serviceOfferingId);
+    }
+
+    @Test
+    public void testCreationSkipsLegacyTemplates() {
+        VMTemplateVO legacy = readyTemplate("legacy");
+        VMTemplateVO current = readyTemplate("current");
+        when(resourceMgr.getSupportedHypervisorTypes(s_zoneId, false, null)).thenReturn(List.of(Hypervisor.HypervisorType.KVM));
+        when(templateDao.listReadySystemVMTemplates(s_zoneId)).thenReturn(List.of(legacy, current));
+
+        Assert.assertEquals(List.of(current), lifeCycle.creationTemplates(s_zoneId, Set.of("legacy")));
+        Assert.assertThrows(InvalidParameterValueException.class,
+                () -> lifeCycle.creationTemplates(s_zoneId, Set.of("legacy", "current")));
+    }
+
+    private VMTemplateVO readyTemplate(String uuid) {
+        VMTemplateVO template = mock(VMTemplateVO.class);
+        when(template.getHypervisorType()).thenReturn(Hypervisor.HypervisorType.KVM);
+        when(template.getUuid()).thenReturn(uuid);
+        return template;
     }
 
     @Test
@@ -263,8 +291,8 @@ public class StorageVmSharedFSLifeCycleTest {
         ServiceOfferingVO serviceOffering = mock(ServiceOfferingVO.class);
         when(serviceOfferingDao.findById(s_serviceOfferingId)).thenReturn(serviceOffering);
 
-        VMTemplateVO template = mock(VMTemplateVO.class);
-        when(templateDao.findSystemVMReadyTemplate(s_zoneId, Hypervisor.HypervisorType.KVM)).thenReturn(template);
+        VMTemplateVO template = readyTemplate("current");
+        when(templateDao.listReadySystemVMTemplates(s_zoneId)).thenReturn(List.of(template));
         when(template.getId()).thenReturn(s_templateId);
 
         return sharedFS;
@@ -317,7 +345,7 @@ public class StorageVmSharedFSLifeCycleTest {
          Assert.assertEquals(Optional.ofNullable(result.second()), Optional.ofNullable(s_vmId));
     }
 
-    @Test(expected = CloudRuntimeException.class)
+    @Test(expected = InvalidParameterValueException.class)
     public void testDeploySharedFSHypervisorNotFound() throws ResourceUnavailableException, InsufficientCapacityException, ResourceAllocationException, IOException, OperationTimedoutException {
         SharedFS sharedFS = mock(SharedFS.class);
         when(sharedFS.getDataCenterId()).thenReturn(s_zoneId);
@@ -332,7 +360,7 @@ public class StorageVmSharedFSLifeCycleTest {
         lifeCycle.deploySharedFS(sharedFS, s_networkId, s_diskOfferingId, s_storageId, s_size, s_minIops, s_maxIops);
     }
 
-    @Test(expected = CloudRuntimeException.class)
+    @Test(expected = InvalidParameterValueException.class)
     public void testDeploySharedFSTemplateNotFound() throws ResourceUnavailableException, InsufficientCapacityException, ResourceAllocationException, IOException, OperationTimedoutException {
         SharedFS sharedFS = mock(SharedFS.class);
         when(sharedFS.getDataCenterId()).thenReturn(s_zoneId);
@@ -346,7 +374,6 @@ public class StorageVmSharedFSLifeCycleTest {
         when(dataCenterDao.findById(s_zoneId)).thenReturn(zone);
         when(resourceMgr.getSupportedHypervisorTypes(s_zoneId, false, null)).thenReturn(List.of(Hypervisor.HypervisorType.KVM));
 
-        when(templateDao.findSystemVMReadyTemplate(s_zoneId, Hypervisor.HypervisorType.KVM)).thenReturn(null);
         lifeCycle.deploySharedFS(sharedFS, s_networkId, s_diskOfferingId, s_storageId, s_size, s_minIops, s_maxIops);
     }
 

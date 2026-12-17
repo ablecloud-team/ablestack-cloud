@@ -60,6 +60,10 @@ public class SharedFSResponse extends BaseResponseWithTagInformation implements 
     @Param(description = "ID of the storage fs vm")
     private String virtualMachineState;
 
+    @SerializedName("legacynfs")
+    @Param(description = "whether this existing shared filesystem uses legacy NFS management")
+    private Boolean legacyNfs;
+
     @SerializedName(ApiConstants.VOLUME_NAME)
     @Param(description = "name of the storage fs data volume")
     private String volumeName;
@@ -268,6 +272,10 @@ public class SharedFSResponse extends BaseResponseWithTagInformation implements 
 
     public void setVirtualMachineId(String virtualMachineId) {
         this.virtualMachineId = virtualMachineId;
+    }
+
+    public void setLegacyNfs(boolean legacyNfs) {
+        this.legacyNfs = legacyNfs;
     }
 
     public void setState(String state) {
