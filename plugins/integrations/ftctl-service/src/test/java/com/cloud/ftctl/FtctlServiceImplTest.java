@@ -235,6 +235,13 @@ public class FtctlServiceImplTest {
             return null;
         }).when(vmInstanceDetailsDao).removeDetail(Mockito.anyLong(), Mockito.anyString());
 
+        Mockito.lenient().when(vmInstanceDetailsDao.update(Mockito.anyLong(), Mockito.any(VMInstanceDetailVO.class)))
+                .thenAnswer(invocation -> {
+                    VMInstanceDetailVO detail = invocation.getArgument(1);
+                    vmDetails.put(detail.getResourceId() + ":" + detail.getName(), detail.getValue());
+                    return true;
+                });
+
         Mockito.lenient().when(vmInstanceDetailsDao.findDetail(Mockito.anyLong(), Mockito.anyString())).thenAnswer(invocation -> {
             Long vmId = invocation.getArgument(0);
             String key = invocation.getArgument(1);
@@ -242,9 +249,7 @@ public class FtctlServiceImplTest {
             if (value == null) {
                 return null;
             }
-            VMInstanceDetailVO detail = Mockito.mock(VMInstanceDetailVO.class);
-            Mockito.when(detail.getValue()).thenReturn(value);
-            return detail;
+            return new VMInstanceDetailVO(vmId, key, value, false);
         });
 
         Mockito.lenient().when(hostDetailsDao.findDetail(Mockito.anyLong(), Mockito.anyString())).thenAnswer(invocation -> {
@@ -641,6 +646,7 @@ public class FtctlServiceImplTest {
         Mockito.lenient().when(ftctlProtectionDao.findActiveByPrimaryVmId(101L)).thenReturn(protection);
         UserVmVO peerVm = Mockito.mock(UserVmVO.class);
         Mockito.lenient().when(peerVm.getInstanceName()).thenReturn("peer-vm");
+        Mockito.lenient().when(peerVm.getId()).thenReturn(102L);
         Mockito.when(peerVm.getHostId()).thenReturn(202L);
         Mockito.when(userVmDao.findById(102L)).thenReturn(peerVm);
 
@@ -692,6 +698,14 @@ public class FtctlServiceImplTest {
         Assert.assertEquals("primary", protection.getActiveSide());
     }
 
+    private MockedStatic<DbUtil> mockAutomaticFenceLock() {
+        String name = "ftctl.vm.fence.101";
+        MockedStatic<DbUtil> locks = Mockito.mockStatic(DbUtil.class);
+        locks.when(() -> DbUtil.getGlobalLock(Mockito.eq(name), Mockito.anyInt())).thenReturn(true);
+        locks.when(() -> DbUtil.releaseGlobalLock(name)).thenReturn(true);
+        return locks;
+    }
+
     @Test
     public void testAutomaticFtPromotionUsesPeerAndRetainsSecondaryAuthority() throws Exception {
         FtctlProtectionVO protection = prepareAutomaticFtPromotion();
@@ -715,9 +729,11 @@ public class FtctlServiceImplTest {
             return new FtctlActionAnswer(command, true, "OK", FtctlActionCommand.Action.FAILOVER, "ok", 0, payload.toString());
         });
 
-        ftctlService.reconcileCloudManagedFailovers();
-        ftctlService.reconcileCloudManagedFailovers();
-        ftctlService.reconcileCloudManagedFailovers();
+        try (MockedStatic<DbUtil> ignored = mockAutomaticFenceLock()) {
+            ftctlService.reconcileCloudManagedFailovers();
+            ftctlService.reconcileCloudManagedFailovers();
+            ftctlService.reconcileCloudManagedFailovers();
+        }
         Mockito.verify(agentManager, Mockito.times(1)).send(Mockito.eq(202L), Mockito.any(Command.class));
 
         FtctlStatusAnswer stale = new FtctlStatusAnswer(new FtctlStatusCommand("vm-name"), true, "OK",
@@ -753,6 +769,7 @@ public class FtctlServiceImplTest {
         com.google.gson.JsonObject fence = new com.google.gson.JsonObject();
         fence.addProperty("state", "vm_stopped_fenced");
         fence.addProperty("method", "libvirt_hook");
+        fence.addProperty("fence_id", "hook-fence-1");
         fence.addProperty("generation", generation);
         fence.addProperty("source_host_uuid", "source-host-uuid");
         fence.addProperty("source_vm_uuid", "other-vm");
@@ -761,20 +778,47 @@ public class FtctlServiceImplTest {
         ftctlService.reconcileCloudManagedFailovers();
         Mockito.verify(agentManager, Mockito.never()).send(Mockito.eq(202L), Mockito.any(Command.class));
 
+        Mockito.when(userVm.getState()).thenReturn(VirtualMachine.State.Stopped);
         fence.addProperty("source_vm_uuid", "vm-uuid");
+        List<String> promotionRequests = new ArrayList<>();
         Mockito.when(agentManager.send(Mockito.eq(202L), Mockito.any(Command.class))).thenAnswer(invocation -> {
             FtctlActionCommand command = invocation.getArgument(1);
             com.google.gson.JsonObject reply = JsonParser.parseString(
                     command.getContextParam(FtctlActionCommand.FT_TARGET_PROMOTION_REQUEST)).getAsJsonObject();
             Assert.assertEquals(fence, reply.getAsJsonObject("fence"));
+            promotionRequests.add(reply.get("operation_id").getAsString());
+            if (promotionRequests.size() == 1) {
+                return null;
+            }
             reply.addProperty("result", "ok");
             reply.addProperty("active_side", "secondary");
             reply.addProperty("transport_state", "colo_failover");
             return new FtctlActionAnswer(command, true, "OK", command.getAction(), "ok", 0, reply.toString());
         });
-        ftctlService.reconcileCloudManagedFailovers();
-        ftctlService.reconcileCloudManagedFailovers();
-        Mockito.verify(agentManager, Mockito.times(1)).send(Mockito.eq(202L), Mockito.any(Command.class));
+        try (MockedStatic<DbUtil> ignored = mockAutomaticFenceLock()) {
+            fence.addProperty("generation", generation + "-stale");
+            Assert.assertEquals("attention_required", ftctlService.confirmFtctlFence(101L).getFenceOutcome());
+            Mockito.verify(agentManager, Mockito.never()).send(Mockito.eq(202L), Mockito.any(Command.class));
+
+            fence.addProperty("generation", generation);
+            FtctlActionResponse pending = ftctlService.confirmFtctlFence(101L);
+            Assert.assertEquals("automatic_in_progress", pending.getFenceOutcome());
+            Assert.assertNotNull(pending.getFenceOperationId());
+            Assert.assertEquals(pending.getFenceOperationId(), ftctlService.confirmFtctlFence(101L).getFenceOperationId());
+            ftctlService.reconcileCloudManagedFailovers();
+            FtctlActionResponse unconfirmed = ftctlService.confirmFtctlFence(101L);
+            Assert.assertEquals("attention_required", unconfirmed.getFenceOutcome());
+            Assert.assertEquals(pending.getFenceOperationId(), unconfirmed.getFenceOperationId());
+            ftctlService.reconcileCloudManagedFailovers();
+            ftctlService.reconcileCloudManagedFailovers();
+            FtctlActionResponse completed = ftctlService.confirmFtctlFence(101L);
+            Assert.assertEquals("automatic_completed", completed.getFenceOutcome());
+            Assert.assertEquals(pending.getFenceOperationId(), completed.getFenceOperationId());
+            Assert.assertEquals(List.of(pending.getFenceOperationId(), pending.getFenceOperationId()), promotionRequests);
+        }
+        Mockito.verify(agentManager, Mockito.times(2)).send(Mockito.eq(202L), Mockito.any(Command.class));
+        Mockito.verify(userVmManager, Mockito.never()).startVirtualMachine(Mockito.anyLong(), Mockito.<Long>any(),
+                Mockito.<Map<VirtualMachineProfile.Param, Object>>any(), Mockito.<String>any());
         Assert.assertEquals("secondary", protection.getActiveSide());
         Assert.assertEquals("vm-fenced", protection.getFencingState());
     }

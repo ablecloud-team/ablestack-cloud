@@ -66,6 +66,22 @@ public class FtctlActionResponse extends BaseResponse {
     @Param(description = "the current FTCTL admin state after action execution")
     private String adminState;
 
+    @SerializedName("fenceoutcome")
+    @Param(description = "Outcome of reconciling FT fence confirmation with automatic promotion")
+    private String fenceOutcome;
+
+    @SerializedName("fencegeneration")
+    @Param(description = "Protection generation used to reconcile FT fence actions")
+    private String fenceGeneration;
+
+    @SerializedName("fenceoperationid")
+    @Param(description = "Identity of the correlated automatic FT promotion")
+    private String fenceOperationId;
+
+    @SerializedName("fencereason")
+    @Param(description = "Reason the FT fence or promotion needs verification")
+    private String fenceReason;
+
     @SerializedName("fencingstate")
     @Param(description = "the current FTCTL fencing state after action execution")
     private String fencingState;
@@ -116,6 +132,34 @@ public class FtctlActionResponse extends BaseResponse {
 
     public void setAdminState(String adminState) {
         this.adminState = adminState;
+    }
+
+    public String getFenceOutcome() {
+        return fenceOutcome;
+    }
+
+    public String getFenceOperationId() {
+        return fenceOperationId;
+    }
+
+    public String getFenceReason() {
+        return fenceReason;
+    }
+
+    public void setFenceOutcome(String fenceOutcome) {
+        this.fenceOutcome = fenceOutcome;
+    }
+
+    public void setFenceGeneration(String fenceGeneration) {
+        this.fenceGeneration = fenceGeneration;
+    }
+
+    public void setFenceOperationId(String fenceOperationId) {
+        this.fenceOperationId = fenceOperationId;
+    }
+
+    public void setFenceReason(String fenceReason) {
+        this.fenceReason = fenceReason;
     }
 
     public void setFencingState(String fencingState) {

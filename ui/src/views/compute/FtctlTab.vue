@@ -90,12 +90,12 @@
           class="ftctl-tab__alert" />
 
         <a-alert
-          v-if="lastAction.message"
-          :type="lastAction.success ? 'success' : 'error'"
+          v-if="lastAction.message || protection.fenceoutcome"
+          :type="lastAction.type || (lastAction.message ? (lastAction.success ? 'success' : 'error') : fenceFeedbackType(protection.fenceoutcome))"
           show-icon
           class="ftctl-tab__alert">
           <template #message>
-            <div>{{ lastAction.message }}</div>
+            <div>{{ lastAction.message || fenceFeedbackMessage(protection) }}</div>
             <div v-if="lastAction.timestamp" class="ftctl-tab__meta">{{ $t('label.updated') }}: {{ lastAction.timestamp }}</div>
           </template>
         </a-alert>
@@ -1497,10 +1497,19 @@ export default {
         case 'failoverFtctlProtection':
           return this.isForwardFailoverReady() ? null : 'Failover requires primary active side, clear fencing, and ready mirroring.'
         case 'confirmFtctlFence':
+          if (['automatic_in_progress', 'attention_required'].includes(this.protection.fenceoutcome)) {
+            return this.fenceFeedbackMessage(this.protection)
+          }
           return this.isManualFenceConfirmationReady() ? null : 'Fence confirmation requires failover fencing request and stopped primary VM.'
         case 'clearFtctlFence':
+          if (['automatic_in_progress', 'attention_required'].includes(this.protection.fenceoutcome)) {
+            return this.fenceFeedbackMessage(this.protection)
+          }
           return this.isManualFenceReleaseReady() ? null : 'Fence release is available only after successful failed-over manual fencing.'
         case 'failbackFtctlProtection':
+          if (['automatic_in_progress', 'attention_required'].includes(this.protection.fenceoutcome)) {
+            return this.fenceFeedbackMessage(this.protection)
+          }
           return this.isFailbackActionReady() ? null : this.ftFailbackRetryMessage || 'Failback requires failed-over or reverse-sync-ready secondary side and released fencing.'
         case 'releaseFtctlProtection':
           return this.protectionEnabled ? null : 'Protection release requires an enabled FTCTL protection row.'
@@ -1934,12 +1943,14 @@ export default {
     },
     extractActionResponsePayload (response, commandName) {
       const responseName = `${commandName.toLowerCase()}response`
-      return response?.[responseName] || response || {}
+      const payload = response?.[responseName] || response || {}
+      return payload.ftctlaction || payload
     },
     extractJobPayload (result, commandName) {
       const responseName = `${commandName.toLowerCase()}response`
       const jobResult = result?.jobresult || {}
-      return jobResult?.[responseName] || jobResult || {}
+      const payload = jobResult?.[responseName] || jobResult
+      return payload.ftctlaction || payload
     },
     extractJobId (payload) {
       return payload?.jobid || payload?.jobId || null
@@ -2159,7 +2170,13 @@ export default {
           params.refresh = true
         }
         const response = await getAPI('getFtctlProtection', params)
+        if (params.virtualmachineid !== this.resource?.id) return
         this.protection = Object.assign({}, this.extractProtectionPayload(response))
+        if (this.lastAction.fenceGeneration && this.lastAction.fenceGeneration !== this.protection.fencegeneration) {
+          this.lastAction = {}
+        } else if (this.lastAction.fenceOperationId && this.protection.fenceoperationid === this.lastAction.fenceOperationId) {
+          this.applyFenceFeedback(this.protection)
+        }
       } catch (error) {
         if (!options.silent) {
           this.protection = {}
@@ -2244,8 +2261,10 @@ export default {
         message: null,
         timestamp: null
       }
+      const vmId = this.resource.id
       try {
-        const response = await postAPI(commandName, Object.assign({ virtualmachineid: this.resource.id }, params))
+        const response = await postAPI(commandName, Object.assign({ virtualmachineid: vmId }, params))
+        if (vmId !== this.resource?.id) return false
         const payload = this.extractActionResponsePayload(response, commandName)
         const jobId = this.extractJobId(payload)
         if (jobId) {
@@ -2258,6 +2277,10 @@ export default {
           }
           await this.fetchAll({ silent: true })
           return true
+        }
+        if (commandName === 'confirmFtctlFence' && payload.fenceoutcome) {
+          if (this.applyFenceFeedback(payload)) await this.fetchAll({ silent: true })
+          return payload.fenceoutcome !== 'attention_required'
         }
         this.applyActionPayload(payload)
         this.$message.success(`${this.actionLabel(commandName)} ${this.$t('label.succeeded')}`)
@@ -2287,7 +2310,10 @@ export default {
     },
     startActionJobPolling (commandName, jobId, holdAction = false) {
       const actionLabel = this.actionLabel(commandName)
+      const vmId = this.resource?.id
+      const fenceGeneration = this.protection.fencegeneration
       const refresh = async () => {
+        if (vmId !== this.resource?.id) return
         try {
           await this.fetchAll({ silent: true })
         } finally {
@@ -2303,9 +2329,16 @@ export default {
         loadingMessage: `${actionLabel} ${this.$t('label.in.progress')}`,
         successMessage: `${actionLabel} ${this.$t('label.succeeded')}`,
         errorMessage: `${actionLabel} ${this.$t('label.failed')}`,
-        resourceId: this.resource?.id,
+        resourceId: vmId,
+        showSuccessMessage: commandName !== 'confirmFtctlFence',
         successMethod: async (result) => {
+          if (vmId !== this.resource?.id) return
           const payload = this.extractJobPayload(result, commandName)
+          if (commandName === 'confirmFtctlFence' && (fenceGeneration !== this.protection.fencegeneration || payload.fenceoutcome)) {
+            if (fenceGeneration === this.protection.fencegeneration) this.applyFenceFeedback(payload)
+            await refresh()
+            return
+          }
           this.applyActionPayload(payload)
           this.lastAction = {
             success: true,
@@ -2318,6 +2351,7 @@ export default {
           await refresh()
         },
         errorMethod: async (result) => {
+          if (vmId !== this.resource?.id) return
           this.lastAction = {
             success: false,
             message: result?.jobresult?.errortext || `${actionLabel} ${this.$t('label.failed')}`,
@@ -2329,6 +2363,45 @@ export default {
           await refresh()
         }
       })
+    },
+    fenceFeedbackType (outcome) {
+      if (outcome === 'automatic_completed') return 'success'
+      return outcome === 'automatic_in_progress' ? 'info' : 'warning'
+    },
+    fenceFeedbackMessage (payload) {
+      switch (payload.fenceoutcome) {
+        case 'automatic_in_progress': return this.$t('message.ftctl.fence.automatic.progress')
+        case 'automatic_completed': return this.$t('message.ftctl.fence.automatic.completed')
+        default:
+          switch (payload.fencereason) {
+            case 'xcolo_fence_identity_conflict': return this.$t('message.ftctl.fence.identity.conflict')
+            case 'xcolo_source_fence_unavailable':
+            case 'xcolo_source_fence_unconfirmed': return this.$t('message.ftctl.fence.source.unconfirmed')
+            case 'xcolo_promotion_target_unavailable': return this.$t('message.ftctl.fence.peer.unavailable')
+            default: return this.$t('message.ftctl.fence.promotion.unconfirmed')
+          }
+      }
+    },
+    applyFenceFeedback (payload) {
+      if (!payload.fenceoutcome || (payload.fencegeneration && this.protection.fencegeneration &&
+        payload.fencegeneration !== this.protection.fencegeneration)) return false
+      const type = this.fenceFeedbackType(payload.fenceoutcome)
+      if (this.lastAction.fenceOperationId === payload.fenceoperationid &&
+        this.lastAction.type === 'success' && type === 'info') return false
+      const changed = this.lastAction.type !== type || this.lastAction.fenceOperationId !== payload.fenceoperationid
+      if (changed) {
+        this.lastAction = {
+          type,
+          success: type === 'success',
+          message: this.fenceFeedbackMessage(payload),
+          fenceOperationId: payload.fenceoperationid,
+          fenceGeneration: payload.fencegeneration,
+          timestamp: new Date().toLocaleString()
+        }
+      }
+      if (!this.protection.fenceoutcome && type === 'info') this.protection.fenceoutcome = payload.fenceoutcome
+      if (changed && type === 'success') eventBus.emit('vm-refresh-data')
+      return true
     },
     actionLabel (commandName) {
       return this.actionDefinitions.find(action => action.api === commandName)?.label || commandName
@@ -2401,7 +2474,7 @@ export default {
       }
       const protection = String(this.protection.protectionstate || '').toLowerCase()
       const transport = String(this.protection.transportstate || '').toLowerCase()
-      const activeRefresh = ['syncing', 'failing_over', 'failover_required', 'failed_over', 'failing_back'].includes(protection) ||
+      const activeRefresh = this.protection.fenceoutcome === 'automatic_in_progress' || ['syncing', 'failing_over', 'failover_required', 'failed_over', 'failing_back'].includes(protection) ||
         ['copying', 'reverse_syncing', 'reverse_sync_ready', 'reverse_sync_pending', 'finalizing', 'primary_restoring'].includes(transport)
       this.startSyncAutoRefresh(activeRefresh ? 10000 : 30000)
     },
@@ -2455,6 +2528,7 @@ export default {
           this.confirmationApi = null
           this.events = []
           this.syncProgressState = {}
+          this.lastAction = {}
           this.fetchAll()
         }
       }

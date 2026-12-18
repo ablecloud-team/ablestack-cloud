@@ -267,6 +267,11 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
     private static final String DETAIL_FT_PROTECTED_GENERATION = "ftctl.last.protected.generation";
     private static final String DETAIL_FT_SECONDARY_OFFERING = "ftctl.secondary.service.offering";
     private static final String DETAIL_FT_PROMOTED_GENERATION = "ftctl.auto.promoted.generation";
+    private static final String DETAIL_FT_FENCE_OPERATION = "ftctl.auto.promotion.operation";
+    private static final String AUTO_FENCE_IN_PROGRESS = "automatic_in_progress";
+    private static final String AUTO_FENCE_COMPLETED = "automatic_completed";
+    private static final String FENCE_ATTENTION_REQUIRED = "attention_required";
+    private static final String FT_FENCE_UNCONFIRMED = "xcolo_promotion_unconfirmed";
     private static final String DETAIL_FT_PROMOTION_BLOCKER = "ftctl.auto.promotion.blocker";
     private static final String FT_RUNTIME_OBSERVATION_UNAVAILABLE = "xcolo_runtime_observation_unavailable";
     public static final String DETAIL_LAST_ADMIN_STATE = "ftctl.last.admin.state";
@@ -758,6 +763,7 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         if ("ft".equalsIgnoreCase(cmd.getMode())) {
             removeVmDetail(userVm.getId(), DETAIL_FT_PROTECTED_GENERATION);
             removeVmDetail(userVm.getId(), DETAIL_FT_PROMOTED_GENERATION);
+            removeVmDetail(userVm.getId(), DETAIL_FT_FENCE_OPERATION);
             removeVmDetail(userVm.getId(), DETAIL_FT_PROMOTION_BLOCKER);
         }
         putVmDetail(cmd.getVirtualMachineId(), DETAIL_ENABLED, String.valueOf(true));
@@ -3699,7 +3705,7 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         String state = StringUtils.trimToEmpty(protection.getProtectionState()).toLowerCase(Locale.ROOT);
         if (("paused".equalsIgnoreCase(protection.getAdminState()) || "inactive".equalsIgnoreCase(protection.getAdminState())) ||
                 "secondary".equalsIgnoreCase(protection.getActiveSide()) ||
-                Set.of("failing_over", "failed_over", "failing_back", "disabled").contains(state)) {
+                Set.of("failed_over", "failing_back", "disabled").contains(state)) {
             return;
         }
         UserVmVO primary = userVmDao.findById(protection.getPrimaryVmId());
@@ -3709,7 +3715,8 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             return;
         }
         String generation = getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION);
-        if (!isFtProtectionGeneration(primary, generation)) {
+        if (!isFtProtectionGeneration(primary, generation) ||
+                ("failing_over".equals(state) && !hasUnfinishedAutomaticFence(primary, protection))) {
             return;
         }
         String registeredHost = getDetailValue(primary.getId(), DETAIL_LIFECYCLE_GUARD_PRIMARY_HOST_ID);
@@ -3764,7 +3771,7 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             witness.addProperty("method", "out_of_band");
             witness.addProperty("source_host_uuid", source.getUuid());
             witness.addProperty("observed_at", Instant.now().getEpochSecond());
-            promoteFtSecondary(primary, secondary, source, target, protection, generation, witness);
+            promoteAutomaticFtSecondary(primary, secondary, source, target, protection, generation, witness);
         } catch (AgentUnavailableException | OperationTimedoutException | RuntimeException e) {
             putVmDetail(primary.getId(), DETAIL_FT_PROMOTION_BLOCKER, "xcolo_promotion_unconfirmed");
             logger.warn("Unable to verify FT secondary promotion for VM {}", primary.getUuid(), e);
@@ -3796,15 +3803,13 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             FtctlProtectionVO current = ftctlProtectionDao.findActiveByPrimaryVmId(primary.getId());
             if (current == null || !Objects.equals(protection.getId(), current.getId()) ||
                     !"primary".equals(current.getActiveSide()) || !"active".equals(current.getAdminState()) ||
-                    Set.of("failing_over", "failing_back", "disabled").contains(StringUtils.trimToEmpty(current.getProtectionState())) ||
+                    Set.of("failing_back", "disabled").contains(StringUtils.trimToEmpty(current.getProtectionState())) ||
+                    ("failing_over".equals(current.getProtectionState()) && !hasUnfinishedAutomaticFence(primary, current)) ||
                     !generation.equals(getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION))) {
                 return;
             }
             JsonObject fence = observation.getAsJsonObject("fence");
-            if (!"vm_stopped_fenced".equals(getJsonString(fence, "state")) ||
-                    !source.getUuid().equals(getJsonString(fence, "source_host_uuid")) ||
-                    !primary.getUuid().equals(getJsonString(fence, "source_vm_uuid")) ||
-                    !generation.equals(getJsonString(fence, "generation"))) {
+            if (!matchesLibvirtFence(primary, source, generation, fence)) {
                 return;
             }
             UserVmVO secondary = current.getSecondaryVmId() == null ? null : userVmDao.findById(current.getSecondaryVmId());
@@ -3814,7 +3819,7 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
                 putVmDetail(primary.getId(), DETAIL_FT_PROMOTION_BLOCKER, "xcolo_promotion_target_unavailable");
                 return;
             }
-            promoteFtSecondary(primary, secondary, source, target, current, generation, fence);
+            promoteAutomaticFtSecondary(primary, secondary, source, target, current, generation, fence);
         } catch (AgentUnavailableException | OperationTimedoutException e) {
             logger.debug("Unable to reconcile FT VM incident for {}", primary.getUuid(), e);
         } finally {
@@ -5413,10 +5418,59 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         }
     }
 
-    private void promoteFtSecondary(UserVmVO primary, UserVmVO secondary, HostVO source, HostVO target,
+    private void promoteAutomaticFtSecondary(UserVmVO primary, UserVmVO secondary, HostVO source, HostVO target,
+                                             FtctlProtectionVO protection, String generation, JsonObject witness)
+            throws AgentUnavailableException, OperationTimedoutException {
+        GlobalLock lock = automaticFenceLock(primary.getId());
+        try {
+            if (!lock.lock(1)) {
+                return;
+            }
+            try {
+                FtctlProtectionVO current = ftctlProtectionDao.findActiveByPrimaryVmId(primary.getId());
+                if (current == null || !Objects.equals(protection.getId(), current.getId()) ||
+                        !Objects.equals(source.getId(), registeredFtSourceHostId(primary)) ||
+                        !Objects.equals(secondary.getId(), current.getSecondaryVmId()) ||
+                        !Objects.equals(target.getId(), current.getPeerHostId()) ||
+                        !Objects.equals(getExecutionHostId(userVmDao.findById(secondary.getId())), target.getId()) ||
+                        !generation.equals(getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION)) ||
+                        !"primary".equals(current.getActiveSide()) || !"active".equals(current.getAdminState()) ||
+                        Set.of("failing_back", "disabled").contains(StringUtils.trimToEmpty(current.getProtectionState()))) {
+                    return;
+                }
+                JsonObject operation = readFenceOperation(primary.getId());
+                String witnessId = getJsonString(witness, "fence_id");
+                if (operation != null && (!matchesFenceOperation(primary, current, operation) ||
+                        !Objects.equals(witnessId, getJsonString(operation, "witness")) ||
+                        !Objects.equals(getJsonString(witness, "state"), getJsonString(operation, "fence")))) {
+                    putVmDetail(primary.getId(), DETAIL_FT_PROMOTION_BLOCKER, "xcolo_fence_identity_conflict");
+                    return;
+                }
+                if ("failing_over".equals(current.getProtectionState()) && operation == null) {
+                    return;
+                }
+                operation = storeFenceOperation(primary, current, witness, AUTO_FENCE_IN_PROGRESS, null);
+                try {
+                    boolean promoted = promoteFtSecondary(primary, secondary, source, target, current, generation, witness);
+                    setFenceOutcome(primary.getId(), operation, promoted ? AUTO_FENCE_COMPLETED : FENCE_ATTENTION_REQUIRED,
+                            promoted ? null : StringUtils.defaultIfBlank(getDetailValue(primary.getId(), DETAIL_FT_PROMOTION_BLOCKER),
+                                    FT_FENCE_UNCONFIRMED));
+                } catch (AgentUnavailableException | OperationTimedoutException | RuntimeException e) {
+                    setFenceOutcome(primary.getId(), operation, FENCE_ATTENTION_REQUIRED, FT_FENCE_UNCONFIRMED);
+                    throw e;
+                }
+            } finally {
+                lock.unlock();
+            }
+        } finally {
+            lock.releaseRef();
+        }
+    }
+
+    private boolean promoteFtSecondary(UserVmVO primary, UserVmVO secondary, HostVO source, HostVO target,
                                     FtctlProtectionVO protection, String generation, JsonObject witness)
             throws AgentUnavailableException, OperationTimedoutException {
-        String operation = UUID.nameUUIDFromBytes(("ft:" + protection.getId() + ":" + generation).getBytes(StandardCharsets.UTF_8)).toString();
+        String operation = automaticFenceOperationId(protection, generation);
         JsonObject request = new JsonObject();
         request.addProperty("source_vm", primary.getInstanceName());
         request.addProperty("secondary_vm", secondary.getInstanceName());
@@ -5436,8 +5490,8 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
                 !"ok".equals(getJsonString(reply, "result")) || !"secondary".equals(getJsonString(reply, "active_side")) ||
                 !"colo_failover".equals(getJsonString(reply, "transport_state"))) {
             putVmDetail(primary.getId(), DETAIL_FT_PROMOTION_BLOCKER,
-                    StringUtils.defaultIfBlank(getJsonString(reply, "reason"), "xcolo_promotion_unconfirmed"));
-            return;
+                    StringUtils.defaultIfBlank(getJsonString(reply, "reason"), FT_FENCE_UNCONFIRMED));
+            return false;
         }
         putVmDetail(primary.getId(), DETAIL_FT_PROMOTED_GENERATION, generation);
         putVmDetail(primary.getId(), DETAIL_FENCING_RESULT, vmFenced ? "vm-stopped-fenced" : FENCING_RESULT_IPMI_CONFIRMED);
@@ -5454,6 +5508,7 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         publishFtctlEvent(primary, EventTypes.EVENT_FTCTL_PROTECTION_STATE_UPDATE,
                 String.format("FT secondary promoted after verifying %s on host %s, operation %s",
                         vmFenced ? "source VM fence" : "source power off", source.getName(), operation));
+        return true;
     }
 
     private boolean isCloudManagedAutomaticFailoverProtection(FtctlProtectionVO protection) {
@@ -5713,6 +5768,40 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             throw new CloudRuntimeException(String.format("Unable to find active FTCTL protection for VM %s", primaryVm.getUuid()));
         }
         validatePrimaryVmStoppedForManualFence(primaryVm);
+        if (!isCloudManagedFtRuntime(protection)) {
+            return confirmManualFence(primaryVm, protection, null, remoteMoldApiUrl, remoteMoldApiKey, remoteMoldSecretKey);
+        }
+
+        JsonObject expectedFence = fenceIdentity(primaryVm, protection);
+        GlobalLock lock = automaticFenceLock(primaryVm.getId());
+        try {
+            if (!lock.lock(1)) {
+                return reconcileFenceConfirmation(primaryVm, expectedFence, false);
+            }
+            try {
+                FtctlActionResponse automatic = reconcileFenceConfirmation(primaryVm, expectedFence, true);
+                if (automatic != null) {
+                    return automatic;
+                }
+                try {
+                    return confirmManualFence(primaryVm, protection, expectedFence, remoteMoldApiUrl, remoteMoldApiKey, remoteMoldSecretKey);
+                } catch (CloudRuntimeException e) {
+                    FtctlActionResponse reconciled = reconcileFenceConfirmation(primaryVm, expectedFence, true);
+                    if (reconciled != null) {
+                        return reconciled;
+                    }
+                    throw e;
+                }
+            } finally {
+                lock.unlock();
+            }
+        } finally {
+            lock.releaseRef();
+        }
+    }
+
+    private FtctlActionResponse confirmManualFence(UserVmVO primaryVm, FtctlProtectionVO protection, JsonObject expectedFence,
+            String remoteMoldApiUrl, String remoteMoldApiKey, String remoteMoldSecretKey) {
         if (isManualFailoverTerminalSuccess(protection)) {
             return buildActionResponseFromProtection(primaryVm, FtctlActionCommand.Action.FENCE_CONFIRM, protection,
                     "manual failover already completed");
@@ -5732,14 +5821,30 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             return buildActionResponseFromProtection(primaryVm, FtctlActionCommand.Action.FENCE_CONFIRM, finalProtection,
                     "manual failover already completed after fence confirm lock retry exhaustion");
         }
+        FtctlActionResponse automatic = recheckManagedFence(primaryVm, expectedFence);
+        if (automatic != null) {
+            return automatic;
+        }
         executeFtctlAction(primaryVm.getId(), FtctlActionCommand.Action.FAILOVER_PREPARE, true);
+        automatic = recheckManagedFence(primaryVm, expectedFence);
+        if (automatic != null) {
+            return automatic;
+        }
         protection = validateManualFailoverTransportReadyOrMarker(primaryVm);
         if (remoteMoldCredentials != null) {
             startRemoteMoldSecondaryVmForManualFailover(primaryVm, remoteMoldCredentials);
         } else {
             UserVmVO secondaryVm = resolveSecondaryVmForManualFailover(primaryVm, protection);
             handoffNicIdentityToSecondaryIfNeeded(primaryVm, secondaryVm, protection);
+            automatic = recheckManagedFence(primaryVm, expectedFence);
+            if (automatic != null) {
+                return automatic;
+            }
             startSecondaryVmForManualFailover(primaryVm, secondaryVm);
+        }
+        automatic = recheckManagedFence(primaryVm, expectedFence);
+        if (automatic != null) {
+            return automatic;
         }
         FtctlActionResponse response;
         try {
@@ -5756,6 +5861,178 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         }
         response.setAction(FtctlActionCommand.Action.FENCE_CONFIRM.name());
         return response;
+    }
+
+    private GlobalLock automaticFenceLock(Long vmId) {
+        return GlobalLock.getInternLock("ftctl.vm.fence." + vmId);
+    }
+
+    private String automaticFenceOperationId(FtctlProtectionVO protection, String generation) {
+        return UUID.nameUUIDFromBytes(("ft:" + protection.getId() + ":" + generation).getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private Long registeredFtSourceHostId(UserVmVO primary) {
+        String registeredHost = getDetailValue(primary.getId(), DETAIL_LIFECYCLE_GUARD_PRIMARY_HOST_ID);
+        return StringUtils.isNumeric(registeredHost) ? Long.valueOf(registeredHost) : getExecutionHostId(primary);
+    }
+
+    private JsonObject fenceIdentity(UserVmVO primary, FtctlProtectionVO protection) {
+        JsonObject identity = new JsonObject();
+        identity.addProperty("protection", protection.getId());
+        identity.addProperty("generation", getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION));
+        identity.addProperty("primary", primary.getUuid());
+        identity.addProperty("source", registeredFtSourceHostId(primary));
+        identity.addProperty("secondary", protection.getSecondaryVmId());
+        identity.addProperty("target", protection.getPeerHostId());
+        return identity;
+    }
+
+    private JsonObject readFenceOperation(Long vmId) {
+        String stored = getDetailValue(vmId, DETAIL_FT_FENCE_OPERATION);
+        JsonObject operation = parseJsonObject(stored);
+        return operation == null && StringUtils.isNotBlank(stored) ? new JsonObject() : operation;
+    }
+
+    private boolean matchesFenceOperation(UserVmVO primary, FtctlProtectionVO protection, JsonObject operation) {
+        String generation = getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION);
+        return operation != null && isFtProtectionGeneration(primary, generation) &&
+                fenceIdentity(primary, protection).equals(operation.get("identity")) &&
+                automaticFenceOperationId(protection, generation).equals(getJsonString(operation, "operation"));
+    }
+
+    private boolean hasUnfinishedAutomaticFence(UserVmVO primary, FtctlProtectionVO protection) {
+        JsonObject operation = readFenceOperation(primary.getId());
+        return matchesFenceOperation(primary, protection, operation) &&
+                Set.of(AUTO_FENCE_IN_PROGRESS, FENCE_ATTENTION_REQUIRED).contains(StringUtils.trimToEmpty(getJsonString(operation, "outcome")));
+    }
+
+    private boolean matchesLibvirtFence(UserVmVO primary, HostVO source, String generation, JsonObject fence) {
+        return "vm_stopped_fenced".equals(getJsonString(fence, "state")) &&
+                "libvirt_hook".equals(getJsonString(fence, "method")) &&
+                source.getUuid().equals(getJsonString(fence, "source_host_uuid")) &&
+                primary.getUuid().equals(getJsonString(fence, "source_vm_uuid")) &&
+                generation.equals(getJsonString(fence, "generation")) &&
+                StringUtils.isNotBlank(getJsonString(fence, "fence_id"));
+    }
+
+    private JsonObject storeFenceOperation(UserVmVO primary, FtctlProtectionVO protection, JsonObject witness,
+            String outcome, String reason) {
+        String generation = getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION);
+        JsonObject operation = new JsonObject();
+        operation.add("identity", fenceIdentity(primary, protection));
+        operation.addProperty("operation", automaticFenceOperationId(protection, generation));
+        operation.addProperty("witness", getJsonString(witness, "fence_id"));
+        operation.addProperty("fence", getJsonString(witness, "state"));
+        setFenceOutcome(primary.getId(), operation, outcome, reason);
+        return operation;
+    }
+
+    private void setFenceOutcome(Long vmId, JsonObject operation, String outcome, String reason) {
+        operation.addProperty("outcome", outcome);
+        operation.addProperty("reason", reason);
+        VMInstanceDetailVO stored = vmInstanceDetailsDao.findDetail(vmId, DETAIL_FT_FENCE_OPERATION);
+        if (stored == null) {
+            vmInstanceDetailsDao.addDetail(vmId, DETAIL_FT_FENCE_OPERATION, operation.toString(), false);
+        } else {
+            stored.setValue(operation.toString());
+            if (!vmInstanceDetailsDao.update(stored.getId(), stored)) {
+                throw new CloudRuntimeException("Unable to save the FT fence operation for VM " + vmId);
+            }
+        }
+    }
+
+    private boolean hasVerifiedAutomaticPromotion(UserVmVO primary, FtctlProtectionVO protection, JsonObject operation) {
+        String generation = getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION);
+        String expectedFence = "vm_stopped_fenced".equals(getJsonString(operation, "fence")) ? "vm-fenced" : "ipmi-fenced";
+        return matchesFenceOperation(primary, protection, operation) &&
+                generation.equals(getDetailValue(primary.getId(), DETAIL_FT_PROMOTED_GENERATION)) &&
+                "failed_over".equals(protection.getProtectionState()) && "colo_failover".equals(protection.getTransportState()) &&
+                "secondary".equals(protection.getActiveSide()) && "active".equals(protection.getAdminState()) &&
+                expectedFence.equals(protection.getFencingState()) && StringUtils.isBlank(protection.getLastError());
+    }
+
+    private FtctlActionResponse fenceConfirmationResult(UserVmVO primary, FtctlProtectionVO protection, JsonObject operation,
+            String outcome, String reason) {
+        FtctlActionResponse response = buildActionResponseFromProtection(primary, FtctlActionCommand.Action.FENCE_CONFIRM, protection, null);
+        response.setFenceOutcome(outcome);
+        response.setFenceGeneration(getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION));
+        response.setFenceOperationId(getJsonString(operation, "operation"));
+        response.setFenceReason(reason);
+        if (!AUTO_FENCE_COMPLETED.equals(outcome)) {
+            response.setResult(AUTO_FENCE_IN_PROGRESS.equals(outcome) ? "pending" : "blocked");
+            response.setExitCode(null);
+        }
+        publishFtctlEvent(primary, EventTypes.EVENT_FTCTL_PROTECTION_STATE_UPDATE,
+                String.format("FT fence confirmation: %s (generation=%s, operation=%s, reason=%s)", outcome,
+                        getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION), getJsonString(operation, "operation"), reason));
+        return response;
+    }
+
+    private FtctlActionResponse recheckManagedFence(UserVmVO primary, JsonObject expectedFence) {
+        return expectedFence != null ? reconcileFenceConfirmation(primary, expectedFence, true) : null;
+    }
+
+    private FtctlActionResponse reconcileFenceConfirmation(UserVmVO primary, JsonObject expectedFence, boolean ownsLock) {
+        FtctlProtectionVO current = refreshProtection(primary);
+        String generation = getDetailValue(primary.getId(), DETAIL_FT_PROTECTED_GENERATION);
+        if (!isFtProtectionGeneration(primary, generation) || !expectedFence.equals(fenceIdentity(primary, current))) {
+            return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_fence_identity_conflict");
+        }
+        if (isManualFailoverTerminalSuccess(current)) {
+            return buildActionResponseFromProtection(primary, FtctlActionCommand.Action.FENCE_CONFIRM, current,
+                    "manual failover already completed");
+        }
+        JsonObject operation = readFenceOperation(primary.getId());
+        if (operation != null) {
+            if (!matchesFenceOperation(primary, current, operation)) {
+                return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_fence_identity_conflict");
+            }
+            if (hasVerifiedAutomaticPromotion(primary, current, operation)) {
+                return fenceConfirmationResult(primary, current, operation, AUTO_FENCE_COMPLETED, null);
+            }
+            String outcome = getJsonString(operation, "outcome");
+            if (AUTO_FENCE_IN_PROGRESS.equals(outcome) && "primary".equals(current.getActiveSide())) {
+                return fenceConfirmationResult(primary, current, operation, AUTO_FENCE_IN_PROGRESS, null);
+            }
+            return fenceConfirmationResult(primary, current, operation, FENCE_ATTENTION_REQUIRED,
+                    StringUtils.defaultIfBlank(getJsonString(operation, "reason"), FT_FENCE_UNCONFIRMED));
+        }
+        if (!ownsLock || !"primary".equals(current.getActiveSide()) || !"active".equals(current.getAdminState())) {
+            return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, FT_FENCE_UNCONFIRMED);
+        }
+
+        Long sourceHostId = registeredFtSourceHostId(primary);
+        HostVO source = sourceHostId == null ? null : hostDao.findById(sourceHostId);
+        if (source == null || current.getSecondaryVmId() == null || current.getPeerHostId() == null) {
+            return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_fence_identity_conflict");
+        }
+        try {
+            JsonObject observation = requestFtSourceIncident(primary, source, generation, FtctlActionCommand.Action.INCIDENT_OBSERVE);
+            if (!generation.equals(getJsonString(observation, "generation")) ||
+                    !expectedFence.equals(fenceIdentity(primary, refreshProtection(primary)))) {
+                return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_fence_identity_conflict");
+            }
+            String fault = getJsonString(observation, "fault");
+            if ("expected_stop".equals(fault)) {
+                // The FTCTL host still validates and owns the manual fence.
+                return null;
+            }
+            JsonObject witness = observation.has("fence") && observation.get("fence").isJsonObject()
+                    ? observation.getAsJsonObject("fence") : null;
+            if (!"qemu_crashed".equals(fault) || !matchesLibvirtFence(primary, source, generation, witness)) {
+                return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_source_fence_unconfirmed");
+            }
+            UserVmVO peer = userVmDao.findById(current.getSecondaryVmId());
+            HostVO target = hostDao.findById(current.getPeerHostId());
+            if (peer == null || peer.getRemoved() != null || target == null || target.getStatus() != Status.Up ||
+                    Objects.equals(source.getId(), target.getId()) || !Objects.equals(getExecutionHostId(peer), target.getId())) {
+                return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_promotion_target_unavailable");
+            }
+            operation = storeFenceOperation(primary, current, witness, AUTO_FENCE_IN_PROGRESS, null);
+            return fenceConfirmationResult(primary, current, operation, AUTO_FENCE_IN_PROGRESS, null);
+        } catch (AgentUnavailableException | OperationTimedoutException e) {
+            return fenceConfirmationResult(primary, current, null, FENCE_ATTENTION_REQUIRED, "xcolo_source_fence_unavailable");
+        }
     }
 
     private RemoteMoldCredentials resolveRemoteMoldCredentialsForManualFailover(UserVmVO primaryVm, FtctlProtectionVO protection,
@@ -7172,9 +7449,13 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
             updateFtFailbackDetails(userVm, runtime, stage);
             if (isFtProtectionGeneration(userVm, generation) && "colo_running".equals(statusAnswer.getProtectionState()) &&
                     "mirroring".equals(statusAnswer.getTransportState()) && "primary".equals(statusAnswer.getActiveSide())) {
-                putVmDetail(virtualMachineId, DETAIL_FT_PROTECTED_GENERATION, generation);
-                if (StringUtils.isBlank(promotedGeneration) || ("complete".equals(stage) && !promotedGeneration.equals(generation)
-                        && "clear".equals(statusAnswer.getFencingState()))) {
+                String previousGeneration = getDetailValue(virtualMachineId, DETAIL_FT_PROTECTED_GENERATION);
+                if (!generation.equals(previousGeneration)) {
+                    putVmDetail(virtualMachineId, DETAIL_FT_PROTECTED_GENERATION, generation);
+                    removeVmDetail(virtualMachineId, DETAIL_FT_FENCE_OPERATION);
+                }
+                if (StringUtils.isNotBlank(promotedGeneration) && "complete".equals(stage) && !promotedGeneration.equals(generation)
+                        && "clear".equals(statusAnswer.getFencingState())) {
                     removeVmDetail(virtualMachineId, DETAIL_FT_PROMOTED_GENERATION);
                 }
                 reconcileRunningFtPrimary(userVm, protection);
@@ -7272,6 +7553,23 @@ public class FtctlServiceImpl extends ManagerBase implements FtctlService {
         String failbackStage = getDetailValue(primaryVmId, DETAIL_FT_FAILBACK_STAGE);
         response.setFailbackStage(failbackStage);
         response.setFailbackRetry(getDetailValue(primaryVmId, DETAIL_FT_FAILBACK_RETRY));
+        response.setFenceGeneration(getDetailValue(primaryVmId, DETAIL_FT_PROTECTED_GENERATION));
+        JsonObject fenceOperation = readFenceOperation(primaryVmId);
+        if (fenceOperation != null) {
+            UserVmVO primary = userVmDao.findById(primaryVmId);
+            if (primary != null && matchesFenceOperation(primary, protection, fenceOperation)) {
+                String outcome = getJsonString(fenceOperation, "outcome");
+                if (hasVerifiedAutomaticPromotion(primary, protection, fenceOperation)) {
+                    response.setFenceOutcome(AUTO_FENCE_COMPLETED);
+                    response.setFenceOperationId(getJsonString(fenceOperation, "operation"));
+                } else if ("primary".equals(protection.getActiveSide()) &&
+                        Set.of(AUTO_FENCE_IN_PROGRESS, FENCE_ATTENTION_REQUIRED).contains(StringUtils.trimToEmpty(outcome))) {
+                    response.setFenceOutcome(outcome);
+                    response.setFenceOperationId(getJsonString(fenceOperation, "operation"));
+                    response.setFenceReason(getJsonString(fenceOperation, "reason"));
+                }
+            }
+        }
         String blocker = getDetailValue(primaryVmId, DETAIL_FT_PROMOTION_BLOCKER);
         if (StringUtils.isNotBlank(blocker) && !"secondary".equalsIgnoreCase(protection.getActiveSide())) {
             response.setLastError(blocker);
