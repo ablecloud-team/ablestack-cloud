@@ -1,3 +1,22 @@
+<!--
+Licensed to the Apache Software Foundation (ASF) under one
+or more contributor license agreements.  See the NOTICE file
+distributed with this work for additional information
+regarding copyright ownership.  The ASF licenses this file
+to you under the Apache License, Version 2.0 (the
+"License"); you may not use this file except in compliance
+with the License.  You may obtain a copy of the License at
+
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+-->
+
 # Europa 가상 라우터 기본 대역폭 전환
 
 신규 설치에서 `network.throttling.rate` 기본값은 10000Mbps다. Guest와 Public NIC는 게스트 네트워크 오퍼링의 명시값을 우선 사용한다. 명시값이 없으면 Zone 설정, 전역 설정 순서로 적용한다. 0은 무제한이다. 사용자 VM 기본 NIC의 `vm.network.throttling.rate`는 별도로 유지한다.
