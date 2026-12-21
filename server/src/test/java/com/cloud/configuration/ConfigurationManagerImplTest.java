@@ -223,6 +223,20 @@ public class ConfigurationManagerImplTest {
     }
 
     @Test
+    public void networkRateRespectsExplicitOfferingLimitsAndUnlimitedMode() {
+        NetworkOffering offering = mock(NetworkOffering.class);
+        when(entityManagerMock.findById(NetworkOffering.class, 17L)).thenReturn(offering);
+        when(offering.getRateMbps()).thenReturn(null);
+        Assert.assertEquals(Integer.valueOf(10000), configurationManagerImplSpy.getNetworkOfferingNetworkRate(17L, 1L));
+
+        when(offering.getRateMbps()).thenReturn(200);
+        Assert.assertEquals(Integer.valueOf(200), configurationManagerImplSpy.getNetworkOfferingNetworkRate(17L, 1L));
+
+        when(offering.getRateMbps()).thenReturn(0);
+        Assert.assertEquals(Integer.valueOf(-1), configurationManagerImplSpy.getNetworkOfferingNetworkRate(17L, 1L));
+    }
+
+    @Test
     public void validateIfIntValueIsInRangeTestValidValueReturnNull() {
         String testVariable = configurationManagerImplSpy.validateIfIntValueIsInRange("String name", "3", "1-5");
         Assert.assertNull(testVariable);
