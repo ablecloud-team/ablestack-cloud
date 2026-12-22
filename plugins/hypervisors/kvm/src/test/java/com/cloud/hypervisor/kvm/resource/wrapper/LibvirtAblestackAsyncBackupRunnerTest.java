@@ -31,6 +31,9 @@ import org.apache.cloudstack.backup.AblestackVeeamTakeBackupCommand;
 import org.junit.Test;
 import org.junit.Rule;
 import org.junit.rules.TemporaryFolder;
+import org.apache.logging.log4j.LogManager;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -39,6 +42,58 @@ import static org.junit.Assert.fail;
 public class LibvirtAblestackAsyncBackupRunnerTest {
     @Rule
     public TemporaryFolder temporaryFolder = new TemporaryFolder();
+
+    @Test
+    public void statusDuringDetachedLaunchDoesNotReportAnInterruptedWorker() throws Exception {
+        Path root = temporaryFolder.newFolder().toPath();
+        var logger = LogManager.getLogger(getClass());
+        String jobId = "restore-launch-status-race";
+        String unit = "ablestack-backup-" + jobId;
+        try (MockedStatic<LibvirtAblestackAsyncBackupRunner> runner =
+                Mockito.mockStatic(LibvirtAblestackAsyncBackupRunner.class, Mockito.CALLS_REAL_METHODS)) {
+            runner.when(LibvirtAblestackAsyncBackupRunner::getJobRoot).thenReturn(root);
+            runner.when(() -> LibvirtAblestackAsyncBackupRunner.executeAndCapture(5000, "systemctl", "show",
+                    "--property=ActiveState", "--value", unit)).thenReturn(new Pair<>(0, "inactive"));
+            runner.when(() -> LibvirtAblestackAsyncBackupRunner.launchDetached(jobId, unit)).thenAnswer(invocation -> {
+                // The status RPC arrives after RUNNING is persisted, before systemd accepts the unit.
+                assertEquals("RUNNING", LibvirtAblestackAsyncBackupRunner.getJobState(jobId, logger));
+                return new Pair<>(0, "");
+            });
+            assertTrue(LibvirtAblestackAsyncBackupRunner.startDetached(
+                    new AblestackVeeamTakeBackupCommand("vm", "/staging"), logger, "test", "commvault",
+                    jobId, "vm", "/staging", "RESTORE", new String[]{"/bin/true"}).getResult());
+            // Launch protection ends when the launcher returns; a genuinely absent unit is still detected.
+            assertEquals("INTERRUPTED", LibvirtAblestackAsyncBackupRunner.getJobState(jobId, logger));
+        }
+    }
+
+    @Test
+    public void failedDetachedLaunchDoesNotLeaveTheJobLocallyActive() throws Exception {
+        Path root = temporaryFolder.newFolder().toPath();
+        var logger = LogManager.getLogger(getClass());
+        String jobId = "failed-detached-launch";
+        String unit = "ablestack-backup-" + jobId;
+        try (MockedStatic<LibvirtAblestackAsyncBackupRunner> runner =
+                Mockito.mockStatic(LibvirtAblestackAsyncBackupRunner.class, Mockito.CALLS_REAL_METHODS)) {
+            runner.when(LibvirtAblestackAsyncBackupRunner::getJobRoot).thenReturn(root);
+            runner.when(() -> LibvirtAblestackAsyncBackupRunner.launchDetached(jobId, unit)).thenReturn(new Pair<>(1, "launch failed"));
+            runner.when(() -> LibvirtAblestackAsyncBackupRunner.executeAndCapture(5000, "systemctl", "show",
+                    "--property=ActiveState", "--value", unit)).thenReturn(new Pair<>(0, "inactive"));
+            assertFalse(LibvirtAblestackAsyncBackupRunner.startDetached(
+                    new AblestackVeeamTakeBackupCommand("vm", "/staging"), logger, "test", "commvault",
+                    jobId, "vm", "/staging", "RESTORE", new String[]{"/bin/true"}).getResult());
+            Properties properties = new Properties();
+            try (InputStream input = Files.newInputStream(root.resolve(jobId + ".properties"))) {
+                properties.load(input);
+            }
+            assertEquals("FAILED", properties.getProperty("state"));
+            properties.setProperty("state", "RUNNING");
+            try (OutputStream output = Files.newOutputStream(root.resolve(jobId + ".properties"))) {
+                properties.store(output, "Simulate a subsequent reconciliation of the same job");
+            }
+            assertEquals("INTERRUPTED", LibvirtAblestackAsyncBackupRunner.getJobState(jobId, logger));
+        }
+    }
 
     @Test
     public void successfulThawCommandWithoutThawedStatusCannotReleaseFreezeReceipt() {

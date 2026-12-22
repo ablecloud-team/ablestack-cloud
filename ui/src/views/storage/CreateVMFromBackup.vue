@@ -162,6 +162,7 @@ export default {
       })
     },
     populatePreFillData () {
+      this.dataPreFill.name = this.form.name
       this.vmdetails = this.resource.vmdetails
       this.dataPreFill.zoneid = this.resource.zoneid
       this.dataPreFill.crosszoneinstancecreation = this.backupOffering?.crosszoneinstancecreation || this.backupOffering.provider === 'dummy'

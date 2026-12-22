@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import org.apache.cloudstack.backup.commvault.AblestackCommvaultClient;
+import org.apache.cloudstack.backup.commvault.CommvaultChainRetention;
 import org.junit.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 import com.cloud.host.Host;
@@ -32,6 +33,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -40,9 +42,14 @@ public class AblestackCommvaultRetentionIntegrationTest {
     private final List<String> calls = new ArrayList<>();
     private final AblestackCommvaultClient client = mock(AblestackCommvaultClient.class);
     private boolean reject;
+    private boolean busy;
+    private boolean unavailable;
     private final AblestackCommvaultBackupProvider provider = new AblestackCommvaultBackupProvider() {
         @Override protected void protectVolumeRetention(Backup backup, boolean active, boolean complete) {
             calls.add(active + ":" + complete);
+            if (busy) throw new CommvaultChainRetention.Busy();
+            if (unavailable) throw new CloudRuntimeException("Retention check is unconfirmed",
+                    new AblestackCommvaultClient.CatalogUnavailable("Catalog timed out", new java.net.SocketTimeoutException()));
             if (reject) throw new CloudRuntimeException("Required Full is absent");
         }
         @Override AblestackCommvaultClient getOrCreateClient(Long zoneId, ClientSettings settings) { return client; }
@@ -80,11 +87,13 @@ public class AblestackCommvaultRetentionIntegrationTest {
         when(client.restoreVolumeArtifact(request, "host", saved)).thenReturn(saved);
         ThirdPartyBackupVolumeService.RestoreTransfer transfer = ReflectionTestUtils.invokeMethod(provider, "volumeRestoreTransfer", backup(), host);
         assertSame(saved, transfer.restore(request, saved));
-        verify(client).restoreVolumeArtifact(request, "host", saved);
+        assertSame(saved, transfer.restore(request, saved));
+        assertTrue(calls.isEmpty());
+        verify(client, times(2)).restoreVolumeArtifact(request, "host", saved);
     }
 
     @Test public void anUnknownSubmittedRestoreRemainsRecoverableWhenRetentionIsBusy() {
-        reject = true;
+        busy = true;
         Host host = mock(Host.class);when(host.getName()).thenReturn("host");
         ThirdPartyBackupRestore.Request request = new ThirdPartyBackupRestore.Request();
         ThirdPartyBackupRestore.Result saved = new ThirdPartyBackupRestore.Result();
@@ -92,6 +101,56 @@ public class AblestackCommvaultRetentionIntegrationTest {
         when(client.restoreVolumeArtifact(request, "host", saved)).thenReturn(saved);
         ThirdPartyBackupVolumeService.RestoreTransfer transfer = ReflectionTestUtils.invokeMethod(provider, "volumeRestoreTransfer", backup(), host);
         assertSame(saved, transfer.restore(request, saved));
+        assertTrue(calls.isEmpty());
         verify(client).restoreVolumeArtifact(request, "host", saved);
+    }
+
+    @Test public void aNewRestoreProtectsRetentionBeforePosting() {
+        Host host = mock(Host.class);when(host.getName()).thenReturn("host");
+        ThirdPartyBackupRestore.Request request = new ThirdPartyBackupRestore.Request();
+        ThirdPartyBackupRestore.Result saved = new ThirdPartyBackupRestore.Result();
+        when(client.restoreVolumeArtifact(request, "host", saved)).thenAnswer(invocation -> {
+            assertEquals(List.of("true:true"), calls);
+            return saved;
+        });
+        ThirdPartyBackupVolumeService.RestoreTransfer transfer = ReflectionTestUtils.invokeMethod(provider, "volumeRestoreTransfer", backup(), host);
+        assertSame(saved, transfer.restore(request, saved));
+        verify(client).restoreVolumeArtifact(request, "host", saved);
+    }
+
+    @Test public void retentionLockContentionWaitsBeforeSubmittingANewRestore() {
+        busy = true;
+        ThirdPartyBackupVolumeService.RestoreTransfer transfer = ReflectionTestUtils.invokeMethod(provider, "volumeRestoreTransfer", backup(), mock(Host.class));
+        assertThrows(ThirdPartyBackupTransferBusyException.class,
+                () -> transfer.restore(new ThirdPartyBackupRestore.Request(), new ThirdPartyBackupRestore.Result()));
+        verifyNoInteractions(client);
+    }
+
+    @Test public void admissionQueuesRetentionContentionBeforeTheWorkerChecksAgain() {
+        busy = true;
+        provider.preflightRestoreRetention(backup());
+        assertEquals(List.of("true:true"), calls);
+        verifyNoInteractions(client);
+    }
+
+    @Test public void admissionQueuesNestedCatalogTransportFailure() {
+        unavailable = true;
+        provider.preflightRestoreRetention(backup());
+        assertEquals(List.of("true:true"), calls);
+        verifyNoInteractions(client);
+    }
+
+    @Test public void admissionStillRejectsConfirmedRetentionFailures() {
+        reject = true;
+        assertThrows(CloudRuntimeException.class, () -> provider.preflightRestoreRetention(backup()));
+        verifyNoInteractions(client);
+    }
+
+    @Test public void catalogTransportFailureWaitsWithoutPostingAnyRestore() {
+        unavailable = true;
+        ThirdPartyBackupVolumeService.RestoreTransfer transfer = ReflectionTestUtils.invokeMethod(provider, "volumeRestoreTransfer", backup(), mock(Host.class));
+        assertThrows(ThirdPartyBackupTransferBusyException.class,
+                () -> transfer.restore(new ThirdPartyBackupRestore.Request(), new ThirdPartyBackupRestore.Result()));
+        verifyNoInteractions(client);
     }
 }

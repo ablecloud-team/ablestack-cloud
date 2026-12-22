@@ -75,11 +75,11 @@ public class AblestackCommvaultClient {
     private static final Logger LOG = LogManager.getLogger(AblestackCommvaultClient.class);
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final int HTTP_CONNECT_TIMEOUT_MS = 10000;
-    private static final int HTTP_READ_TIMEOUT_MS = 180000;
     private final URI apiURI;
     private final String apiName;
     private final String apiPassword;
     private final HttpClient httpClient;
+    private final int requestTimeoutMillis;
     private final Object authenticationLock = new Object();
     private volatile String accessToken = null;
     private String cvtServerIp;
@@ -91,6 +91,7 @@ public class AblestackCommvaultClient {
 
         apiName = username;
         apiPassword = password;
+        requestTimeoutMillis = timeout * 1000;
 
         this.apiURI = new URI(url);
         final RequestConfig config = RequestConfig.custom()
@@ -151,7 +152,7 @@ public class AblestackCommvaultClient {
             connection.setRequestMethod(method);
             connection.setRequestProperty("Accept", "application/json");
             connection.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
-            connection.setReadTimeout(HTTP_READ_TIMEOUT_MS);
+            connection.setReadTimeout(requestTimeoutMillis);
 
             if (StringUtils.isNotBlank(token)) {
                 connection.setRequestProperty("Authtoken", token);
@@ -1204,6 +1205,12 @@ public class AblestackCommvaultClient {
         public RetentionUnsupported(String message) { super(message); }
     }
 
+    /** A transport/service outage does not prove that a saved artifact is missing. */
+    public static final class CatalogUnavailable extends CloudRuntimeException {
+        public CatalogUnavailable(String message) { super(message); }
+        public CatalogUnavailable(String message, Throwable cause) { super(message, cause); }
+    }
+
     /** Read the actual copy expiration, never a calculated Plan retention date. */
     public ArtifactRetention artifactRetention(ThirdPartyBackupManifest.Artifact artifact, String vmName) {
         if (artifact == null || !artifact.completed || !positiveId(artifact.jobId)
@@ -1899,7 +1906,12 @@ public class AblestackCommvaultClient {
             }
             if (recover && exists) { artifact.jobId = recoveredJob; }
             return exists;
-        } catch (IOException e) { throw new CloudRuntimeException("Cannot read Commvault artifact catalog", e); }
+        } catch (IOException e) {
+            if (e instanceof com.fasterxml.jackson.core.JsonProcessingException) {
+                throw new CloudRuntimeException("Cannot read Commvault artifact catalog", e);
+            }
+            throw new CatalogUnavailable("Cannot read Commvault artifact catalog", e);
+        }
     }
 
     private long catalogArtifactCount(JsonNode aggregate) {
@@ -1978,6 +1990,9 @@ public class AblestackCommvaultClient {
             } catch (IOException ignored) {
                 // The HTTP status remains available even when an intermediary returns non-JSON.
             }
+        }
+        if (java.util.Set.of(408, 429, 500, 502, 503, 504).contains(response.statusCode)) {
+            return new CatalogUnavailable(message.toString());
         }
         return new CloudRuntimeException(message.toString());
     }

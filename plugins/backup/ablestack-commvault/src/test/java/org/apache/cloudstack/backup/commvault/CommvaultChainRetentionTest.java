@@ -75,6 +75,7 @@ public class CommvaultChainRetentionTest {
         locks = mockStatic(GlobalLock.class);
         locks.when(() -> GlobalLock.getInternLock(anyString())).thenReturn(lock);
         when(lock.lock(1)).thenReturn(true);
+        when(lock.lock(CommvaultChainRetention.ACTIVE_LOCK_WAIT_SECONDS)).thenReturn(true);
         when(backups.findByUuid(anyString())).thenAnswer(call -> points.get(call.getArgument(0)));
         when(client.artifactRetention(any(), anyString())).thenAnswer(call -> {
             ThirdPartyBackupManifest.Artifact artifact = call.getArgument(0);
@@ -278,6 +279,28 @@ public class CommvaultChainRetentionTest {
         when(lock.lock(1)).thenReturn(false);
         assertThrows(CloudRuntimeException.class, () -> protect(full));
         verifyNoInteractions(client);
+        verify(lock, never()).unlock();
+        verify(lock).releaseRef();
+    }
+
+    @Test public void activeRestoreWaitsForCatalogReconciliationBeforeCheckingArtifacts() {
+        BackupVO full = point(1, null, early);
+        when(lock.lock(1)).thenReturn(false);
+        at(now).protectAvailable(full, true, true);
+        assertEquals("COMPLETED", state(full).state);
+        verify(lock).lock(CommvaultChainRetention.ACTIVE_LOCK_WAIT_SECONDS);
+        verify(lock, never()).lock(1);
+        verify(client, times(3)).artifactRetention(any(), anyString());
+        verify(lock).unlock();
+        verify(lock).releaseRef();
+    }
+
+    @Test public void activeRestoreStillFailsClosedIfReconciliationDoesNotFinish() {
+        BackupVO full = point(1, null, early);
+        when(lock.lock(CommvaultChainRetention.ACTIVE_LOCK_WAIT_SECONDS)).thenReturn(false);
+        assertThrows(CloudRuntimeException.class, () -> at(now).protectAvailable(full, true, true));
+        verifyNoInteractions(client);
+        verify(backups, never()).loadDetails(any(BackupVO.class));
         verify(lock, never()).unlock();
         verify(lock).releaseRef();
     }

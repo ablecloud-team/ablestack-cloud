@@ -60,6 +60,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.junit.WireMockRule;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.stubbing.Scenario;
+import com.github.tomakehurst.wiremock.http.Fault;
 
 public class AblestackCommvaultClientTest {
     @Rule
@@ -280,6 +281,44 @@ public class AblestackCommvaultClientTest {
 
         CloudRuntimeException error = assertThrows(CloudRuntimeException.class, () -> inventory.exists(artifact()));
         assertEquals("Commvault artifact catalog query failed (/DoBrowse, HTTP 400); errorCode=12; Invalid browse request", error.getMessage());
+        assertFalse(error instanceof AblestackCommvaultClient.CatalogUnavailable);
+    }
+
+    @Test
+    public void catalogServiceOutagesRemainUnavailableInsteadOfMissing() throws Exception {
+        for (int status : List.of(408, 429, 500, 502, 503, 504)) {
+            ThirdPartyBackupVolumeService.ArtifactInventory inventory = newInventory();
+            wireMockRule.stubFor(post(urlEqualTo("/api/DoBrowse"))
+                    .willReturn(aResponse().withStatus(status).withBody("{\"errorMessage\":\"Temporarily unavailable\"}")));
+            assertThrows(AblestackCommvaultClient.CatalogUnavailable.class, () -> inventory.exists(artifact()));
+        }
+    }
+
+    @Test
+    public void catalogConnectionLossRemainsUnavailableInsteadOfMissing() throws Exception {
+        ThirdPartyBackupVolumeService.ArtifactInventory inventory = newInventory();
+        wireMockRule.stubFor(post(urlEqualTo("/api/DoBrowse"))
+                .willReturn(aResponse().withFault(Fault.CONNECTION_RESET_BY_PEER)));
+        assertThrows(AblestackCommvaultClient.CatalogUnavailable.class, () -> inventory.exists(artifact()));
+    }
+
+    @Test
+    public void malformedCatalogJsonIsNotTreatedAsATransportOutage() throws Exception {
+        ThirdPartyBackupVolumeService.ArtifactInventory inventory = newInventory();
+        wireMockRule.stubFor(post(urlEqualTo("/api/DoBrowse"))
+                .willReturn(aResponse().withStatus(200).withBody("{malformed")));
+        CloudRuntimeException error = assertThrows(CloudRuntimeException.class, () -> inventory.exists(artifact()));
+        assertFalse(error instanceof AblestackCommvaultClient.CatalogUnavailable);
+    }
+
+    @Test
+    public void catalogReadHonorsTheConfiguredApiTimeout() throws Exception {
+        ThirdPartyBackupVolumeService.ArtifactInventory inventory = newInventory(1);
+        wireMockRule.stubFor(post(urlEqualTo("/api/DoBrowse"))
+                .willReturn(aResponse().withFixedDelay(1500).withStatus(200).withBody(catalogResult("1127"))));
+        AblestackCommvaultClient.CatalogUnavailable error = assertThrows(AblestackCommvaultClient.CatalogUnavailable.class,
+                () -> inventory.exists(artifact()));
+        assertTrue(error.getCause() instanceof java.net.SocketTimeoutException);
     }
 
     @Test
@@ -696,6 +735,10 @@ public class AblestackCommvaultClientTest {
     }
 
     private ThirdPartyBackupVolumeService.ArtifactInventory newInventory() throws Exception {
+        return newInventory(5);
+    }
+
+    private ThirdPartyBackupVolumeService.ArtifactInventory newInventory(int timeout) throws Exception {
         wireMockRule.stubFor(post(urlEqualTo("/api/Login"))
                 .willReturn(aResponse().withStatus(200).withBody("{\"token\":\"test-token\"}")));
         wireMockRule.stubFor(get(urlEqualTo("/api/Client"))
@@ -707,7 +750,7 @@ public class AblestackCommvaultClientTest {
                 .willReturn(aResponse().withStatus(200)
                         .withBody("{\"subClientProperties\":[{\"subClientEntity\":{\"backupsetName\":\"i-2-220-VM\","
                                 + "\"applicationId\":29,\"subclientId\":2,\"backupsetId\":3,\"instanceId\":4}}]}")));
-        return newClient().volumeArtifactInventory("i-2-220-VM");
+        return newClient(timeout).volumeArtifactInventory("i-2-220-VM");
     }
 
     private ThirdPartyBackupManifest.Artifact artifact() {
@@ -739,7 +782,11 @@ public class AblestackCommvaultClientTest {
     }
 
     private AblestackCommvaultClient newClient() throws Exception {
-        return new AblestackCommvaultClient("http://localhost:" + wireMockRule.port() + "/api", "admin", "password", true, 5);
+        return newClient(5);
+    }
+
+    private AblestackCommvaultClient newClient(int timeout) throws Exception {
+        return new AblestackCommvaultClient("http://localhost:" + wireMockRule.port() + "/api", "admin", "password", true, timeout);
     }
 
     private long stubArtifactRetention() throws Exception {

@@ -1297,15 +1297,18 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         final Host host;
         final ThirdPartyBackupRestore.Plan plan;
         // Queue registration must precede another request's load comparison, including across management servers.
-        try (ThirdPartyBackupVolumeService.Lease lifecycle = thirdPartyBackupVolumeService.acquireLifecycle(backup.getVmId());
-                ThirdPartyBackupVolumeService.Lease placement = thirdPartyBackupVolumeService.acquireRestorePlacement()) {
-            protectVolumeRetention(backup, true, true);
+        try (ThirdPartyBackupVolumeService.Lease lifecycle = thirdPartyBackupVolumeService.acquireLifecycle(backup.getVmId())) {
+            preflightRestoreRetention(backup);
             long requiredBytes = singleVolume ? targets.get(0).getSize()
                     : ThirdPartyBackupManifest.fromJson(getBackupDetail(backup, ThirdPartyBackupManifest.DETAIL_KEY)).getRequiredStagingBytes();
-            host = thirdPartyBackupVolumeService.selectRestoreHost(vm, getName(),
-                    targets.stream().map(VolumeVO::getPoolId).collect(Collectors.toList()), hostIdentifier, requiredBytes, candidate -> isRestoreClientReady(candidate, backup.getZoneId()));
-            plan = thirdPartyBackupVolumeService.prepareRestore(backup, host, sourceUuids,
-                    targets.stream().map(VolumeVO::getSize).collect(Collectors.toList()), vm.getInstanceName(), BackupDataOperationTimeout.value());
+            // Waiting for this VM's retention reconciliation must not hold the
+            // placement lock used by restores of unrelated VMs/providers.
+            try (ThirdPartyBackupVolumeService.Lease placement = thirdPartyBackupVolumeService.acquireRestorePlacement()) {
+                host = thirdPartyBackupVolumeService.selectRestoreHost(vm, getName(),
+                        targets.stream().map(VolumeVO::getPoolId).collect(Collectors.toList()), hostIdentifier, requiredBytes, candidate -> isRestoreClientReady(candidate, backup.getZoneId()));
+                plan = thirdPartyBackupVolumeService.prepareRestore(backup, host, sourceUuids,
+                        targets.stream().map(VolumeVO::getSize).collect(Collectors.toList()), vm.getInstanceName(), BackupDataOperationTimeout.value());
+            }
         }
         AblestackCommvaultRestoreBackupCommand command = new AblestackCommvaultRestoreBackupCommand();
         command.setPrimaryStorageCapacityBufferPercent(plan.getPrimaryStorageCapacityBufferPercent());
@@ -1356,15 +1359,20 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
         return new ThirdPartyBackupVolumeService.RestoreTransfer() {
             @Override
             public ThirdPartyBackupRestore.Result restore(ThirdPartyBackupRestore.Request request, ThirdPartyBackupRestore.Result saved) {
+                // Accepted or uncertain requests only poll/recover their saved operation.
+                // Keep retention renewal in background reconciliation and before new submissions;
+                // repeated catalog scans must not delay an existing Job's completion receipt.
+                if (saved != null && (StringUtils.isNotBlank(saved.jobId) || saved.recoveryOnly)) {
+                    return getClient(backup.getZoneId()).restoreVolumeArtifact(request, host.getName(), saved);
+                }
                 try { protectVolumeRetention(backup, true, true); }
                 catch (RuntimeException error) {
-                    // An already submitted external Job must remain pollable and terminable.
-                    if (saved == null || (StringUtils.isBlank(saved.jobId) && !saved.recoveryOnly)) {
-                        // No restore request has reached Commvault. Do not leave a false
-                        // submission intent that can only search for a nonexistent Job.
-                        throw new ThirdPartyBackupSubmissionException("Commvault restore retention preflight failed: " + error.getMessage(), error);
+                    if (restoreRetentionTemporarilyUnavailable(error)) {
+                        throw new ThirdPartyBackupTransferBusyException("Commvault restore retention preflight is waiting: " + error.getMessage());
                     }
-                    LOG.warn("Commvault restore retention remains unconfirmed [{}]: {}", backup.getUuid(), error.getMessage());
+                    // No restore request has reached Commvault. Do not leave a false
+                    // submission intent that can only search for a nonexistent Job.
+                    throw new ThirdPartyBackupSubmissionException("Commvault restore retention preflight failed: " + error.getMessage(), error);
                 }
                 return getClient(backup.getZoneId()).restoreVolumeArtifact(request, host.getName(), saved);
             }
@@ -1374,6 +1382,23 @@ public class AblestackCommvaultBackupProvider extends AdapterBase implements Bac
                 return getClient(backup.getZoneId()).linkVolumeRestore(request, host.getName(), saved, jobId);
             }
         };
+    }
+
+    void preflightRestoreRetention(Backup backup) {
+        try { protectVolumeRetention(backup, true, true); }
+        catch (RuntimeException error) {
+            if (!restoreRetentionTemporarilyUnavailable(error)) { throw error; }
+            // Every new Worker transfer checks retention again before it can submit any data IO.
+            // Queue transient preflight outages instead of rejecting an otherwise valid request.
+            LOG.info("Commvault restore retention will be checked by the Worker before transfer [{}]: {}", backup.getUuid(), error.getMessage());
+        }
+    }
+
+    private boolean restoreRetentionTemporarilyUnavailable(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if (current instanceof CommvaultChainRetention.Busy || current instanceof AblestackCommvaultClient.CatalogUnavailable) { return true; }
+        }
+        return false;
     }
 
     @Override

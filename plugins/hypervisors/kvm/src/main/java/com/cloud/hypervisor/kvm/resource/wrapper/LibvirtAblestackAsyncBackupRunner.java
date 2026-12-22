@@ -99,6 +99,8 @@ final class LibvirtAblestackAsyncBackupRunner {
         }
 
         final String unitName = getSystemdUnitName(effectiveJobId);
+        // Status RPCs may arrive after metadata is published but before systemd creates the unit.
+        final boolean launchOwner = ACTIVE_JOBS.add(effectiveJobId);
         try {
             Files.createDirectories(getJobDirectory(effectiveJobId));
             writeDetachedScript(effectiveJobId, provider, vmName, backupPath, backupType, scriptCommand);
@@ -136,6 +138,10 @@ final class LibvirtAblestackAsyncBackupRunner {
                             + "backupType=[{}], unit=[{}], reason=[{}]",
                     trace, provider, effectiveJobId, vmName, backupPath, backupType, unitName, e.getMessage(), e);
             return new BackupAnswer(command, false, e.getMessage());
+        } finally {
+            if (launchOwner) {
+                ACTIVE_JOBS.remove(effectiveJobId);
+            }
         }
     }
 
@@ -592,7 +598,7 @@ final class LibvirtAblestackAsyncBackupRunner {
                     && !completedCleanup) {
                 return new Answer(command, false, "Durable staging admission closure must be recorded before removing volume job files");
             }
-            final Path history = JOB_ROOT.getParent().resolve("failed-jobs");
+            final Path history = getJobRoot().getParent().resolve("failed-jobs");
             if (job != null && Set.of(STATE_FAILED, STATE_INTERRUPTED, STATE_CANCELED).contains(getJobState(jobId, logger))) {
                 LibvirtAblestackBackupJobFiles.archiveFailure(jobDirectory, jobProperties, history, jobId);
             }
@@ -730,7 +736,7 @@ final class LibvirtAblestackAsyncBackupRunner {
             return;
         }
         try {
-            Files.createDirectories(JOB_ROOT);
+            Files.createDirectories(getJobRoot());
             Properties properties = readJob(jobId, logger);
             if (properties == null) {
                 properties = new Properties();
@@ -1243,12 +1249,16 @@ final class LibvirtAblestackAsyncBackupRunner {
         }
     }
 
+    static Path getJobRoot() {
+        return JOB_ROOT;
+    }
+
     private static Path getJobPath(final String jobId) {
-        return JOB_ROOT.resolve(jobId.replaceAll("[^A-Za-z0-9_.-]", "_") + ".properties");
+        return getJobRoot().resolve(jobId.replaceAll("[^A-Za-z0-9_.-]", "_") + ".properties");
     }
 
     private static Path getJobDirectory(final String jobId) {
-        return JOB_ROOT.resolve(jobId.replaceAll("[^A-Za-z0-9_.-]", "_"));
+        return getJobRoot().resolve(jobId.replaceAll("[^A-Za-z0-9_.-]", "_"));
     }
 
     private static Path getDetachedScriptPath(final String jobId) {
@@ -1285,7 +1295,7 @@ final class LibvirtAblestackAsyncBackupRunner {
         Files.setPosixFilePermissions(scriptPath, PosixFilePermissions.fromString("rwx------"));
     }
 
-    private static Pair<Integer, String> launchDetached(final String jobId, final String unitName) {
+    static Pair<Integer, String> launchDetached(final String jobId, final String unitName) {
         final Path scriptPath = getDetachedScriptPath(jobId);
         return executeAndCapture("systemd-run", "--unit", unitName, "--collect", "--quiet", "/bin/bash", scriptPath.toString());
     }

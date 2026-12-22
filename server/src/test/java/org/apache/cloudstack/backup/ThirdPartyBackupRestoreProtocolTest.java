@@ -296,6 +296,41 @@ public class ThirdPartyBackupRestoreProtocolTest {
     }
 
     @Test
+    public void confirmedPreflightBusyWaitsAndRetriesWithoutFailingTheHost() throws Exception {
+        when(transfer.restore(any(), any())).thenThrow(new ThirdPartyBackupTransferBusyException("retention lock busy"));
+        reconcile();
+        assertFalse(record().result.submissionPending);
+        assertEquals(0, record().result.submittedAt);
+        assertFalse(record().result.externalTerminal);
+        assertTrue(record().queryError.contains("retention lock busy"));
+        verify(agents, never()).send(eq(1L), argThat(action("RESTORE_FAIL")));
+        doReturn(new ThirdPartyBackupRestore.Result("392", false)).when(transfer).restore(any(), any());
+        reconcile();
+        assertEquals("392", record().result.jobId);
+        verify(transfer, times(2)).restore(any(), any());
+        verify(transfer, never()).recover(any(), any());
+    }
+
+    @Test
+    public void busyRecoveryCannotClearAnUncertainSubmissionOrPostAnotherRestore() throws Exception {
+        when(transfer.restore(any(), any())).thenThrow(new CloudRuntimeException("response lost"));
+        reconcile();
+        long submittedAt = record().result.submittedAt;
+        when(transfer.recover(any(), any())).thenThrow(new ThirdPartyBackupTransferBusyException("recovery busy"));
+        ReflectionTestUtils.invokeMethod(service, "recoverRestoreRecords", backup, plan, transfer);
+        assertTrue(record().result.submissionPending);
+        assertFalse(record().result.externalTerminal);
+        reconcile();
+        assertTrue(record().result.submissionPending);
+        assertEquals(submittedAt, record().result.submittedAt);
+        assertFalse(record().result.externalTerminal);
+        assertEquals(PROTOCOL, record().result.submissionProtocol);
+        verify(transfer).restore(any(), any());
+        verify(transfer, times(2)).recover(any(), any());
+        verify(agents, never()).send(eq(1L), argThat(action("RESTORE_FAIL")));
+    }
+
+    @Test
     public void legacyAndOtherProvidersKeepTheirNullProtocol() {
         when(transfer.submissionProtocol()).thenReturn(null);
         when(transfer.restore(any(), any())).thenReturn(new ThirdPartyBackupRestore.Result("391", true));

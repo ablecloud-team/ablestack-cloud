@@ -43,6 +43,10 @@ public final class CommvaultChainRetention {
     static final long LEASE_SECONDS = 1800;
     private static final long RENEW_BEFORE_SECONDS = 600;
     private static final long RECHECK_SECONDS = 300;
+    static final int ACTIVE_LOCK_WAIT_SECONDS = 120;
+    public static final class Busy extends CloudRuntimeException {
+        public Busy() { super("Commvault retention is being reconciled; retry shortly"); }
+    }
     private final AblestackCommvaultClient client;
     private final BackupDao backups;
     private final BackupDetailsDao details;
@@ -134,10 +138,14 @@ public final class CommvaultChainRetention {
     }
 
     public static Guard acquire(long vmId) {
+        return acquire(vmId, 1);
+    }
+
+    private static Guard acquire(long vmId, int timeoutSeconds) {
         GlobalLock lock = GlobalLock.getInternLock("backup.commvault.retention." + vmId);
-        if (!lock.lock(1)) {
+        if (!lock.lock(timeoutSeconds)) {
             lock.releaseRef();
-            throw new CloudRuntimeException("Commvault retention is being reconciled; retry shortly");
+            throw new Busy();
         }
         return new Guard(lock);
     }
@@ -152,7 +160,9 @@ public final class CommvaultChainRetention {
     }
 
     private void protect(Backup backup, boolean active, boolean complete, boolean allowExtensionWarning) {
-        try (Guard guard = acquire(backup.getVmId())) {
+        // Catalog reconciliation can hold this lock across several native requests.
+        // Foreground operations wait for it; periodic reconciliation can retry next poll.
+        try (Guard guard = acquire(backup.getVmId(), active ? ACTIVE_LOCK_WAIT_SECONDS : 1)) {
             if (backup instanceof BackupVO) { backups.loadDetails((BackupVO) backup); }
             Point current = new Point(backup);
             try {

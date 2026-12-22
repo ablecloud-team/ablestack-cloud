@@ -17,7 +17,7 @@
 
 package org.apache.cloudstack.backup;
 
-/** Exact proof that a shared transfer Job is occupied and this artifact was not submitted. */
+/** Exact proof that a transfer is temporarily blocked and this artifact was not submitted. */
 public class ThirdPartyBackupTransferBusyException extends ThirdPartyBackupSubmissionException {
     public ThirdPartyBackupTransferBusyException(String message) { super(message); }
 }

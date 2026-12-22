@@ -4699,7 +4699,7 @@
   "message.confirm.archive.selected.alerts": "선택한 경고를 보관할 것인지 확인하십시오.",
   "message.confirm.archive.selected.events": "선택한 이벤트를 보관할 것인지 확인하십시오.",
   "message.confirm.attach.disk": "디스크를 연결 하시겠습니까?",
-  "message.confirm.cancel.backup": "진행중인 백업 작업을 취소하고 작업 리스소 정리를 시도합니다.",
+  "message.confirm.cancel.backup": "진행 중인 백업 작업을 취소하고 작업 리소스 정리를 시도합니다.",
   "message.confirm.change.disk.offering.for.sharedfs": "공유 파일 시스템에 대한 디스크 제공을 변경하려는지 확인해 주십시오. 필요한 경우 기본 볼륨을 다른 스토리지 풀로 마이그레이션할 수 있습니다.",
   "message.confirm.change.offering.for.volume": "볼륨에 대한 디스크 오퍼링을 변경할 것인지 확인하십시오",
   "message.confirm.change.service.offering.for.sharedfs": "공유 파일 시스템에 대한 서비스 제공을 변경하고 싶은지 확인해 주십시오.",

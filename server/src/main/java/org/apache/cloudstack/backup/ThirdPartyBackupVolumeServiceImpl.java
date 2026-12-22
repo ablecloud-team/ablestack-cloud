@@ -1342,7 +1342,7 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 return;
             }
             boolean primaryRequired = "RESTORE".equals(operation) ? restorePlan(backup).primaryCapacityVersion == 1
-                    : manifest.getVolumes().stream().anyMatch(volume -> !volume.engine.startsWith("RBD"));
+                    : backupNeedsPrimaryClaims(manifest);
             if (primaryRequired) {
                 if ("BACKUP".equals(operation) && ((Number) request.getOrDefault("capacityVersion", 0)).intValue() != 1) {
                     entry.reason = "LEGACY_CAPACITY_RESERVATION_UNCONFIRMED";
@@ -1484,7 +1484,13 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
     private boolean needsPrimaryClaims(ThirdPartyBackupAdmission.Entry entry) {
         if ("RESTORE".equals(entry.operation)) { return true; }
         BackupDetailVO detail = backupDetailsDao.findDetail(admissionBackupId(entry), ThirdPartyBackupManifest.DETAIL_KEY);
-        return detail == null || ThirdPartyBackupManifest.fromJson(detail.getValue()).getVolumes().stream()
+        return detail == null || backupNeedsPrimaryClaims(ThirdPartyBackupManifest.fromJson(detail.getValue()));
+    }
+
+    private boolean backupNeedsPrimaryClaims(ThirdPartyBackupManifest manifest) {
+        // An existing offline copy uses staging, without QCOW2 pull scratch on primary storage.
+        // Keep its staging reservation accounted for while cleanup is still pending.
+        return manifest.getOfflineGuard() == null && manifest.getVolumes().stream()
                 .anyMatch(volume -> !volume.engine.startsWith("RBD"));
     }
 
@@ -3189,7 +3195,8 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                 ThirdPartyBackupRestore.Result result = transfer.recover(record.request, copyRestoreResult(record.result));
                 saveRestoreResult(backup, plan, record, result);
             } catch (RuntimeException e) {
-                if (e instanceof ThirdPartyBackupSubmissionException && StringUtils.isBlank(record.result.jobId)) {
+                if (e instanceof ThirdPartyBackupSubmissionException && !(e instanceof ThirdPartyBackupTransferBusyException)
+                        && StringUtils.isBlank(record.result.jobId)) {
                     saveRestoreResult(backup, plan, record, ThirdPartyBackupRestore.Result.notSubmitted(e.getMessage()));
                     continue;
                 }
@@ -3511,6 +3518,20 @@ public class ThirdPartyBackupVolumeServiceImpl extends ManagerBase implements Th
                             : transfer.restore(record.request, copyRestoreResult(saved));
                     saveRestoreResult(tracked, savedPlan, record, result);
                 } catch (RuntimeException e) {
+                    if (e instanceof ThirdPartyBackupTransferBusyException) {
+                        // Only a fresh call can prove that its submission intent was never posted.
+                        // Keep uncertain or accepted external requests fenced for recovery instead.
+                        if (!recover && StringUtils.isBlank(saved.jobId)
+                                && (saved.callbackJobIds == null || saved.callbackJobIds.isEmpty())) {
+                            saved.submissionPending = false;
+                            saved.submittedAt = 0;
+                        }
+                        record.checkedAt = System.currentTimeMillis();
+                        record.queryError = e.getMessage();
+                        persistRestoreRecord(tracked, savedPlan, record);
+                        saveRestoreCleanup(backupId, plan.jobId, "WAITING", "Sequence " + request.sequence + ": " + record.queryError);
+                        return;
+                    }
                     if (e instanceof ThirdPartyBackupSubmissionException && StringUtils.isBlank(saved.jobId)) {
                         saveRestoreResult(tracked, savedPlan, record, ThirdPartyBackupRestore.Result.notSubmitted(e.getMessage()));
                     } else {

@@ -79,6 +79,11 @@ public class LibvirtAblestackBackupStartContentionTest {
         plan.manifest = ThirdPartyBackupManifest.create("ablestack-commvault", plan.jobId, "vm", "2026.10.29.17.46.39", "FULL",
                 "host-4", plan.backupPath, "QCOW2", Collections.singletonList(new Backup.VolumeInfo("volume-1", "root.qcow2",
                         Volume.Type.ROOT, 1073741824L, 0L, null, null, null)), null, null);
+        // Initialize mock instrumentation before measuring the two-second control response budget.
+        try (MockedStatic<LibvirtAblestackJobHistory> history = mockStatic(LibvirtAblestackJobHistory.class)) {
+            history.when(() -> LibvirtAblestackJobHistory.closed(plan.jobId)).thenReturn(false);
+            assertFalse(LibvirtAblestackJobHistory.closed(plan.jobId));
+        }
         Method localLock = LibvirtAblestackBackupStartHelper.class.getDeclaredMethod("localLock", String.class);
         localLock.setAccessible(true);
         ReentrantLock lock = (ReentrantLock) localLock.invoke(null, plan.jobId);

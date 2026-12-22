@@ -157,7 +157,7 @@ test('Thin data disk warning survives root offering pagination', () => {
   expect(DeployVMFromBackup.computed.hasThinRestoreOffering.call(context)).toBe(false)
 })
 
-test('backup VM settings prefill explicit false flags and backed-up capacity', () => {
+test('backup VM settings prefill the entered name, explicit false flags and backed-up capacity', () => {
   const context = {
     resource: {
       id: 'backup',
@@ -167,10 +167,11 @@ test('backup VM settings prefill explicit false flags and backed-up capacity', (
     },
     backupOffering: {},
     backupProvider: 'ablestack-nas',
+    form: { name: 'restored-instance' },
     dataPreFill: {}
   }
   CreateVMFromBackup.methods.populatePreFillData.call(context)
-  expect(context.dataPreFill).toMatchObject({ backupRootDiskSize: 100, rootdisksize: 100, boottype: 'UEFI', bootmode: 'LEGACY', iothreadsenabled: false, nicpackedvirtqueuesenabled: false })
+  expect(context.dataPreFill).toMatchObject({ name: 'restored-instance', backupRootDiskSize: 100, rootdisksize: 100, boottype: 'UEFI', bootmode: 'LEGACY', iothreadsenabled: false, nicpackedvirtqueuesenabled: false })
 })
 
 const InputNumber = { props: ['min', 'max', 'disabled'], template: '<input />' }
