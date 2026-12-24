@@ -1,0 +1,13 @@
+[Unit]
+Description=Mold KVM guest clock verification and bounded correction
+After=chronyd.service mold-agent.service
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/share/cloudstack-common/scripts/vm/hypervisor/kvm/mold_host_clock.py
+RuntimeDirectory=mold-host-clock
+RuntimeDirectoryPreserve=yes
+UMask=0077
+TimeoutStartSec=45
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
