@@ -29,6 +29,7 @@
       <a-tab-pane :tab="$t('label.details')" key="details">
         <FtPlannedPower v-if="visibleCurrentTab === 'details' && resource.ftctlprotected" ribbon :resource="resource" :show-ft="showFtTab" @tab="handleChangeTab" />
         <KubernetesNodeNotice :resource="resource" />
+        <HostClockPanel v-if="visibleCurrentTab === 'details'" :resource="resource" />
         <VmObservation v-if="$route.meta?.name === 'vm'" :resource="resource" :read-failed="readFailed" @tab="handleChangeTab" />
         <a-alert v-if="vm.qemuagentversion === 'Not Installed'" :message="$t('message.alert.qemuagentversion')" type="error" show-icon class="vm-summary-notice" />
         <a-alert v-if="protectionLookupFailed" type="warning" show-icon class="protection-tab-notice">
@@ -176,6 +177,7 @@ import ResourceLayout from '@/layouts/ResourceLayout'
 import DetailsTab from '@/components/view/DetailsTab'
 import StatsTab from '@/components/view/StatsTab'
 import EventsTab from '@/components/view/EventsTab'
+import HostClockPanel from './HostClockPanel.vue'
 import VmSettingsTab from '@/views/compute/VmSettingsTab.vue'
 import NicsTab from '@/views/compute/VmNicsTab.vue'
 import GuestNetworkTab from '@/views/compute/GuestNetworkTab'
@@ -209,6 +211,7 @@ export default {
     StatsTab,
     EventsTab,
     VmSettingsTab,
+    HostClockPanel,
     NicsTab,
     GuestNetworkTab,
     DrPlanVmTab,
