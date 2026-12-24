@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: Apache-2.0
 """Local Mold KVM clock worker. A missing policy never authorizes a write."""
+import base64
+import sys
 import json
 import os
 import re
@@ -11,11 +13,46 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path('/run/mold-host-clock')
-POLICY = Path('/etc/cloudstack/agent/host-clock.d')
+POLICY = ROOT / 'leases'
+
+
+def permit(key):
+    try:
+        lease = json.loads((POLICY / (key + '.policy')).read_text())
+        if 0 <= time.monotonic() - lease['since'] < 24:
+            return lease['mode']
+    except (OSError, ValueError, KeyError):
+        pass
+    return 'off'
+
+
+def exchange():
+    request = json.load(sys.stdin)
+    if abs(time.time() - request['at']) > 10:
+        raise ValueError('stale ownership request')
+    POLICY.mkdir(mode=0o700, parents=True, exist_ok=True)
+    keys = request['keys']
+    result = {}
+    for file in POLICY.glob('*.policy'):
+        if file.stem not in keys:
+            file.unlink()
+            (ROOT / (file.stem + '.json')).unlink(missing_ok=True)
+    for key, mode in keys.items():
+        if str(uuid.UUID(key)) != key or mode not in ('windows-step','observe','off'):
+            raise ValueError('invalid lease')
+        tmp = POLICY / (key + '.tmp')
+        tmp.write_text(json.dumps(dict(since=time.monotonic(),mode=mode)))
+        os.replace(tmp, POLICY / (key + '.policy'))
+        target = ROOT / (key + '.json')
+        if target.exists():
+            sample = json.loads(target.read_text())
+            if sample.get('mode') == mode:
+                result[key] = sample
+    print(json.dumps(result))
 
 
 def healthy():
-    row = subprocess.check_output(['chronyc', '-cn', 'tracking'], timeout=2, text=True).strip().split(',')
+    row = subprocess.check_output(['chronyc', '-cn', '-h', '127.0.0.1', 'tracking'], timeout=2, text=True).strip().split(',')
     return (row[-1] == 'Normal' and 0 < int(row[2]) < 16 and abs(float(row[4])) < .05
             and 0 <= time.time() - float(row[3]) < 4096)
 
@@ -32,7 +69,29 @@ def decision(mode, offset, delay):
     return 'correct'
 
 
-def inspect_vm(dom, mode, state):
+def local_clock(call):
+    # Fixed, read-only query. A failed query must never authorize clock changes.
+    pid = call('guest-exec', path=r'C:\Windows\System32\w32tm.exe',
+               arg=['/query','/source'], **{'capture-output': True})['pid']
+    for _ in range(12):
+        time.sleep(.15)
+        result = call('guest-exec-status', pid=pid)
+        if result['exited']:
+            text = base64.b64decode(result.get('out-data','')).decode('ascii', errors='replace').strip()
+            return result.get('exitcode') == 0 and text in ('Local CMOS Clock','Free-running System Clock')
+    return False
+
+
+def recovery_allowed(previous, ident, now, offset):
+    # Only catch up a lag bounded by an observed pause or restored domain.
+    if not previous.get('last_good') or offset >= -3000:
+        return False
+    elapsed = now - previous['last_good']
+    restored = previous.get('domain_id') not in (None, ident)
+    return (previous.get('paused', False) or restored) and 0 < elapsed <= 300 and -offset <= elapsed * 1000 + 500
+
+
+def inspect_vm(dom, mode, state, previous=None):
     import libvirt_qemu
     def call(name, **args):
         request = json.dumps(dict(execute=name, arguments=args))
@@ -44,12 +103,20 @@ def inspect_vm(dom, mode, state):
         end = time.time_ns()
         state.update(offset_ms=round((stamp - (start + end)//2)/1e6, 3),
                      rtt_ms=round((end - start)/1e6, 3))
-        return decision(mode, state['offset_ms'], state['rtt_ms'])
+        action = decision(mode, state['offset_ms'], state['rtt_ms'])
+        if action == 'unsafe-step' and recovery_allowed(previous or {}, ident, time.time(), state['offset_ms']):
+            state['catch_up'] = True
+            return 'correct'
+        return action
 
     def stable():
         return dom.ID() == ident and dom.state()[0] == 1 and dom.jobInfo()[0] == 0
 
     ident = dom.ID()
+    state['domain_id'] = ident
+    if dom.state()[0] == 3:
+        state['paused'] = True
+        return 'not-running-or-busy'
     if not re.fullmatch(r'i-\d+-\d+-VM', dom.name()) or not stable():
         return 'not-running-or-busy'
     if not healthy():
@@ -62,9 +129,13 @@ def inspect_vm(dom, mode, state):
         return action
     if 'guest-set-time' not in commands or call('guest-get-osinfo')['id'] != 'mswindows':
         return 'unsupported'
+    if not {'guest-exec','guest-exec-status'} <= commands:
+        return 'unsupported'
+    if not local_clock(call):
+        return 'clock-conflict'
     if not stable() or not healthy() or measure() != 'correct':
         return 'deferred'
-    if not stable() or (POLICY / (state['uuid'] + '.policy')).read_text().strip() != mode:
+    if not stable() or permit(state['uuid']) != mode:
         return 'policy-changed'
     state['before_ms'] = state['offset_ms']
     try:
@@ -90,7 +161,7 @@ def check(file):
     except (OSError, ValueError):
         previous = {}
     try:
-        mode = file.read_text().strip()
+        mode = permit(key)
         state['mode'] = mode
         if mode not in ('windows-step', 'observe'):
             state['result'] = 'disabled'
@@ -100,7 +171,7 @@ def check(file):
             conn = libvirt.open('qemu:///system')
             try:
                 dom = conn.lookupByUUIDString(key)
-                state['result'] = inspect_vm(dom, mode, state)
+                state['result'] = inspect_vm(dom, mode, state, previous)
             finally:
                 conn.close()
     except Exception as exc:
@@ -110,7 +181,8 @@ def check(file):
         state['last_good'] = state['at']
     if state['result'] in ('unsupported', 'unavailable', 'set-failed-check-rtc', 'verify-failed'):
         state['failures'] = min(3, previous.get('failures', 0) + 1)
-        state['retry_at'] = state['at'] + 15 * (2 ** state['failures'])
+        delay = 15 if state['result'] == 'unavailable' else 15 * (2 ** state['failures'])
+        state['retry_at'] = state['at'] + delay
     data = json.dumps(state)
     temp = target.with_suffix('.tmp')
     temp.write_text(data)
@@ -127,4 +199,7 @@ def run():
 
 
 if __name__ == '__main__':
-    run()
+    if sys.argv[1:] == ['exchange']:
+        exchange()
+    else:
+        run()

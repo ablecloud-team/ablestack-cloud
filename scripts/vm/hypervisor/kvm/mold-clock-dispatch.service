@@ -1,0 +1,13 @@
+[Unit]
+Description=Mold Windows guest clock ownership and status
+After=mold.service network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/mold_clock_dispatch.py
+RuntimeDirectory=mold-clock
+RuntimeDirectoryPreserve=yes
+UMask=0077
+ProtectSystem=strict
+ProtectHome=read-only
+NoNewPrivileges=true
+TimeoutStartSec=20
