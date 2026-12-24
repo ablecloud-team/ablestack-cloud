@@ -94,7 +94,7 @@ export default {
       columns: () => {
         const fields = [
           { field: 'displayname', customTitle: 'vm.displayname' }, 'state',
-          { field: 'haenable', customTitle: 'ha' },
+          'haenable',
           { field: 'resources', customTitle: 'compute.resources' },
           { field: 'qemuagentversion', customTitle: 'qemuagentstatus' },
           'ipaddress', 'templatetype', 'backupofferingname'
