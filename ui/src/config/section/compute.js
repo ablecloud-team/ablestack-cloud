@@ -154,8 +154,13 @@ export default {
         return filters
       },
       columns: () => {
-        const fields = [{ field: 'displayname', customTitle: 'vm.displayname' }, 'state', { field: 'resources', customTitle: 'compute.resources' }, 'qemuagentversion', 'ipaddress', 'templatetype', 'backupofferingname']
-        if (supportsVmObservation(store.getters)) fields.splice(2, 0, 'observation')
+        const fields = [
+          { field: 'displayname', customTitle: 'vm.displayname' }, 'state',
+          { field: 'haenable', customTitle: 'ha' },
+          ...(supportsVmObservation(store.getters) ? ['observation'] : []),
+          { field: 'resources', customTitle: 'compute.resources' },
+          'qemuagentversion', 'ipaddress', 'templatetype', 'backupofferingname'
+        ]
         const metricsFields = ['cpunumber', 'cputotal', 'cpuused', 'memorytotal',
           {
             memoryused: (record) => {

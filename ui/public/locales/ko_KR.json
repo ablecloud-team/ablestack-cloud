@@ -2316,6 +2316,7 @@
   "label.guestvlanrange": "VLAN 범위",
   "label.guestvmcidr": "CIDR",
   "label.ha": "HA",
+  "label.ha.applied": "적용",
   "label.ha.configure": "HA 구성",
   "label.ha.disable": "HA 비활성화",
   "label.ha.enable": "HA 활성화",
