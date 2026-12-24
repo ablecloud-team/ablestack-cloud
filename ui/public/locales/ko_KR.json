@@ -1145,6 +1145,7 @@
 "label.guestvlanrange": "VLAN \ubc94\uc704",
 "label.guestvmcidr": "CIDR",
 "label.ha": "HA",
+"label.ha.applied": "적용",
 "label.ha.configure": "HA \uad6c\uc131",
 "label.ha.disable": "HA \ube44\ud65c\uc131\ud654",
 "label.ha.enable": "HA \ud65c\uc131\ud654",

@@ -113,6 +113,7 @@ import com.cloud.event.ActionEvent;
 import com.cloud.event.ActionEventUtils;
 import com.cloud.event.ActionEvents;
 import com.cloud.event.EventTypes;
+import com.cloud.event.EventVO;
 import com.cloud.exception.AgentUnavailableException;
 import com.cloud.exception.CloudAuthenticationException;
 import com.cloud.exception.CloudTwoFactorAuthenticationException;
@@ -2666,111 +2667,28 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
         String secretCode = ((secretCodeArray == null) ? null : secretCodeArray[0]);
 
 
-        if ((password != null && !password.isEmpty()) || (oauthProvider != null && secretCode != null)) {
-            user = getUserAccount(username, password, domainId, requestParameters);
+        final boolean isPasswordOrOauthLogin = (password != null && !password.isEmpty()) || (oauthProvider != null && secretCode != null);
+        if (isPasswordOrOauthLogin) {
+            user = getUserAccount(username, password, domainId, loginIpAddress, requestParameters);
         } else {
-            String key = _configDao.getValue("security.singlesignon.key");
-            if (key == null) {
-                // the SSO key is gone, don't authenticate
-                return null;
-            }
-
-            String singleSignOnTolerance = _configDao.getValue("security.singlesignon.tolerance.millis");
-            if (singleSignOnTolerance == null) {
-                // the SSO tolerance is gone (how much time before/after system time we'll allow the login request to be
-                // valid),
-                // don't authenticate
-                return null;
-            }
-
-            long tolerance = Long.parseLong(singleSignOnTolerance);
-            String signature = null;
-            long timestamp = 0L;
-            String unsignedRequest = null;
-            StringBuffer unsignedRequestBuffer = new StringBuffer();
-
-            // - build a request string with sorted params, make sure it's all lowercase
-            // - sign the request, verify the signature is the same
-            List<String> parameterNames = new ArrayList<String>();
-
-            for (Object paramNameObj : requestParameters.keySet()) {
-                parameterNames.add((String)paramNameObj); // put the name in a list that we'll sort later
-            }
-
-            Collections.sort(parameterNames);
-
-            try {
-                for (String paramName : parameterNames) {
-                    // parameters come as name/value pairs in the form String/String[]
-                    String paramValue = ((String[])requestParameters.get(paramName))[0];
-
-                    if ("signature".equalsIgnoreCase(paramName)) {
-                        signature = paramValue;
-                    } else {
-                        if ("timestamp".equalsIgnoreCase(paramName)) {
-                            String timestampStr = paramValue;
-                            try {
-                                // If the timestamp is in a valid range according to our tolerance, verify the request
-                                // signature, otherwise return null to indicate authentication failure
-                                timestamp = Long.parseLong(timestampStr);
-                                long currentTime = System.currentTimeMillis();
-                                if (Math.abs(currentTime - timestamp) > tolerance) {
-                                    if (logger.isDebugEnabled()) {
-                                        logger.debug("Expired timestamp passed in to login, current time = " + currentTime + ", timestamp = " + timestamp);
-                                    }
-                                    return null;
-                                }
-                            } catch (NumberFormatException nfe) {
-                                if (logger.isDebugEnabled()) {
-                                    logger.debug("Invalid timestamp passed in to login: " + timestampStr);
-                                }
-                                return null;
-                            }
-                        }
-
-                        if (unsignedRequestBuffer.length() != 0) {
-                            unsignedRequestBuffer.append("&");
-                        }
-                        unsignedRequestBuffer.append(paramName).append("=").append(URLEncoder.encode(paramValue, "UTF-8"));
-                    }
-                }
-
-                if ((signature == null) || (timestamp == 0L)) {
-                    if (logger.isDebugEnabled()) {
-                        logger.debug("Missing parameters in login request, signature = " + signature + ", timestamp = " + timestamp);
-                    }
-                    return null;
-                }
-
-                unsignedRequest = unsignedRequestBuffer.toString().toLowerCase().replaceAll("\\+", "%20");
-
-                Mac mac = Mac.getInstance("HmacSHA256");
-                SecretKeySpec keySpec = new SecretKeySpec(key.getBytes(), "HmacSHA256");
-                mac.init(keySpec);
-                mac.update(unsignedRequest.getBytes());
-                byte[] encryptedBytes = mac.doFinal();
-                String computedSignature = new String(Base64.encodeBase64(encryptedBytes));
-                boolean equalSig = ConstantTimeComparator.compareStrings(signature, computedSignature);
-                if (!equalSig) {
-                    logger.info("User signature: " + signature + " is not equaled to computed signature: " + computedSignature);
-                } else {
-                    user = _userAccountDao.getUserAccount(username, domainId);
-                }
-            } catch (Exception ex) {
-                logger.error("Exception authenticating user", ex);
-                return null;
-            }
+            user = getUserAccountForSSO(username, domainId, requestParameters);
         }
 
         if (user != null) {
             // don't allow to authenticate system user
             if (user.getId() == User.UID_SYSTEM) {
                 logger.error("Failed to authenticate user: " + username + " in domain " + domainId);
+                recordLoginFailureEvent(User.UID_SYSTEM, Account.ACCOUNT_ID_SYSTEM,
+                        domainId != null ? domainId : Domain.ROOT_DOMAIN,
+                        String.format("Login denied for system user '%s' from IP Address %s", username, formatLoginIpAddress(loginIpAddress)));
                 return null;
             }
             // don't allow baremetal system user
             if (BaremetalUtils.BAREMETAL_SYSTEM_ACCOUNT_NAME.equals(user.getUsername())) {
                 logger.error("Won't authenticate user: " + username + " in domain " + domainId);
+                recordLoginFailureEvent(User.UID_SYSTEM, Account.ACCOUNT_ID_SYSTEM,
+                        domainId != null ? domainId : Domain.ROOT_DOMAIN,
+                        String.format("Login denied for system user '%s' from IP Address %s", username, formatLoginIpAddress(loginIpAddress)));
                 return null;
             }
 
@@ -2788,6 +2706,8 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
                 // Block when is not in the list of allowed IPs
                 if (!NetUtils.isIpInCidrList(loginIpAddress, accessAllowedCidrs.split(","))) {
                     logger.warn("Request by account '{}' was denied since {} does not match {}", account.toString(), loginIpAddress.toString().replace("/", ""), accessAllowedCidrs);
+                    recordLoginFailureEvent(user.getId(), user.getAccountId(), user.getDomainId(),
+                            String.format("Login denied for user '%s' from disallowed IP Address %s", username, formatLoginIpAddress(loginIpAddress)));
                     throw new CloudAuthenticationException("Failed to authenticate user '" + username + "' in domain '" + domain.getPath() + "' from ip "
                             + loginIpAddress.toString().replace("/", "") + "; please provide valid credentials");
                 }
@@ -2805,11 +2725,110 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
             if (logger.isDebugEnabled()) {
                 logger.debug("User: " + username + " in domain " + domainId + " has failed to log in");
             }
+            if (!isPasswordOrOauthLogin) {
+                recordLoginFailureEvent(User.UID_SYSTEM, Account.ACCOUNT_ID_SYSTEM,
+                        domainId != null ? domainId : Domain.ROOT_DOMAIN,
+                        String.format("SSO login failed for user '%s' from IP Address %s", username, formatLoginIpAddress(loginIpAddress)));
+            }
             return null;
         }
     }
 
-    private UserAccount getUserAccount(String username, String password, Long domainId, Map<String, Object[]> requestParameters) {
+    private UserAccount getUserAccountForSSO(String username, Long domainId, Map<String, Object[]> requestParameters) {
+        String key = _configDao.getValue("security.singlesignon.key");
+        if (key == null) {
+            // the SSO key is gone, don't authenticate
+            return null;
+        }
+
+        String singleSignOnTolerance = _configDao.getValue("security.singlesignon.tolerance.millis");
+        if (singleSignOnTolerance == null) {
+            // the SSO tolerance is gone (how much time before/after system time we'll allow the login request to be
+            // valid),
+            // don't authenticate
+            return null;
+        }
+
+        long tolerance = Long.parseLong(singleSignOnTolerance);
+        String signature = null;
+        long timestamp = 0L;
+        String unsignedRequest = null;
+        StringBuffer unsignedRequestBuffer = new StringBuffer();
+
+        // - build a request string with sorted params, make sure it's all lowercase
+        // - sign the request, verify the signature is the same
+        List<String> parameterNames = new ArrayList<String>();
+
+        for (Object paramNameObj : requestParameters.keySet()) {
+            parameterNames.add((String)paramNameObj); // put the name in a list that we'll sort later
+        }
+
+        Collections.sort(parameterNames);
+
+        try {
+            for (String paramName : parameterNames) {
+                // parameters come as name/value pairs in the form String/String[]
+                String paramValue = ((String[])requestParameters.get(paramName))[0];
+
+                if ("signature".equalsIgnoreCase(paramName)) {
+                    signature = paramValue;
+                } else {
+                    if ("timestamp".equalsIgnoreCase(paramName)) {
+                        String timestampStr = paramValue;
+                        try {
+                            // If the timestamp is in a valid range according to our tolerance, verify the request
+                            // signature, otherwise return null to indicate authentication failure
+                            timestamp = Long.parseLong(timestampStr);
+                            long currentTime = System.currentTimeMillis();
+                            if (Math.abs(currentTime - timestamp) > tolerance) {
+                                if (logger.isDebugEnabled()) {
+                                    logger.debug("Expired timestamp passed in to login, current time = " + currentTime + ", timestamp = " + timestamp);
+                                }
+                                return null;
+                            }
+                        } catch (NumberFormatException nfe) {
+                            if (logger.isDebugEnabled()) {
+                                logger.debug("Invalid timestamp passed in to login: " + timestampStr);
+                            }
+                            return null;
+                        }
+                    }
+
+                    if (unsignedRequestBuffer.length() != 0) {
+                        unsignedRequestBuffer.append("&");
+                    }
+                    unsignedRequestBuffer.append(paramName).append("=").append(URLEncoder.encode(paramValue, "UTF-8"));
+                }
+            }
+
+            if ((signature == null) || (timestamp == 0L)) {
+                if (logger.isDebugEnabled()) {
+                    logger.debug("Missing parameters in login request, signature = " + signature + ", timestamp = " + timestamp);
+                }
+                return null;
+            }
+
+            unsignedRequest = unsignedRequestBuffer.toString().toLowerCase().replaceAll("\\+", "%20");
+
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec keySpec = new SecretKeySpec(key.getBytes(), "HmacSHA256");
+            mac.init(keySpec);
+            mac.update(unsignedRequest.getBytes());
+            byte[] encryptedBytes = mac.doFinal();
+            String computedSignature = new String(Base64.encodeBase64(encryptedBytes));
+            boolean equalSig = ConstantTimeComparator.compareStrings(signature, computedSignature);
+            if (!equalSig) {
+                logger.info("User signature: " + signature + " is not equaled to computed signature: " + computedSignature);
+                return null;
+            }
+            return _userAccountDao.getUserAccount(username, domainId);
+        } catch (Exception ex) {
+            logger.error("Exception authenticating user", ex);
+            return null;
+        }
+    }
+
+    private UserAccount getUserAccount(String username, String password, Long domainId, InetAddress loginIpAddress, Map<String, Object[]> requestParameters) {
         if (logger.isDebugEnabled()) {
             logger.debug("Attempting to log in user: " + username + " in domain " + domainId);
         }
@@ -2854,6 +2873,9 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
                 if (logger.isInfoEnabled()) {
                     logger.info("User {} in domain {} is disabled/locked (or account is disabled/locked)", userAccount, domain);
                 }
+                recordLoginFailureEvent(userAccount.getId(), userAccount.getAccountId(), userAccount.getDomainId(),
+                        String.format("Login failed for user '%s' from IP Address %s: user or account is disabled/locked",
+                                userAccount.getUsername(), formatLoginIpAddress(loginIpAddress)));
                 throw new CloudAuthenticationException(String.format("User %s (or their account) in domain %s is disabled/locked. Please contact the administrator.", userAccount, domain));
             }
             // Whenever the user is able to log in successfully, reset the login attempts to zero
@@ -2869,24 +2891,55 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
 
             if (userAccount == null) {
                 logger.warn("Unable to find an user with username " + username + " in domain " + domainId);
+                recordLoginFailureEvent(User.UID_SYSTEM, Account.ACCOUNT_ID_SYSTEM,
+                        domainId != null ? domainId : Domain.ROOT_DOMAIN,
+                        String.format("Login failed from IP Address %s: user '%s' not found in domain %d",
+                                formatLoginIpAddress(loginIpAddress), username, domainId));
                 return null;
             }
 
             if (userAccount.getState().equalsIgnoreCase(Account.State.ENABLED.toString())) {
                 if (!isInternalAccount(userAccount.getId())) {
                     // Internal accounts are not disabled
-                    updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(userAccount, updateIncorrectLoginCount, _allowedLoginAttempts);
+                    updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(userAccount, updateIncorrectLoginCount, _allowedLoginAttempts, loginIpAddress);
+                }
+                if (!isInternalAccount(userAccount.getId()) && _allowedLoginAttempts > 0 && updateIncorrectLoginCount) {
+                    int attemptsMade = userAccount.getLoginAttempts() + 1;
+                    recordLoginFailureEvent(userAccount.getId(), userAccount.getAccountId(), userAccount.getDomainId(),
+                            String.format("Login failed for user '%s' from IP Address %s (attempt %d/%d)",
+                                    userAccount.getUsername(), formatLoginIpAddress(loginIpAddress), attemptsMade, _allowedLoginAttempts));
+                } else {
+                    recordLoginFailureEvent(userAccount.getId(), userAccount.getAccountId(), userAccount.getDomainId(),
+                            String.format("Login failed for user '%s' from IP Address %s: invalid credentials",
+                                    userAccount.getUsername(), formatLoginIpAddress(loginIpAddress)));
                 }
             } else {
                 logger.info("User " + userAccount.getUsername() + " is disabled/locked");
+                recordLoginFailureEvent(userAccount.getId(), userAccount.getAccountId(), userAccount.getDomainId(),
+                        String.format("Login failed for user '%s' from IP Address %s: user is disabled/locked",
+                                userAccount.getUsername(), formatLoginIpAddress(loginIpAddress)));
                 throw new CloudAuthenticationException("Failed to authenticate user. User " + userAccount.getUsername() + " is disable/locked. Please contact your administrator or try again later.");
             }
             return null;
         }
     }
 
+    private String formatLoginIpAddress(final InetAddress loginIpAddress) {
+        return loginIpAddress != null ? loginIpAddress.toString().replace("/", "") : "unknown";
+    }
+
+    protected void recordLoginFailureEvent(final Long userId, final Long accountId, final Long domainId, final String description) {
+        ActionEventUtils.onActionEvent(userId, accountId, domainId, EventVO.LEVEL_WARN,
+                EventTypes.EVENT_USER_LOGIN, description, userId, ApiCommandResourceType.User.toString());
+    }
+
     protected void updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(UserAccount account, boolean updateIncorrectLoginCount,
                                                                       int allowedLoginAttempts) {
+        updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(account, updateIncorrectLoginCount, allowedLoginAttempts, null);
+    }
+
+    protected void updateLoginAttemptsWhenIncorrectLoginAttemptsEnabled(UserAccount account, boolean updateIncorrectLoginCount,
+                                                                      int allowedLoginAttempts, InetAddress loginIpAddress) {
         int attemptsMade = account.getLoginAttempts() + 1;
         if (allowedLoginAttempts <= 0 || !updateIncorrectLoginCount) {
             return;
@@ -2899,7 +2952,9 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
             updateLoginAttempts(account.getId(), allowedLoginAttempts, true);
             logger.warn("User {} has been disabled due to multiple failed login attempts. Please contact admin.", account);
             User user = _userDao.getUserByName(account.getUsername(), account.getDomainId());
-            ActionEventUtils.onActionEvent(user.getId(), user.getAccountId(), account.getDomainId(), EventTypes.EVENT_USER_LOGIN, "user has been disabled due to multiple failed login attempts. UserId : " + user.getId(), user.getId(), ApiCommandResourceType.User.toString());
+            recordLoginFailureEvent(user.getId(), user.getAccountId(), account.getDomainId(),
+                    String.format("User '%s' (UserId: %d) has been disabled due to multiple failed login attempts (%d/%d) from IP Address %s",
+                            account.getUsername(), user.getId(), allowedLoginAttempts, allowedLoginAttempts, formatLoginIpAddress(loginIpAddress)));
             int enableTime = incorrectLoginEnableTime.value();
             _alertMgr.sendAlert(AlertManager.AlertType.ALERT_TYPE_LOGIN, 0, new Long(0), "user has been disabled due to multiple failed login attempts. UserId : " + user.getId(), "");
             _enableExecutor.schedule(new EnableUserTask(user), enableTime, TimeUnit.SECONDS);
@@ -3628,7 +3683,9 @@ public class AccountManagerImpl extends ManagerBase implements AccountManager, M
                             user.setLoginAttempts(0);
                             user.setState(State.ENABLED.toString());
                             _userAccountDao.update(_user.getId(), user);
-                            ActionEventUtils.onActionEvent(user.getId(), user.getAccountId(), user.getDomainId(), EventTypes.EVENT_USER_ENABLE, "Activated automatically after 5 minutes of inactivation. UserId : " + user.getId(), user.getId(), ApiCommandResourceType.User.toString());
+                            ActionEventUtils.onActionEvent(user.getId(), user.getAccountId(), user.getDomainId(), EventTypes.EVENT_USER_ENABLE,
+                                    "Activated automatically after " + incorrectLoginEnableTime.value() + " seconds of inactivation. UserId : " + user.getId(),
+                                    user.getId(), ApiCommandResourceType.User.toString());
                         }
                     }
                 });
