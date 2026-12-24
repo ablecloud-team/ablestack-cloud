@@ -547,6 +547,14 @@
       <template v-if="column.key === 'kvdoenable'">
         <status :text="record.kvdoenable ? 'enabled' : 'disabled'" displayText/>
       </template>
+      <template v-if="$route.meta.name === 'vm' && column.key === 'haenable'">
+        <a-badge
+          v-if="record.haenable === true"
+          class="vm-ha-badge"
+          status="success"
+          :text="$t('label.ha.applied')" />
+        <span v-else-if="record.haenable !== false">—</span>
+      </template>
       <template v-if="['cluster', 'zone'].includes($route.meta.name) && column.key === 'haenable'">
         <status :text="record.resourcedetails?.resourceHAEnabled === 'true' ? 'enabled' : 'disabled'" displayText/>
       </template>
@@ -1470,6 +1478,11 @@ export default {
   background: none;
   color: inherit;
   cursor: help;
+}
+
+.vm-ha-badge :deep(.ant-badge-status-dot) {
+  width: 12px;
+  height: 12px;
 }
 
 .list-state-with-flatten {
