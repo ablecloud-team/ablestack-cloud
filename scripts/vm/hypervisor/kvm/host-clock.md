@@ -1,3 +1,22 @@
+<!--
+ Licensed to the Apache Software Foundation (ASF) under one
+ or more contributor license agreements.  See the NOTICE file
+ distributed with this work for additional information
+ regarding copyright ownership.  The ASF licenses this file
+ to you under the Apache License, Version 2.0 (the
+ "License"); you may not use this file except in compliance
+ with the License.  You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing,
+ software distributed under the License is distributed on an
+ "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ KIND, either express or implied.  See the License for the
+ specific language governing permissions and limitations
+ under the License.
+ -->
+
 # Mold KVM 실행 호스트 시각 동기화
 
 새 Windows VM은 운영체제 유형을 Windows로 지정해 생성하면 자동으로 관리된다. VM별 등록이나 사용자 데이터가 필요 없다. 배포 전의 VM, 시스템 VM, KVM 이외의 VM과 삭제된 VM은 제외된다. 관리자가 설정한 도입 기준 이후의 VM만 관리한다. Linux는 Tools 통합 ISO가 ptp_kvm과 chrony를 구성하며 이 서비스에서 시간을 쓰지 않는다.
