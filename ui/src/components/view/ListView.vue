@@ -75,6 +75,13 @@
           <router-link class="vm-display-name" :to="{ path: '/vm/' + record.id }">{{ vmDisplayName(record) }}</router-link>
         </a-tooltip>
       </span>
+      <template v-else-if="isVmMainList && column.key === 'haenable'">
+        <a-badge
+          v-if="record.haenable === true"
+          status="success"
+          :text="$t('label.ha.applied')" />
+        <span v-else-if="record.haenable !== false">—</span>
+      </template>
       <KeyboardTooltip v-else-if="isVmMainList && column.key === 'observation'" :title="$t('vm.obs.state.' + observationKey(record))">
         <router-link :to="{ path: '/vm/' + record.id, query: { tab: 'details' } }" class="vm-observation-link">
           <a-badge :status="observationTone(observationKey(record)) === 'info' ? 'default' : observationTone(observationKey(record))" :text="$t('vm.obs.short.' + observationKey(record))" />
@@ -1551,6 +1558,7 @@ const vmColumnWidths = {
   displayname: 252,
   instancename: 112,
   state: 116,
+  haenable: 116,
   observation: 156,
   resources: 176,
   qemuagentversion: 92,

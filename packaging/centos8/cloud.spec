@@ -533,12 +533,39 @@ fi
 
 chown -R cloud:cloud /var/log/cloudstack/management
 
-if command -v firewall-cmd >/dev/null 2>&1; then
+server_props="%{_sysconfdir}/%{name}/management/server.properties"
+https_enable="false"
+https_port="18443"
+if [ -f "${server_props}" ]; then
+    val=$(grep -E '^[[:space:]]*https\.enable[[:space:]]*=' "${server_props}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]' || true)
+    [ -n "${val}" ] && https_enable="${val}"
+    val=$(grep -E '^[[:space:]]*https\.port[[:space:]]*=' "${server_props}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+    case "${val}" in
+        ''|*[!0-9]*) ;;
+        *) if [ "${val}" -ge 1 ] && [ "${val}" -le 65535 ]; then https_port="${val}"; fi ;;
+    esac
+fi
+if [ "${https_enable}" = "true" ] && command -v firewall-cmd >/dev/null 2>&1; then
     if firewall-cmd --state >/dev/null 2>&1; then
-        firewall-cmd --permanent --add-port=18443/tcp >/dev/null 2>&1 || true
-        firewall-cmd --reload >/dev/null 2>&1 || true
+        if ! firewall-cmd --query-port="${https_port}/tcp" >/dev/null 2>&1; then
+            fw_err=$(firewall-cmd --add-port="${https_port}/tcp" 2>&1) || {
+                echo "WARNING: Failed to add runtime firewall port ${https_port}/tcp: ${fw_err}" >&2
+                command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: Failed to add runtime firewall port ${https_port}/tcp: ${fw_err}" || true
+            }
+        fi
+        if ! firewall-cmd --permanent --query-port="${https_port}/tcp" >/dev/null 2>&1; then
+            fw_err=$(firewall-cmd --permanent --add-port="${https_port}/tcp" 2>&1) || {
+                echo "WARNING: Failed to add permanent firewall port ${https_port}/tcp: ${fw_err}" >&2
+                command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: Failed to add permanent firewall port ${https_port}/tcp: ${fw_err}" || true
+            }
+        fi
     elif command -v firewall-offline-cmd >/dev/null 2>&1; then
-        firewall-offline-cmd --add-port=18443/tcp >/dev/null 2>&1 || true
+        if ! firewall-offline-cmd --query-port="${https_port}/tcp" >/dev/null 2>&1; then
+            fw_err=$(firewall-offline-cmd --add-port="${https_port}/tcp" 2>&1) || {
+                echo "WARNING: Failed to add offline firewall port ${https_port}/tcp: ${fw_err}" >&2
+                command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: Failed to add offline firewall port ${https_port}/tcp: ${fw_err}" || true
+            }
+        fi
     fi
 fi
 
@@ -552,10 +579,34 @@ if [ -f "/usr/share/cloudstack-common/scripts/installer/cloudstack-help-text" ];
 fi
 /usr/bin/systemctl daemon-reload
 /usr/bin/systemctl enable mold > /dev/null 2>&1 || true
+server_props="%{_sysconfdir}/%{name}/management/server.properties"
+https_enable="false"
+https_port="18443"
+if [ -f "${server_props}" ]; then
+    val=$(grep -E '^[[:space:]]*https\.enable[[:space:]]*=' "${server_props}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | tr '[:upper:]' '[:lower:]' || true)
+    [ -n "${val}" ] && https_enable="${val}"
+    val=$(grep -E '^[[:space:]]*https\.port[[:space:]]*=' "${server_props}" | tail -n 1 | cut -d'=' -f2- | tr -d '\r' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' || true)
+    case "${val}" in
+        ''|*[!0-9]*) ;;
+        *) if [ "${val}" -ge 1 ] && [ "${val}" -le 65535 ]; then https_port="${val}"; fi ;;
+    esac
+fi
+if [ "${https_enable}" = "true" ] && command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then
+    if ! firewall-cmd --query-port="${https_port}/tcp" >/dev/null 2>&1; then
+        echo "WARNING: firewalld is active but port ${https_port}/tcp is not open; check firewalld health before accessing Mold." >&2
+        command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: firewalld is active but port ${https_port}/tcp is not open" || true
+    fi
+fi
 if /usr/bin/systemctl is-active --quiet mold; then
-    /usr/bin/systemctl restart mold || true
+    if ! /usr/bin/systemctl restart mold; then
+        echo "WARNING: Failed to restart mold.service; check 'systemctl status mold' and 'journalctl -u mold'." >&2
+        command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: Failed to restart mold.service" || true
+    fi
 else
-    /usr/bin/systemctl start mold || true
+    if ! /usr/bin/systemctl start mold; then
+        echo "WARNING: Failed to start mold.service; check 'systemctl status mold' and 'journalctl -u mold'." >&2
+        command -v logger >/dev/null 2>&1 && logger -t mold-management-rpm "WARNING: Failed to start mold.service" || true
+    fi
 fi
 
 %preun -n mold-agent
