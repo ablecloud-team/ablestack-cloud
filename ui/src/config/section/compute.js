@@ -156,7 +156,7 @@ export default {
       columns: () => {
         const fields = [
           { field: 'displayname', customTitle: 'vm.displayname' }, 'state',
-          { field: 'haenable', customTitle: 'ha' },
+          'haenable',
           ...(supportsVmObservation(store.getters) ? ['observation'] : []),
           { field: 'resources', customTitle: 'compute.resources' },
           'qemuagentversion', 'ipaddress', 'templatetype', 'backupofferingname'

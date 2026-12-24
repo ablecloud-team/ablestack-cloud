@@ -1558,7 +1558,7 @@ const vmColumnWidths = {
   displayname: 252,
   instancename: 112,
   state: 116,
-  haenable: 100,
+  haenable: 116,
   observation: 156,
   resources: 176,
   qemuagentversion: 92,
