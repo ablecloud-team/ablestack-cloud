@@ -185,4 +185,20 @@ public class VmProcessToolsIsoCatalogTest {
         org.junit.Assert.assertFalse(VmProcessToolsIsoRegistry.matchesSha256(sha256, "{SHA-512}" + sha256));
         org.junit.Assert.assertFalse(VmProcessToolsIsoRegistry.matchesSha256(sha256, "{SHA-256}" + "b".repeat(64)));
     }
+
+    @Test public void almaLinuxUsesItsOwnMediaAndMajorVersion() {
+        String alma = "77777777-7777-4777-8777-777777777777";
+        String catalog = "[\"" + alma + "\",\"" + ROCKY + "\"]";
+        Map<String, VmProcessToolsIsoCatalog.IsoMetadata> entries = media();
+        entries.put(alma, iso("ABLESTACK-Tools-almalinux-process-315-89806b1.iso", true));
+        for (String version : new String[]{"8.10", "9.9", "10.3"}) {
+            String label = "AlmaLinux " + version.split("\\.")[0];
+            assertEquals(alma, resolve(catalog, "almalinux", version, "none", label, entries).get("isoId"));
+            assertEquals(alma, VmProcessToolsIsoCatalog.resolveForInstallation(catalog, ZONE, Map.of(), label,
+                    "x86_64", "QGA_UNREACHABLE", entries::get).get("isoId"));
+        }
+        assertEquals("OS_MISMATCH", status(catalog, "almalinux", "10.3", "none", "Rocky Linux 10", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "almalinux", "10.3", "none", "AlmaLinux 9", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "rocky", "9.9", "none", "AlmaLinux 9", entries));
+    }
 }

@@ -72,6 +72,10 @@ public class VmProcessCapabilityProbeTest {
         assertEquals("HOST_TOOL_MISSING", observe(false, info("", ""), null).get("readiness"));
         assertEquals("RPC_UNSUPPORTED", observe(true, info("guest-exec", "guest-file-read"), os("rocky", "10.2")).get("readiness"));
         assertEquals("RPC_DISABLED", observe(true, info("guest-exec", ""), os("rocky", "9.7")).get("readiness"));
+        for (String version : List.of("8.10", "9.9", "10.3")) {
+            assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("almalinux", version)).get("readiness"));
+        }
+        assertEquals("UNSUPPORTED_OS", observe(true, info("", ""), os("almalinux", "11")).get("readiness"));
         assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("rocky", "8.10")).get("readiness"));
         assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("debian", "12")).get("readiness"));
         assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("rhel", "9.6")).get("readiness"));
