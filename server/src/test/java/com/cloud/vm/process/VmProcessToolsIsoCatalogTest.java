@@ -201,4 +201,20 @@ public class VmProcessToolsIsoCatalogTest {
         assertEquals("OS_MISMATCH", status(catalog, "almalinux", "10.3", "none", "AlmaLinux 9", entries));
         assertEquals("OS_MISMATCH", status(catalog, "rocky", "9.9", "none", "AlmaLinux 9", entries));
     }
+
+    @Test public void oracleLinuxUsesItsOwnMediaAndMajorVersion() {
+        String oracle = "77777777-7777-4777-8777-777777777777";
+        String catalog = "[\"" + oracle + "\",\"" + ROCKY + "\"]";
+        Map<String, VmProcessToolsIsoCatalog.IsoMetadata> entries = media();
+        entries.put(oracle, iso("ABLESTACK-Tools-oraclelinux-process-315-89806b1.iso", true));
+        for (String version : new String[]{"8.10", "9.9", "10.3"}) {
+            String label = "Oracle Linux " + version.split("\\.")[0];
+            assertEquals(oracle, resolve(catalog, "ol", version, "none", label, entries).get("isoId"));
+            assertEquals(oracle, VmProcessToolsIsoCatalog.resolveForInstallation(catalog, ZONE, Map.of(), label,
+                    "x86_64", "QGA_UNREACHABLE", entries::get).get("isoId"));
+        }
+        assertEquals("OS_MISMATCH", status(catalog, "ol", "10.3", "none", "Rocky Linux 10", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "ol", "10.3", "none", "Oracle Linux 9", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "rocky", "9.9", "none", "Oracle Linux 9", entries));
+    }
 }

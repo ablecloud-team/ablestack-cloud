@@ -37,14 +37,14 @@ import com.google.gson.JsonParser;
 public final class VmProcessToolsIsoCatalog {
     private VmProcessToolsIsoCatalog() { }
 
-    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows", "almalinux");
+    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows", "almalinux", "oraclelinux");
     private static final Pattern REGISTERED_OS = Pattern.compile(
-            "^(AlmaLinux|Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
+            "^(Oracle Linux|AlmaLinux|Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CLOUD_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-Process-(almalinux|rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
+            "^ABLESTACK-Tools-Process-(oraclelinux|almalinux|rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
     private static final Pattern ARTIFACT_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-(almalinux|rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
+            "^ABLESTACK-Tools-(oraclelinux|almalinux|rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
 
     public static final class IsoMetadata {
         public final String name;
@@ -82,6 +82,7 @@ public final class VmProcessToolsIsoCatalog {
     }
 
     private static String familyFor(String id) {
+        if ("ol".equals(id)) return "oraclelinux";
         if ("almalinux".equals(id) || "rocky".equals(id)) return id;
         if ("ubuntu".equals(id)) return "ubuntu";
         if ("debian".equals(id)) return "debian";
@@ -91,7 +92,7 @@ public final class VmProcessToolsIsoCatalog {
 
     private static boolean supported(String id, String product, String version) {
         if (id == null || product == null || version == null) return false;
-        if ("almalinux".equals(id) || "rocky".equals(id))
+        if ("almalinux".equals(id) || "rocky".equals(id) || "ol".equals(id))
             return "none".equals(product) && version.matches("(8|9|10)(\\.[0-9]+)*");
         if ("debian".equals(id))
             return "none".equals(product) && version.matches("(12|13)(\\.[0-9]+)*");
@@ -104,7 +105,8 @@ public final class VmProcessToolsIsoCatalog {
     }
 
     private static String registeredId(String label) {
-        return label.startsWith("almalinux") ? "almalinux"
+        return label.startsWith("oracle linux") ? "ol"
+                : label.startsWith("almalinux") ? "almalinux"
                 : label.startsWith("rocky") ? "rocky"
                 : label.startsWith("red hat") ? "rhel"
                 : label.startsWith("ubuntu") ? "ubuntu"
@@ -121,7 +123,7 @@ public final class VmProcessToolsIsoCatalog {
                 ? label.contains("server") ? "server" : "client" : "none";
         String registeredVersion = matcher.group(2);
         return registeredId.equals(id) && registeredProduct.equals(product)
-                && (Set.of("rocky", "almalinux", "rhel", "debian").contains(id)
+                && (Set.of("rocky", "almalinux", "ol", "rhel", "debian").contains(id)
                         ? registeredVersion.equals(major(version)) : registeredVersion.equals(version));
     }
 

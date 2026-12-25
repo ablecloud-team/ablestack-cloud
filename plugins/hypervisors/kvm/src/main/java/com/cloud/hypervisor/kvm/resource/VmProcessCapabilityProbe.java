@@ -130,7 +130,7 @@ public class VmProcessCapabilityProbe {
     public static Map<String, String> parseOs(String value) {
         JsonObject data = reply(value); String id = text(data, "id").toLowerCase(java.util.Locale.ROOT);
         String family = "mswindows".equals(id) ? "windows"
-                : Set.of("rocky", "almalinux", "rhel", "ubuntu", "debian").contains(id) ? "linux" : "unknown";
+                : Set.of("rocky", "almalinux", "ol", "rhel", "ubuntu", "debian").contains(id) ? "linux" : "unknown";
         String productType = "windows".equals(family) && data.has("variant-id")
                 ? text(data, "variant-id").toLowerCase(java.util.Locale.ROOT) : "none";
         String arch = text(data, "machine").toLowerCase(java.util.Locale.ROOT);
@@ -140,7 +140,7 @@ public class VmProcessCapabilityProbe {
     public static boolean supportedOs(Map<String, String> os) {
         if (!"x86_64".equals(os.get("arch"))) return false;
         String version = os.get("version");
-        return Set.of("rocky", "almalinux", "rhel").contains(os.get("id"))
+        return Set.of("rocky", "almalinux", "ol", "rhel").contains(os.get("id"))
                 && version.matches("(8|9|10)(\\.[0-9]+)*")
                 || "debian".equals(os.get("id")) && version.matches("(12|13)(\\.[0-9]+)*")
                 || "ubuntu".equals(os.get("id")) && Set.of("22.04", "24.04", "26.04").contains(version)
