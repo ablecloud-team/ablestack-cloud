@@ -41,6 +41,7 @@ public final class EuropaSchemaUpgrade {
     private static final String LEGACY_DIPLO_SCHEMA_REPLAY = "europa-4.23-diplo-schema-replay-v1";
     public static final String S4 = "europa-4.23-s4-v1";
     public static final String UBUNTU_2604_GUEST_OS = "europa-4.23-ubuntu-26.04-guest-os-v1";
+    public static final String ALMALINUX_GUEST_OS = "europa-4.23-almalinux-guest-os-v1";
     public static final String S5A = "europa-4.23-s5a-v1";
     public static final String S5B = "europa-4.23-s5b-v1";
     public static final String S5C = "europa-4.23-s5c-v1";
@@ -116,6 +117,14 @@ public final class EuropaSchemaUpgrade {
             runMigrationScript(conn, "schema-europa-4.23-ubuntu-26.04-guest-os.sql");
         } catch (IOException | SQLException e) {
             throw new CloudRuntimeException("Unable to apply the Ubuntu 26.04 LTS guest OS migration", e);
+        }
+    }
+
+    public static void migrateAlmaLinuxGuestOs(Connection conn) {
+        try {
+            runMigrationScript(conn, "schema-europa-4.23-almalinux-guest-os.sql");
+        } catch (IOException | SQLException e) {
+            throw new CloudRuntimeException("Unable to apply the AlmaLinux guest OS migration", e);
         }
     }
 

@@ -148,7 +148,7 @@ public class VmProcessAdapterProbe {
 
     public Map<String, Object> observe(GetVmProcessCapabilitiesCommand command, Map<String, String> os) throws IOException, InterruptedException {
         boolean windows = "windows".equals(os.get("family"));
-        String read = windows ? "windows-read" : Set.of("rocky", "rhel").contains(os.get("id")) ? "rocky-read" : "ubuntu-read";
+        String read = windows ? "windows-read" : Set.of("rocky", "almalinux", "rhel").contains(os.get("id")) ? "rocky-read" : "ubuntu-read";
         String action = windows ? "windows-action" : "linux-action";
         List<Map<String, Object>> entries;
         try { entries = bundles(catalog()); }

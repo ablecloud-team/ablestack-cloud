@@ -37,14 +37,14 @@ import com.google.gson.JsonParser;
 public final class VmProcessToolsIsoCatalog {
     private VmProcessToolsIsoCatalog() { }
 
-    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows");
+    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows", "almalinux");
     private static final Pattern REGISTERED_OS = Pattern.compile(
-            "^(Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
+            "^(AlmaLinux|Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CLOUD_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-Process-(rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
+            "^ABLESTACK-Tools-Process-(almalinux|rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
     private static final Pattern ARTIFACT_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-(rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
+            "^ABLESTACK-Tools-(almalinux|rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
 
     public static final class IsoMetadata {
         public final String name;
@@ -82,7 +82,7 @@ public final class VmProcessToolsIsoCatalog {
     }
 
     private static String familyFor(String id) {
-        if ("rocky".equals(id)) return "rocky";
+        if ("almalinux".equals(id) || "rocky".equals(id)) return id;
         if ("ubuntu".equals(id)) return "ubuntu";
         if ("debian".equals(id)) return "debian";
         if ("mswindows".equals(id)) return "windows";
@@ -91,7 +91,7 @@ public final class VmProcessToolsIsoCatalog {
 
     private static boolean supported(String id, String product, String version) {
         if (id == null || product == null || version == null) return false;
-        if ("rocky".equals(id))
+        if ("almalinux".equals(id) || "rocky".equals(id))
             return "none".equals(product) && version.matches("(8|9|10)(\\.[0-9]+)*");
         if ("debian".equals(id))
             return "none".equals(product) && version.matches("(12|13)(\\.[0-9]+)*");
@@ -103,20 +103,25 @@ public final class VmProcessToolsIsoCatalog {
         return false;
     }
 
+    private static String registeredId(String label) {
+        return label.startsWith("almalinux") ? "almalinux"
+                : label.startsWith("rocky") ? "rocky"
+                : label.startsWith("red hat") ? "rhel"
+                : label.startsWith("ubuntu") ? "ubuntu"
+                : label.startsWith("debian") ? "debian" : "mswindows";
+    }
+
     private static boolean registeredMatches(String name, String id, String product, String version) {
         if (name == null) return false;
         Matcher matcher = REGISTERED_OS.matcher(name);
         if (!matcher.find()) return false;
         String label = matcher.group(1).toLowerCase(Locale.ROOT);
-        String registeredId = label.startsWith("rocky") ? "rocky"
-                : label.startsWith("red hat") ? "rhel"
-                : label.startsWith("ubuntu") ? "ubuntu"
-                : label.startsWith("debian") ? "debian" : "mswindows";
+        String registeredId = registeredId(label);
         String registeredProduct = "mswindows".equals(registeredId)
                 ? label.contains("server") ? "server" : "client" : "none";
         String registeredVersion = matcher.group(2);
         return registeredId.equals(id) && registeredProduct.equals(product)
-                && (Set.of("rocky", "rhel", "debian").contains(id)
+                && (Set.of("rocky", "almalinux", "rhel", "debian").contains(id)
                         ? registeredVersion.equals(major(version)) : registeredVersion.equals(version));
     }
 
@@ -143,8 +148,7 @@ public final class VmProcessToolsIsoCatalog {
         Matcher registered = REGISTERED_OS.matcher(registeredOsName);
         if (!registered.find()) return observed;
         String label = registered.group(1).toLowerCase(Locale.ROOT);
-        String id = label.startsWith("rocky") ? "rocky" : label.startsWith("red hat") ? "rhel"
-                : label.startsWith("ubuntu") ? "ubuntu" : label.startsWith("debian") ? "debian" : "mswindows";
+        String id = registeredId(label);
         Map<String, String> declared = Map.of("id", id, "version", registered.group(2), "arch", templateArch,
                 "family", "mswindows".equals(id) ? "windows" : "linux",
                 "productType", "mswindows".equals(id) ? label.contains("server") ? "server" : "client" : "none");
