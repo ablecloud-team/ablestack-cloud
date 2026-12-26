@@ -73,7 +73,7 @@ public final class VmProcessCapability {
             if ("READY".equals(state)) return rpcs.values().stream().allMatch("ENABLED"::equals)
                     && versions.contains("1.0") && actions.contains("process.list") && text(result.get("qgaVersion"))
                     && text(result.get("hostToolsVersion")) && text(result.get("guestAdapterVersion")) && result.get("error") == null
-                    && List.of("linux", "windows").contains(os.get("family")) && "x86_64".equals(os.get("arch"))
+                    && List.of("linux", "windows", "freebsd").contains(os.get("family")) && "x86_64".equals(os.get("arch"))
                     && (!"windows".equals(os.get("family")) || !actions.contains("process.terminate"));
             return actions.isEmpty() && state.equals(VmProcessSnapshot.map(result.get("error")).get("code"));
         } catch (RuntimeException e) { return false; }

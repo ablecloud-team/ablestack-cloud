@@ -43,6 +43,8 @@ public class VmProcessAdapterProbe {
             "windows-read", List.of("ProcessList.ps1", "AbleProcessIdentity.dll"),
             "windows-action", List.of("ProcessAction.ps1", "AbleProcessAction.dll", "AbleProcessIdentity.dll"),
             "rocky-read", List.of("process_list_linux.py", "process-read-launcher"),
+            "freebsd-action", List.of("process_action_freebsd.py"),
+            "freebsd-read", List.of("process_list_freebsd.py"),
             "ubuntu-read", List.of("process_list_linux.py"),
             "linux-action", List.of("process_action_linux.py", "process-action-launcher"));
 
@@ -98,7 +100,7 @@ public class VmProcessAdapterProbe {
         if (windows) argv.addAll(List.of("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
                 Base64.getEncoder().encodeToString(program.getBytes(StandardCharsets.UTF_16LE))));
-        else argv.addAll(List.of("/usr/bin/python3", "-I", "-B", "-c", program));
+        else argv.addAll(List.of(program.startsWith("# FreeBSD\n") ? "/usr/local/bin/python3.12" : "/usr/bin/python3", "-I", "-B", "-c", program));
         if (windows && argv.get(argv.size() - 1).length() > 31000) throw new IOException("Windows readiness argument limit");
         return KvmVmOperationGuard.probe(7000, argv.toArray(new String[0]));
     }
@@ -148,8 +150,9 @@ public class VmProcessAdapterProbe {
 
     public Map<String, Object> observe(GetVmProcessCapabilitiesCommand command, Map<String, String> os) throws IOException, InterruptedException {
         boolean windows = "windows".equals(os.get("family"));
-        String read = windows ? "windows-read" : Set.of("rocky", "almalinux", "ol", "rhel", "centos", "fedora").contains(os.get("id")) ? "rocky-read" : "ubuntu-read";
-        String action = windows ? "windows-action" : "linux-action";
+        boolean bsd = "freebsd".equals(os.get("id"));
+        String read = bsd ? "freebsd-read" : windows ? "windows-read" : Set.of("rocky", "almalinux", "ol", "rhel", "centos", "fedora").contains(os.get("id")) ? "rocky-read" : "ubuntu-read";
+        String action = bsd ? "freebsd-action" : windows ? "windows-action" : "linux-action";
         List<Map<String, Object>> entries;
         try { entries = bundles(catalog()); }
         catch (IOException | RuntimeException e) { return Map.of("readiness", "HOST_TOOL_MISSING"); }
@@ -162,7 +165,7 @@ public class VmProcessAdapterProbe {
         Map<String, Object> config = Map.of("requestId", command.getRequestId(), "readProfile", read, "actionProfile", action, "bundles", selected);
         String json = new Gson().toJson(config);
         String program;
-        try (java.io.InputStream input = getClass().getResourceAsStream(windows ? "/vm-process-readiness.ps1" : "/vm-process-readiness.py")) {
+        try (java.io.InputStream input = getClass().getResourceAsStream(windows ? "/vm-process-readiness.ps1" : bsd ? "/vm-process-freebsd.py" : "/vm-process-readiness.py")) {
             if (input == null) throw new IOException("Readiness program missing");
             program = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             if (windows) {

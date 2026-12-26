@@ -148,6 +148,10 @@ public class VmProcessSnapshotServiceImpl extends com.cloud.utils.component.Mana
             for(Object object:(List<?>)e.snapshot.get("processes")) {
                 Map<String,Object> row=VmProcessSnapshot.map(object),identity=VmProcessSnapshot.map(row.get("identity"));
                 if(((Number)identity.get("pid")).longValue()!=pid)continue;
+                if (String.valueOf(identity.get("bootId")).startsWith("freebsd:")
+                        && ((List<?>)row.get("services")).stream().noneMatch(item -> "procdesc".equals(VmProcessSnapshot.map(item).get("manager")))) {
+                    throw new InvalidParameterValueException("FreeBSD actions require a managed service");
+                }
                 Map<String,Object> selected=new LinkedHashMap<>();selected.put("identity",new LinkedHashMap<>(identity));selected.put("authority",e.snapshot.get("authority"));
                 selected.put("observedAt",e.guestObservedAt);selected.put("service",null);
                 if(serviceName!=null) {

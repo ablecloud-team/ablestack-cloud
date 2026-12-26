@@ -21,14 +21,15 @@ CREATE TABLE mold_clock_scope (
 );
 INSERT INTO mold_clock_scope SELECT 1, COALESCE(MAX(id),0)+1 FROM vm_instance;
 CREATE SQL SECURITY DEFINER VIEW mold_clock_inventory AS
-SELECT v.id, v.uuid, v.state, h.uuid AS host, t.uuid AS template
+SELECT v.id, v.uuid, v.state, h.uuid AS host, t.uuid AS template,
+ CASE WHEN c.name='Windows' THEN 'windows-step' ELSE 'freebsd-step' END AS clock_mode
 FROM vm_instance v JOIN guest_os g ON g.id=v.guest_os_id
 JOIN guest_os_category c ON c.id=g.category_id
 JOIN mold_clock_scope s ON s.singleton=1 AND v.id>=s.first_id
 LEFT JOIN vm_template t ON v.vm_template_id=t.id
 LEFT JOIN host h ON v.host_id=h.id
 WHERE v.removed IS NULL AND v.type='User' AND v.hypervisor_type='KVM'
-AND c.name='Windows' AND v.state NOT IN ('Destroyed','Expunging','Error');
+AND (c.name='Windows' OR (c.name='Other' AND g.display_name IN ('FreeBSD 15 (64-bit)','FreeBSD 14 (64-bit)'))) AND v.state NOT IN ('Destroyed','Expunging','Error');
 DELIMITER //
 CREATE PROCEDURE mold_clock_publish(IN vm_uuid VARCHAR(40), IN expected_host VARCHAR(40),
  IN expected_state VARCHAR(32), IN payload VARCHAR(4096))

@@ -52,20 +52,20 @@ def main():
     db = pymysql.connect(user='mold_clock', password=cfg['password'], database='cloud',
                          unix_socket='/var/lib/mysql/mysql.sock', autocommit=True)
     with db.cursor() as cur:
-        cur.execute('SELECT uuid,state,host,template FROM mold_clock_inventory')
+        cur.execute('SELECT uuid,state,host,template,clock_mode FROM mold_clock_inventory')
         rows = cur.fetchall()
         work = {(host, alias): {} for host, alias in cfg['hosts'].items()}
-        for key, state, host, template in rows:
+        for key, state, host, template, default_mode in rows:
             if state == 'Running' and host in cfg['hosts']:
-                mode = cfg.get('instances', {}).get(key, cfg.get('templates', {}).get(template, 'windows-step'))
-                if mode not in ('windows-step', 'observe', 'off'):
+                mode = cfg.get('instances', {}).get(key, cfg.get('templates', {}).get(template, default_mode))
+                if mode not in (default_mode, 'observe', 'off'):
                     mode = 'off'
                 work[(host, cfg['hosts'][host])][str(UUID(key))] = mode
         with ThreadPoolExecutor(max_workers=8) as workers:
             responses = dict(workers.map(exchange, work.items()))
         now = int(time.time())
         live = set()
-        for key, state, host, template in rows:
+        for key, state, host, template, default_mode in rows:
             cache = RUN / (str(UUID(key)) + '.json')
             live.add(cache)
             previous = json.loads(cache.read_text()) if cache.exists() else {}

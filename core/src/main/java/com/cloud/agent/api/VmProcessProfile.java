@@ -46,7 +46,7 @@ public final class VmProcessProfile {
         Map<String,Object> i=VmProcessSnapshot.map(value);
         if(!i.keySet().equals(Set.of("vmUuid","bootId","pid","startTicks")) || !vm.equals(i.get("vmUuid")))throw new IllegalArgumentException("identity");
         long pid=new BigDecimal(i.get("pid").toString()).longValueExact();
-        if(pid<1 || pid>4294967295L || !(i.get("startTicks") instanceof String) || !((String)i.get("startTicks")).matches("[0-9]{1,20}") || !(i.get("bootId") instanceof String) || !((String)i.get("bootId")).matches("(?:linux:[0-9a-f-]{36}|windows:[0-9]{1,20})"))throw new IllegalArgumentException("identity");
+        if(pid<1 || pid>4294967295L || !(i.get("startTicks") instanceof String) || !((String)i.get("startTicks")).matches("[0-9]{1,20}") || !(i.get("bootId") instanceof String) || !((String)i.get("bootId")).matches("(?:(?:linux|freebsd):[0-9a-f-]{36}|windows:[0-9]{1,20})"))throw new IllegalArgumentException("identity");
     }
     public static List<?> catalog(String json,Map<String,Object> request) throws IOException {
         try {

@@ -77,6 +77,10 @@ public class VmProcessCapabilityProbeTest {
             assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("ol", version)).get("readiness"));
         }
         assertEquals("UNSUPPORTED_OS", observe(true, info("", ""), os("almalinux", "11")).get("readiness"));
+        for (String version : new String[]{"14.5", "15.2"}) {
+            assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("freebsd", version)).get("readiness"));
+        }
+        assertEquals("UNSUPPORTED_OS", observe(true, info("", ""), os("freebsd", "13.5")).get("readiness"));
         for (String major : new String[]{"44", "45"}) {
             assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("fedora", major)).get("readiness"));
         }

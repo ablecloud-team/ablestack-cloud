@@ -57,7 +57,15 @@ class AgentGuards(unittest.TestCase):
         elif op == 'guest-get-time':
             value = clock.time.time_ns() + self.offset
         elif op == 'guest-get-osinfo':
-            value = {'id':'mswindows'}
+            value = getattr(self, 'osinfo', {'id':'mswindows'})
+        elif op == 'guest-exec':
+            self.assertEqual(request['arguments']['path'], '/usr/local/libexec/ablestack-clock')
+            self.assertLess(abs(int(request['arguments']['arg'][0])-clock.time.time_ns()), 100000000)
+            self.writes += 1
+            self.offset = 0
+            value = {'pid': 42}
+        elif op == 'guest-exec-status':
+            value = {'exited': True, 'exitcode': 0}
         elif op == 'guest-set-time':
             self.writes += 1
             self.offset = 0
@@ -75,6 +83,17 @@ class AgentGuards(unittest.TestCase):
                 patch.object(clock,'healthy',return_value=healthy), patch.object(clock,'local_clock',return_value=local), \
                 patch.object(clock,'permit',return_value=permit):
             return clock.inspect_vm(self.guest,mode,self.record)
+
+    def test_freebsd(self):
+        for version in ('14.5', '15.2'):
+            self.offset = 2000000000
+            self.osinfo = {'id':'freebsd', 'version-id':version}
+            self.assertEqual(self.inspect(mode='freebsd-step', permit='freebsd-step'), 'corrected')
+        self.offset = 2000000000
+        self.assertEqual(self.inspect(), 'unsupported')
+        self.osinfo['version-id'] = '13.5'
+        self.assertEqual(self.inspect(mode='freebsd-step', permit='freebsd-step'), 'unsupported')
+        self.assertEqual(self.writes, 2)
 
     def test_conflict_and_health(self):
         self.assertEqual(self.inspect(healthy=False),'host-unsynchronized')

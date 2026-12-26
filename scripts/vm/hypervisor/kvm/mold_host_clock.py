@@ -55,7 +55,7 @@ def exchange():
             file.unlink()
             (ROOT / (file.stem + '.json')).unlink(missing_ok=True)
     for key, mode in keys.items():
-        if str(uuid.UUID(key)) != key or mode not in ('windows-step','observe','off'):
+        if str(uuid.UUID(key)) != key or mode not in ('windows-step','freebsd-step','observe','off'):
             raise ValueError('invalid lease')
         tmp = POLICY / (key + '.tmp')
         tmp.write_text(json.dumps(dict(since=time.monotonic(),mode=mode)))
@@ -79,7 +79,7 @@ def decision(mode, offset, delay):
         return 'high-rtt'
     if abs(offset) <= 100:
         return 'in-sync'
-    if mode != 'windows-step':
+    if mode not in ('windows-step', 'freebsd-step'):
         return 'observe'
     if abs(offset) > 3000:
         return 'unsafe-step'
@@ -144,11 +144,17 @@ def inspect_vm(dom, mode, state, previous=None):
     action = measure()
     if action != 'correct':
         return action
-    if 'guest-set-time' not in commands or call('guest-get-osinfo')['id'] != 'mswindows':
+    bsd = mode == 'freebsd-step'
+    if 'guest-set-time' not in commands:
+        return 'unsupported'
+    osinfo = call('guest-get-osinfo')
+    if osinfo['id'] != ('freebsd' if bsd else 'mswindows'):
+        return 'unsupported'
+    if bsd and osinfo.get('version-id') not in ('14.5', '15.2'):
         return 'unsupported'
     if not {'guest-exec','guest-exec-status'} <= commands:
         return 'unsupported'
-    if not local_clock(call):
+    if not bsd and not local_clock(call):
         return 'clock-conflict'
     if not stable() or not healthy() or measure() != 'correct':
         return 'deferred'
@@ -156,7 +162,22 @@ def inspect_vm(dom, mode, state, previous=None):
         return 'policy-changed'
     state['before_ms'] = state['offset_ms']
     try:
-        call('guest-set-time', time=time.time_ns())
+        if bsd:
+            # 14.5 QGA invokes Linux hwclock after settimeofday. Use the
+            # installed guest helper and verify against the same host below.
+            pid = call('guest-exec', path='/usr/local/libexec/ablestack-clock',
+                       arg=[str(time.time_ns())], **{'capture-output': False})['pid']
+            for _ in range(12):
+                time.sleep(.05)
+                result = call('guest-exec-status', pid=pid)
+                if result.get('exited'):
+                    if result.get('exitcode') != 0:
+                        return 'clock-conflict'
+                    break
+            else:
+                return 'verify-failed'
+        else:
+            call('guest-set-time', time=time.time_ns())
     except Exception:
         measure()
         return 'set-failed-check-rtc'
@@ -180,7 +201,7 @@ def check(file):
     try:
         mode = permit(key)
         state['mode'] = mode
-        if mode not in ('windows-step', 'observe'):
+        if mode not in ('windows-step','freebsd-step', 'observe'):
             state['result'] = 'disabled'
         elif previous.get('mode') == mode and 0 < previous.get('retry_at', 0) - state['at'] <= 120:
             return
