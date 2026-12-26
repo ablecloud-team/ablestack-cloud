@@ -43,6 +43,7 @@ public class VmProcessAdapterProbe {
             "windows-read", List.of("ProcessList.ps1", "AbleProcessIdentity.dll"),
             "windows-action", List.of("ProcessAction.ps1", "AbleProcessAction.dll", "AbleProcessIdentity.dll"),
             "rocky-read", List.of("process_list_linux.py", "process-read-launcher"),
+            "freebsd-action", List.of("process_action_freebsd.py"),
             "freebsd-read", List.of("process_list_freebsd.py"),
             "ubuntu-read", List.of("process_list_linux.py"),
             "linux-action", List.of("process_action_linux.py", "process-action-launcher"));
@@ -151,7 +152,7 @@ public class VmProcessAdapterProbe {
         boolean windows = "windows".equals(os.get("family"));
         boolean bsd = "freebsd".equals(os.get("id"));
         String read = bsd ? "freebsd-read" : windows ? "windows-read" : Set.of("rocky", "almalinux", "ol", "rhel", "centos", "fedora").contains(os.get("id")) ? "rocky-read" : "ubuntu-read";
-        String action = bsd ? "none" : windows ? "windows-action" : "linux-action";
+        String action = bsd ? "freebsd-action" : windows ? "windows-action" : "linux-action";
         List<Map<String, Object>> entries;
         try { entries = bundles(catalog()); }
         catch (IOException | RuntimeException e) { return Map.of("readiness", "HOST_TOOL_MISSING"); }

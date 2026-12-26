@@ -21,7 +21,7 @@
       <a-button v-if="canAdminAction" type="primary" :disabled="!primaryAction" @click="openPrimaryAction">
         {{ primaryAction === 'process.restart' ? $t('label.vmprocess.profile.restart') : primaryAction === 'service.restart' || !selected ? $t('label.vmprocess.restart') : $t('label.vmprocess.kill') }}
       </a-button>
-      <a-button v-if="canAdminAction && isLinux" :disabled="!actionAvailable('process.terminate', selected)" @click="openAction('process.terminate', selected)">{{ $t('label.vmprocess.terminate') }}</a-button>
+      <a-button v-if="canAdminAction && supportsTerminate" :disabled="!actionAvailable('process.terminate', selected)" @click="openAction('process.terminate', selected)">{{ $t('label.vmprocess.terminate') }}</a-button>
       <a-button :loading="refreshing" :disabled="disabled || actionBusy || initializing" @click="refreshAll"><template #icon><reload-outlined /></template>{{ $t('label.refresh') }}</a-button>
       <a-button :disabled="actionBusy || refreshing || profilesLoading || initializing" @click="checkCapability(true)">{{ $t('label.vmprocess.readiness') }}</a-button>
       <a-button v-if="diagnostic?.install" @click="openToolsDialog">{{ $t('label.vmprocess.tools.title') }}</a-button>
@@ -75,7 +75,7 @@ size="small"
             <template #overlay><a-menu>
               <MoldMenuItem v-for="service in record.services || []" :key="'service:' + service.name" :disabled="!actionAvailable('service.restart', record, service)" @click="openAction('service.restart', record, service)" :disabled-reason="processMenuReason('service.restart')">{{ $t('label.vmprocess.restart') }} · {{ service.name }}</MoldMenuItem>
               <MoldMenuItem v-for="profile in rowProfiles(record)" :key="'profile:' + profile.id" :disabled="!actionAvailable('process.restart', record, profile)" @click="openAction('process.restart', record, profile)" :disabled-reason="processMenuReason('process.restart')">{{ $t('label.vmprocess.profile.restart') }} · {{ profile.displayName }}</MoldMenuItem>
-              <MoldMenuItem v-if="isLinux" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)" :disabled-reason="processMenuReason('process.terminate')">{{ $t('label.vmprocess.terminate') }}</MoldMenuItem>
+              <MoldMenuItem v-if="supportsTerminate" key="terminate" :disabled="!actionAvailable('process.terminate', record)" @click="openAction('process.terminate', record)" :disabled-reason="processMenuReason('process.terminate')">{{ $t('label.vmprocess.terminate') }}</MoldMenuItem>
               <MoldMenuItem key="kill" danger :disabled="!actionAvailable('process.kill', record)" @click="openAction('process.kill', record)" :disabled-reason="processMenuReason('process.kill')">{{ $t('label.vmprocess.kill') }}</MoldMenuItem>
             </a-menu></template>
           </a-dropdown>
@@ -153,7 +153,7 @@ export default {
     apiSet () { return this.$store.getters.apis || {} },
     canAdminAction () { return this.$store.getters.userInfo?.roletype === 'Admin' && Object.values(actionApis).some(api => api in this.apiSet) },
     canManageProfiles () { return this.$store.getters.userInfo?.roletype === 'Admin' && 'manageVirtualMachineProcessProfile' in this.apiSet },
-    isLinux () { return this.capability?.os?.family === 'linux' },
+    supportsTerminate () { return ['linux', 'freebsd'].includes(this.capability?.os?.family) },
     osLabel () { return processOsLabel(this.capability?.os) },
     diagnostic () { return this.initializing ? null : processDiagnostic(this.capability, this.snapshotId, this.snapshotFailure) },
     rpcsReady () { return this.capability?.rpcs && requiredRpcs.every(rpc => this.capability.rpcs[rpc] === 'ENABLED') },
@@ -317,11 +317,12 @@ export default {
     actionAvailable (action, row, service = null) {
       if (!row || !this.canAdminAction || !(actionApis[action] in this.apiSet) || this.actionBusy || this.disabled || !this.rpcsReady || this.resource.state !== 'Running') return false
       if (row.identity?.pid <= 1 || row.identity?.vmUuid !== this.resource.id) return false
+      if (this.capability?.os?.family === 'freebsd' && !(row.services || []).some(item => item.manager === 'procdesc')) return false
       if (action === 'process.restart') return this.capability?.allowedActions?.some(item => ['process.kill', 'service.restart'].includes(item)) && this.profilesAvailable && !!service && this.rowProfiles(row).some(item => item.id === service.id && item.version === service.version && item.definitionHash === service.definitionHash)
       if (!this.capability?.allowedActions?.includes(action)) return false
-      if (action === 'process.terminate' && !this.isLinux) return false
+      if (action === 'process.terminate' && !this.supportsTerminate) return false
       // SCM service processes are protected from process.kill by the guest adapter.
-      if (action === 'process.kill' && !this.isLinux && (row.identity.pid <= 4 || (row.services || []).some(item => item.manager === 'scm'))) return false
+      if (action === 'process.kill' && !this.supportsTerminate && (row.identity.pid <= 4 || (row.services || []).some(item => item.manager === 'scm'))) return false
       if (action === 'service.restart' && /^ableprofile-[a-f0-9-]{36}\.service$/.test(service?.name || '')) return false
       if (action === 'service.restart' && (!service || !(row.services || []).some(item => item.name === service.name))) return false
       return true
