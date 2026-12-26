@@ -133,7 +133,7 @@ public class VmProcessCapabilityProbe {
             id = "unknown";
         }
         String family = "mswindows".equals(id) ? "windows"
-                : Set.of("rocky", "almalinux", "ol", "rhel", "centos", "ubuntu", "debian").contains(id) ? "linux" : "unknown";
+                : Set.of("rocky", "almalinux", "ol", "rhel", "centos", "fedora", "ubuntu", "debian").contains(id) ? "linux" : "unknown";
         String productType = "windows".equals(family) && data.has("variant-id")
                 ? text(data, "variant-id").toLowerCase(java.util.Locale.ROOT) : "none";
         String arch = text(data, "machine").toLowerCase(java.util.Locale.ROOT);
@@ -145,6 +145,7 @@ public class VmProcessCapabilityProbe {
         String version = os.get("version");
         return Set.of("rocky", "almalinux", "ol", "rhel").contains(os.get("id"))
                 && version.matches("(8|9|10)(\\.[0-9]+)*")
+                || "fedora".equals(os.get("id")) && Set.of("44", "45").contains(version)
                 || "centos".equals(os.get("id")) && Set.of("9", "10").contains(version)
                 || "debian".equals(os.get("id")) && version.matches("(12|13)(\\.[0-9]+)*")
                 || "ubuntu".equals(os.get("id")) && Set.of("22.04", "24.04", "26.04").contains(version)

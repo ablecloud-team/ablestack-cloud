@@ -37,14 +37,14 @@ import com.google.gson.JsonParser;
 public final class VmProcessToolsIsoCatalog {
     private VmProcessToolsIsoCatalog() { }
 
-    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows", "almalinux", "oraclelinux", "centosstream");
+    static final List<String> FAMILIES = List.of("rocky", "ubuntu", "debian", "windows", "almalinux", "oraclelinux", "centosstream", "fedora");
     private static final Pattern REGISTERED_OS = Pattern.compile(
-            "^(CentOS Stream(?= (?:9|10)$)|Oracle Linux|AlmaLinux|Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
+            "^(Fedora Linux(?= (?:44|45)$)|CentOS Stream(?= (?:9|10)$)|Oracle Linux|AlmaLinux|Rocky Linux|Red Hat Enterprise Linux(?: Server)?|Ubuntu|Debian(?: GNU/Linux)?|Windows(?: Server)?)\\s+(8|9|10|11|12|13|44|45|2019|2022|2025|22\\.04|24\\.04|26\\.04)(?=\\D|$)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CLOUD_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-Process-(centosstream|oraclelinux|almalinux|rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
+            "^ABLESTACK-Tools-Process-(fedora|centosstream|oraclelinux|almalinux|rocky|ubuntu|debian|windows)-[0-9a-f]{7,40}$");
     private static final Pattern ARTIFACT_ISO_NAME = Pattern.compile(
-            "^ABLESTACK-Tools-(centosstream|oraclelinux|almalinux|rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
+            "^ABLESTACK-Tools-(fedora|centosstream|oraclelinux|almalinux|rocky|ubuntu|debian|windows)-process-[0-9]+-[0-9a-f]{7,40}(?:\\.iso)?$");
 
     public static final class IsoMetadata {
         public final String name;
@@ -82,6 +82,7 @@ public final class VmProcessToolsIsoCatalog {
     }
 
     private static String familyFor(String id) {
+        if ("fedora".equals(id)) return id;
         if ("centos".equals(id)) return "centosstream";
         if ("ol".equals(id)) return "oraclelinux";
         if ("almalinux".equals(id) || "rocky".equals(id)) return id;
@@ -93,6 +94,7 @@ public final class VmProcessToolsIsoCatalog {
 
     private static boolean supported(String id, String product, String version) {
         if (id == null || product == null || version == null) return false;
+        if ("fedora".equals(id)) return "none".equals(product) && Set.of("44", "45").contains(version);
         if ("centos".equals(id)) return "none".equals(product) && Set.of("9", "10").contains(version);
         if ("almalinux".equals(id) || "rocky".equals(id) || "ol".equals(id))
             return "none".equals(product) && version.matches("(8|9|10)(\\.[0-9]+)*");
@@ -107,7 +109,8 @@ public final class VmProcessToolsIsoCatalog {
     }
 
     private static String registeredId(String label) {
-        return label.startsWith("centos stream") ? "centos"
+        return label.startsWith("fedora linux") ? "fedora"
+                : label.startsWith("centos stream") ? "centos"
                 : label.startsWith("oracle linux") ? "ol"
                 : label.startsWith("almalinux") ? "almalinux"
                 : label.startsWith("rocky") ? "rocky"
