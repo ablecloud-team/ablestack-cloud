@@ -43,6 +43,7 @@ public final class EuropaSchemaUpgrade {
     public static final String UBUNTU_2604_GUEST_OS = "europa-4.23-ubuntu-26.04-guest-os-v1";
     public static final String ALMALINUX_GUEST_OS = "europa-4.23-almalinux-guest-os-v1";
     public static final String ORACLELINUX_GUEST_OS = "europa-4.23-oraclelinux-guest-os-v1";
+    public static final String CENTOS_STREAM_GUEST_OS = "europa-4.23-centosstream-guest-os-v1";
     public static final String S5A = "europa-4.23-s5a-v1";
     public static final String S5B = "europa-4.23-s5b-v1";
     public static final String S5C = "europa-4.23-s5c-v1";
@@ -133,6 +134,14 @@ public final class EuropaSchemaUpgrade {
             runMigrationScript(conn, "schema-europa-4.23-oraclelinux-guest-os.sql");
         } catch (IOException | SQLException e) {
             throw new CloudRuntimeException("Unable to apply the Oracle Linux guest OS migration", e);
+        }
+    }
+
+    public static void migrateCentosStreamGuestOs(Connection conn) {
+        try {
+            runMigrationScript(conn, "schema-europa-4.23-centosstream-guest-os.sql");
+        } catch (IOException | SQLException e) {
+            throw new CloudRuntimeException("Unable to apply the CentOS Stream guest OS migration", e);
         }
     }
 
