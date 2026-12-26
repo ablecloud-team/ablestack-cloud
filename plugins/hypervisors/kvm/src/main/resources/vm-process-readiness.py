@@ -29,8 +29,7 @@ import stat
 config = json.loads(gzip.decompress(base64.b64decode('__CONFIG_BASE64__')).decode('utf-8'))
 proof = dict(requestId=config['requestId'], readBundle=None, actionBundle=None,
              readRuntime=False, actionRuntime=False, code='CHECK_FAILED')
-bsd = config['readProfile'] == 'freebsd-read'
-root = Path('/usr/local/libexec/ablestack/process' if bsd else '/usr/libexec/ablestack-qemu-exec-tools/process')
+root = Path('/usr/libexec/ablestack-qemu-exec-tools/process')
 
 
 def matched(profile):
@@ -56,11 +55,6 @@ try:
     proof['readBundle'] = matched(config['readProfile'])
     if proof['readBundle'] is None:
         proof['code'] = 'TOOLS_REQUIRED'
-    elif bsd:
-        module = runpy.run_path(str(root / 'process_list_freebsd.py'), run_name='ablestack_readiness')
-        if module['psutil'].Process().pid != os.getpid() or not module['boot_id']().startswith('freebsd:'):
-            raise ValueError('FreeBSD identity mismatch')
-        proof.update(readRuntime=True, code='READY')
     else:
         module = runpy.run_path(str(root / 'process_list_linux.py'), run_name='ablestack_readiness')
         record = module['stat_record'](Path('/proc/self/stat').read_text())

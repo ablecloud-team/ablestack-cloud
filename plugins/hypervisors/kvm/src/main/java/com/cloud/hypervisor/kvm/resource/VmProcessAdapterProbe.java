@@ -164,7 +164,7 @@ public class VmProcessAdapterProbe {
         Map<String, Object> config = Map.of("requestId", command.getRequestId(), "readProfile", read, "actionProfile", action, "bundles", selected);
         String json = new Gson().toJson(config);
         String program;
-        try (java.io.InputStream input = getClass().getResourceAsStream(windows ? "/vm-process-readiness.ps1" : "/vm-process-readiness.py")) {
+        try (java.io.InputStream input = getClass().getResourceAsStream(windows ? "/vm-process-readiness.ps1" : bsd ? "/vm-process-freebsd.py" : "/vm-process-readiness.py")) {
             if (input == null) throw new IOException("Readiness program missing");
             program = new String(input.readAllBytes(), StandardCharsets.UTF_8);
             if (windows) {
@@ -178,7 +178,6 @@ public class VmProcessAdapterProbe {
                 try (java.util.zip.GZIPOutputStream zip = new java.util.zip.GZIPOutputStream(compressed)) {
                     zip.write(json.getBytes(StandardCharsets.UTF_8));
                 }
-                if (bsd) program = "# FreeBSD\n" + program;
                 program = program.replace("__CONFIG_BASE64__", Base64.getEncoder().encodeToString(compressed.toByteArray()));
             }
         }
