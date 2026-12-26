@@ -159,7 +159,11 @@ public final class VmProcessToolsIsoCatalog {
         if (!registered.find()) return observed;
         String label = registered.group(1).toLowerCase(Locale.ROOT);
         String id = registeredId(label);
-        Map<String, String> declared = Map.of("id", id, "version", registered.group(2), "arch", templateArch,
+        // Registration stores the major version. Use only the tested installation
+        // hint here. Live capability still requires an exact observed point release.
+        String version = registered.group(2);
+        if ("freebsd".equals(id)) version = "15".equals(version) ? "15.2" : "14.5";
+        Map<String, String> declared = Map.of("id", id, "version", version, "arch", templateArch,
                 "family", "mswindows".equals(id) ? "windows" : "freebsd".equals(id) ? "freebsd" : "linux",
                 "productType", "mswindows".equals(id) ? label.contains("server") ? "server" : "client" : "none");
         Map<String, String> selected = new HashMap<>(resolve(raw, zoneId, declared, registeredOsName, isoLookup, managed));
