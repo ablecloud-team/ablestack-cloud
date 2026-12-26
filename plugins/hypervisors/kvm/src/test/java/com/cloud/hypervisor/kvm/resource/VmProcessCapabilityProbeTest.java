@@ -77,6 +77,10 @@ public class VmProcessCapabilityProbeTest {
             assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("ol", version)).get("readiness"));
         }
         assertEquals("UNSUPPORTED_OS", observe(true, info("", ""), os("almalinux", "11")).get("readiness"));
+        for (String major : new String[]{"44", "45"}) {
+            assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), os("fedora", major)).get("readiness"));
+        }
+        assertEquals("UNSUPPORTED_OS", observe(true, info("", ""), os("fedora", "43")).get("readiness"));
         for (String major : new String[]{"9", "10"}) {
             String stream = os("centos", major).replace("\"id\"", "\"name\":\"CentOS Stream\",\"id\"");
             assertEquals("TOOLS_REQUIRED", observe(true, info("", ""), stream).get("readiness"));

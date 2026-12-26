@@ -202,6 +202,23 @@ public class VmProcessToolsIsoCatalogTest {
         assertEquals("OS_MISMATCH", status(catalog, "rocky", "9.9", "none", "AlmaLinux 9", entries));
     }
 
+    @Test public void fedoraUsesItsOwnMediaAndMajorVersion() {
+        String fedora = "77777777-7777-4777-8777-777777777777";
+        String catalog = "[\"" + fedora + "\",\"" + ROCKY + "\"]";
+        Map<String, VmProcessToolsIsoCatalog.IsoMetadata> entries = media();
+        entries.put(fedora, iso("ABLESTACK-Tools-fedora-process-315-89806b1.iso", true));
+        for (String version : new String[]{"44", "45"}) {
+            String label = "Fedora Linux " + version.split("\\.")[0];
+            assertEquals(fedora, resolve(catalog, "fedora", version, "none", label, entries).get("isoId"));
+            assertEquals(fedora, VmProcessToolsIsoCatalog.resolveForInstallation(catalog, ZONE, Map.of(), label,
+                    "x86_64", "QGA_UNREACHABLE", entries::get).get("isoId"));
+        }
+        assertEquals("OS_MISMATCH", status(catalog, "fedora", "45", "none", "Rocky Linux 10", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "fedora", "45", "none", "Fedora Linux 44", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "rocky", "9.9", "none", "Fedora Linux 44", entries));
+        assertEquals("OS_MISMATCH", status(catalog, "fedora", "45", "none", "Fedora Linux 45 (preview)", entries));
+    }
+
     @Test public void centosStreamUsesItsOwnMediaAndMajorVersion() {
         String oracle = "77777777-7777-4777-8777-777777777777";
         String catalog = "[\"" + oracle + "\",\"" + ROCKY + "\"]";
