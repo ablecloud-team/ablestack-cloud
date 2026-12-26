@@ -126,6 +126,7 @@ public final class VmProcessSnapshot {
         if (!"snapshot".equals(r.get("kind"))) throw new IllegalArgumentException("Kind"); uuid(r.get("snapshotId"));
         text(r.get("bootId"), 1, 256); String boot = (String) r.get("bootId");
         if (boot.startsWith("linux:")) uuid(boot.substring(6));
+        else if (boot.startsWith("freebsd:")) uuid(boot.substring(8));
         else if (!boot.matches("windows:[0-9]{1,20}")) throw new IllegalArgumentException("Boot ID");
         Instant observed = Instant.parse((String) r.get("observedAt")), expires = Instant.parse((String) r.get("expiresAt"));
         if (!((String) r.get("observedAt")).endsWith("Z") || !((String) r.get("expiresAt")).endsWith("Z") || !expires.isAfter(observed) || expires.isAfter(observed.plusSeconds(10))) throw new IllegalArgumentException("TTL");
