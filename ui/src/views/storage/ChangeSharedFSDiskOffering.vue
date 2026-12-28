@@ -18,7 +18,7 @@
 <template>
   <div class="form-layout">
     <a-spin :spinning="loadingOfferings || submitting">
-      <a-form v-if="offeringOptions.length" layout="vertical" @submit="submit">
+      <a-form v-if="offeringOptions.length" layout="vertical" novalidate @submit="submit">
         <a-form-item :label="$t('label.diskofferingid')" required>
           <a-select
             v-model:value="offeringId"
@@ -28,8 +28,21 @@
             show-search
             @change="resetCustomValues" />
         </a-form-item>
-        <a-form-item v-if="selectedOffering?.iscustomized" :label="$t('label.sizegb')" required>
-          <a-input-number v-model:value="size" :min="minimumSize" :precision="0" />
+        <a-form-item
+          v-if="selectedOffering?.iscustomized"
+          :label="$t('label.sizegb')"
+          :validate-status="sizeFeedback ? 'error' : undefined"
+          :help="sizeFeedback || undefined"
+          required>
+          <a-input
+            v-model:value="size"
+            class="disk-size-input"
+            type="number"
+            :min="minimumSize"
+            :step="1"
+            :aria-label="$t('label.sizegb')"
+            :aria-invalid="sizeFeedback ? 'true' : undefined"
+            @update:value="sizeEdited = true" />
         </a-form-item>
         <template v-if="selectedOffering?.iscustomizediops">
           <a-form-item :label="$t('label.miniops')">
@@ -47,8 +60,8 @@
       <template v-else>
         <a-alert
           v-if="!loadingOfferings && !loadError"
-          :message="$t('label.no.matching.offering')"
-          type="info"
+          :message="$t(currentSizeGiB ? 'label.no.matching.offering' : 'message.storage.service.resize.backing.volume.identity.unavailable')"
+          :type="currentSizeGiB ? 'info' : 'warning'"
           show-icon />
         <div class="action-button">
           <a-button @click="$emit('close-action')">{{ $t('label.close') }}</a-button>
@@ -60,6 +73,8 @@
 
 <script>
 import { api, postAPI } from '@/api'
+
+const bytesPerGiB = 1024 ** 3
 
 export default {
   name: 'ChangeSharedFSDiskOffering',
@@ -74,7 +89,9 @@ export default {
     return {
       offerings: [],
       offeringId: null,
+      currentVolumeSizeBytes: null,
       size: null,
+      sizeEdited: false,
       minIops: null,
       maxIops: null,
       loadingOfferings: true,
@@ -86,21 +103,40 @@ export default {
     selectedOffering () {
       return this.offerings.find(offering => offering.id === this.offeringId)
     },
+    currentOfferingSelected () {
+      return !!this.offeringId && this.offeringId === this.resource.diskofferingid
+    },
     offeringOptions () {
-      return this.offerings.map(offering => ({
-        label: offering.displaytext || offering.name,
-        value: offering.id
-      }))
+      return this.offerings.map(offering => {
+        const name = offering.displaytext || offering.name
+        return {
+          label: offering.id === this.resource.diskofferingid ? `${name} (${this.$t('label.current')})` : name,
+          value: offering.id
+        }
+      })
     },
     currentSizeGiB () {
-      return Math.ceil(this.resource.size / (1024 ** 3)) || null
+      return this.currentVolumeSizeBytes === null ? null : Math.ceil(this.currentVolumeSizeBytes / bytesPerGiB)
     },
     minimumSize () {
-      return this.currentSizeGiB || 1
+      if (this.currentOfferingSelected) {
+        return Math.floor(this.currentVolumeSizeBytes / bytesPerGiB) + 1
+      }
+      return this.currentSizeGiB
+    },
+    sizeError () {
+      if (!this.selectedOffering?.iscustomized || this.size == null || this.size === '') return ''
+      const size = Number(this.size)
+      if (!Number.isSafeInteger(size) || size < this.minimumSize) {
+        return this.$t('message.change.disk.offering.sharedfs.minimum.size', { size: this.minimumSize })
+      }
+      return ''
+    },
+    sizeFeedback () {
+      return this.sizeEdited ? this.sizeError : ''
     },
     canSubmit () {
-      return !this.loadingOfferings && !this.submitting && !!this.selectedOffering &&
-        (!this.selectedOffering.iscustomized || (Number.isInteger(this.size) && this.size >= this.minimumSize)) &&
+      return !this.loadingOfferings && !this.submitting && this.currentVolumeSizeBytes !== null && !!this.selectedOffering &&
         (!this.selectedOffering.iscustomizediops ||
           ((this.minIops == null && this.maxIops == null) ||
             (Number.isInteger(this.minIops) && Number.isInteger(this.maxIops) && this.minIops > 0 && this.maxIops >= this.minIops)))
@@ -109,17 +145,37 @@ export default {
   async created () {
     try {
       if (!this.resource.volumeid) return
-      const params = { zoneid: this.resource.zoneid, volumeid: this.resource.volumeid, listall: true }
+      const params = { zoneid: this.resource.zoneid, listall: true }
       if (this.resource.projectid) {
         params.projectid = this.resource.projectid
       } else if (this.resource.account && this.resource.domainid) {
         params.account = this.resource.account
         params.domainid = this.resource.domainid
       }
-      const response = await api('listDiskOfferings', params)
+      const alternatives = api('listDiskOfferings', { ...params, volumeid: this.resource.volumeid })
+      // The volume-scoped list excludes the volume's current offering.
+      const current = this.resource.iscustomdiskoffering && this.resource.diskofferingid
+        ? api('listDiskOfferings', { ...params, id: this.resource.diskofferingid }).catch(error => {
+          this.$notifyError(error)
+        })
+        : null
+      const volume = api('listVolumes', { id: this.resource.volumeid, listall: true })
+      const [response, currentResponse, volumeResponse] = await Promise.all([alternatives, current, volume])
+      // A fixed offering's configured size can differ from the backing volume's current size.
+      const backingVolume = volumeResponse?.listvolumesresponse?.volume?.find(item => item.id === this.resource.volumeid)
+      const volumeSize = Number(backingVolume?.size)
+      if (!Number.isSafeInteger(volumeSize) || volumeSize <= 0) return
+      this.currentVolumeSizeBytes = volumeSize
       this.offerings = (response.listdiskofferingsresponse?.diskoffering || []).filter(offering =>
         offering.id !== this.resource.diskofferingid &&
-        (offering.iscustomized || offering.disksize >= this.minimumSize))
+        (offering.iscustomized || offering.disksize >= this.currentSizeGiB))
+      const currentOffering = currentResponse?.listdiskofferingsresponse?.diskoffering?.find(offering =>
+        offering.id === this.resource.diskofferingid && offering.iscustomized && !offering.disksizestrictness)
+      if (currentOffering) {
+        this.offerings.unshift(currentOffering)
+        this.offeringId = currentOffering.id
+        this.resetCustomValues()
+      }
     } catch (error) {
       this.loadError = true
       this.$notifyError(error)
@@ -129,7 +185,8 @@ export default {
   },
   methods: {
     resetCustomValues () {
-      this.size = this.currentSizeGiB
+      this.size = this.currentOfferingSelected ? this.currentVolumeSizeBytes / bytesPerGiB : this.currentSizeGiB
+      this.sizeEdited = false
       this.minIops = null
       this.maxIops = null
     },
@@ -137,7 +194,15 @@ export default {
       if (!this.canSubmit) return
       const params = { id: this.resource.id, diskofferingid: this.offeringId }
       if (this.selectedOffering.iscustomized) {
-        params.size = this.size
+        const error = this.size == null || this.size === ''
+          ? this.$t('message.error.custom.disk.size')
+          : this.sizeError
+        if (error) {
+          this.sizeEdited = true
+          this.$message.error(error)
+          return
+        }
+        params.size = Number(this.size)
       }
       if (this.selectedOffering.iscustomizediops && this.minIops != null) {
         params.miniops = this.minIops
@@ -167,6 +232,10 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.disk-size-input {
+  width: 100px;
+}
+
 .form-layout {
   width: 85vw;
 
