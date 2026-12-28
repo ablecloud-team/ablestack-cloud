@@ -31,8 +31,8 @@
         <a-form-item
           v-if="selectedOffering?.iscustomized"
           :label="$t('label.sizegb')"
-          :validate-status="sizeError ? 'error' : undefined"
-          :help="sizeError || undefined"
+          :validate-status="sizeFeedback ? 'error' : undefined"
+          :help="sizeFeedback || undefined"
           required>
           <a-input
             v-model:value="size"
@@ -41,7 +41,8 @@
             :min="minimumSize"
             :step="1"
             :aria-label="$t('label.sizegb')"
-            :aria-invalid="sizeError ? 'true' : undefined" />
+            :aria-invalid="sizeFeedback ? 'true' : undefined"
+            @update:value="sizeEdited = true" />
         </a-form-item>
         <template v-if="selectedOffering?.iscustomizediops">
           <a-form-item :label="$t('label.miniops')">
@@ -90,6 +91,7 @@ export default {
       offeringId: null,
       currentVolumeSizeBytes: null,
       size: null,
+      sizeEdited: false,
       minIops: null,
       maxIops: null,
       loadingOfferings: true,
@@ -130,6 +132,9 @@ export default {
       }
       return ''
     },
+    sizeFeedback () {
+      return this.sizeEdited ? this.sizeError : ''
+    },
     canSubmit () {
       return !this.loadingOfferings && !this.submitting && this.currentVolumeSizeBytes !== null && !!this.selectedOffering &&
         (!this.selectedOffering.iscustomizediops ||
@@ -169,6 +174,7 @@ export default {
       if (currentOffering) {
         this.offerings.unshift(currentOffering)
         this.offeringId = currentOffering.id
+        this.resetCustomValues()
       }
     } catch (error) {
       this.loadError = true
@@ -179,7 +185,8 @@ export default {
   },
   methods: {
     resetCustomValues () {
-      this.size = this.currentOfferingSelected ? null : this.currentSizeGiB
+      this.size = this.currentOfferingSelected ? this.currentVolumeSizeBytes / bytesPerGiB : this.currentSizeGiB
+      this.sizeEdited = false
       this.minIops = null
       this.maxIops = null
     },
@@ -191,6 +198,7 @@ export default {
           ? this.$t('message.error.custom.disk.size')
           : this.sizeError
         if (error) {
+          this.sizeEdited = true
           this.$message.error(error)
           return
         }

@@ -85,8 +85,15 @@ describe('ChangeSharedFSDiskOffering', () => {
     const input = wrapper.get('input[type="number"]')
     expect(wrapper.vm.minimumSize).toBe(151)
     expect(input.attributes('min')).toBe('151')
+    expect(input.element.value).toBe('150')
 
     const minimumSizeError = 'message.change.disk.offering.sharedfs.minimum.size 151'
+    expect(wrapper.text()).not.toContain(minimumSizeError)
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.text()).toContain(minimumSizeError)
+    expect(wrapper.vm.$message.error).toHaveBeenLastCalledWith(minimumSizeError)
+    expect(postAPI).not.toHaveBeenCalled()
+
     for (const size of ['149', '150', '151.5']) {
       await input.setValue(size)
       expect(input.attributes('aria-invalid')).toBe('true')
