@@ -73,13 +73,14 @@ fi
 Timestamp=$(date +%s)
 CurrentTime=$(date +"%Y-%m-%d %H:%M:%S")
 getHbTime=$(
-  rbd -p "$PoolName" \
+  timeout 1.8 rbd -p "$PoolName" \
       --id "${PoolAuthUserName}" \
       -m "${SourceHostIP}" \
       -K "${skeyPath}${PoolAuthSecret}" \
-      image-meta get "MOLD-HB-${HostIP}" "${HostIP}"
+      image-meta get "MOLD-HB-${HostIP}" "${HostIP}" 2>/dev/null
 )
-if [ $? -eq 0 ]; then
+hb_rc=$?
+if [ $hb_rc -eq 0 ] && [ -n "$getHbTime" ]; then
    diff=$(expr $Timestamp - $getHbTime)
    getHbTimeFmt=$(date -d @${getHbTime} '+%Y-%m-%d %H:%M:%S')
    logger -p user.info -t MOLD-HA-AC "[Checking] 호스트:$HostIP | HB 파일 체크(RBD, 스토리지:$PoolName) > [현 시간:$CurrentTime | HB 파일 시간:$getHbTimeFmt | 시간 차이:$diff초]"
@@ -88,22 +89,48 @@ if [ $? -eq 0 ]; then
       echo "### [HOST STATE : ALIVE] in [PoolType : RBD] ###"
       exit 0
    fi
+elif [ $hb_rc -eq 124 ]; then
+   logger -p user.warn -t MOLD-HA-AC "[Checking] 호스트:$HostIP | HB 파일 체크 타임아웃(1.8초, RBD 스토리지:$PoolName) -> Libvirt 포트 상태로 재확인"
+fi
+
+# 2차 확인 : Libvirt 포트 및 RBD 이미지 사용 여부 체크
+# 소프트 셧다운 시 Ping(NIC)이 꺼지기까지 수십 초가 걸리지만, Libvirt 서비스는 즉시 종료됩니다.
+# 루프 진입 전 호스트의 Libvirt 포트(16509/16514)를 1회만 빠르게 확인하여 볼륨별 반복 대기 및 타임아웃을 방지합니다.
+if ! (timeout 0.3 bash -c "</dev/tcp/$HostIP/16509" >/dev/null 2>&1 || timeout 0.3 bash -c "</dev/tcp/$HostIP/16514" >/dev/null 2>&1); then
+   logger -p user.warn -t MOLD-HA-AC "[Checking] 호스트:${HostIP} | Libvirt 포트(16509/16514) 닫힘 -> 소프트 셧다운 또는 호스트 다운으로 간주"
+   logger -p user.info -t MOLD-HA-AC "[Result]   호스트:$HostIP | HB 체크 결과(RBD, 스토리지:$PoolName) > [HOST STATE : DEAD] Libvirt 포트 응답 없음 => 호스트가 다운된 것으로 간주됨"
+   echo "### [HOST STATE : DEAD] Libvirt port unreachable => Considered host down in [PoolType : RBD] ###"
+   exit 0
 fi
 
 if [ -z "$UUIDList" ]; then
+   if [ $hb_rc -eq 124 ]; then
+      logger -p user.warn -t MOLD-HA-AC "[Result]   호스트:$HostIP | HB 체크 타임아웃이나 Libvirt 포트 응답 정상(볼륨 목록 비어 있음) > [HOST STATE : ALIVE]"
+      echo "### [HOST STATE : ALIVE] in [PoolType : RBD] ###"
+      exit 0
+   fi
    logger -p user.info -t MOLD-HA-AC "[Result]   호스트:$HostIP | HB 체크 결과(RBD, 스토리지:$PoolName) > [HOST HOST STATE : DEAD] 볼륨 UUID 목록이 비어 있음 => 호스트가 다운된 것으로 간주됨"
    echo " ### [HOST STATE : DEAD] Volume UUID list is empty => Considered host down in [PoolType : RBD] ###"
    exit 0
 fi
 
-# 2차 확인 : RBD 이미지 사용 여부 체크
 for img in $(echo "$UUIDList" | tr ',' ' '); do
-   # rbd status 명령어 실행 (5초 타임아웃 적용)
-   output=$(timeout 5 rbd status "${PoolName}/${img}" \
+   if [ -z "$img" ] || [ "$img" = "null" ]; then
+      continue
+   fi
+
+   # rbd status 명령어 실행 (1초 타임아웃 적용)
+   output=$(timeout 1 rbd status "${PoolName}/${img}" \
       --id "${PoolAuthUserName}" \
       -m "${SourceHostIP}" \
       -K "${skeyPath}${PoolAuthSecret}" 2>&1)
    res=$?
+
+   if [ $res -eq 124 ]; then
+      logger -p user.warn -t MOLD-HA-AC "[Result]   호스트:${HostIP} | rbd status 타임아웃(${img})이나 Libvirt 포트 응답 정상 > [HOST STATE : ALIVE]"
+      echo "### [HOST STATE : ALIVE] in [PoolType : RBD] ###"
+      exit 0
+   fi
 
    # rbd status 명령어 자체가 실패했거나 (exit code != 0) Watchers: none 인 경우 패스
    if [ $res -ne 0 ]; then
@@ -115,15 +142,7 @@ for img in $(echo "$UUIDList" | tr ',' ' '); do
       continue
    fi
 
-   # Watcher가 존재할 때, 호스트의 Libvirt 통신 포트 상태를 검증 (유령 Watcher 방지)
-   # 소프트 셧다운 시 Ping(NIC)이 꺼지기까지 수십 초가 걸리지만, Libvirt 서비스는 즉시 종료됩니다.
-   # 즉각적인 DEAD 감지를 위해 CloudStack KVM 기본 포트인 TCP 16509 또는 TLS 16514 개방 여부를 확인합니다.
-   if ! (timeout 1 bash -c "</dev/tcp/$HostIP/16509" >/dev/null 2>&1 || timeout 1 bash -c "</dev/tcp/$HostIP/16514" >/dev/null 2>&1); then
-      logger -p user.warn -t MOLD-HA-AC "[Checking] 호스트:${HostIP} | ${img} 볼륨에 Watcher 존재하나 Libvirt 포트(16509/16514) 닫힘 -> 소프트 셧다운 또는 유령(Stale) Watcher로 간주"
-      continue
-   fi
-
-   # rbd status 성공 + Watcher 존재 + 호스트 Ping 정상 => ALIVE
+   # rbd status 성공 + Watcher 존재 + Libvirt 포트 정상 => ALIVE
    logger -p user.info -t MOLD-HA-AC "[Result]   호스트:${HostIP} | AC 체크 결과(RBD, 스토리지:$PoolName) > [HOST STATE : ALIVE] ${img} 볼륨에 Watcher 모니터 존재 및 네트워크 응답 확인"
    echo "### [HOST STATE : ALIVE] in [PoolType : RBD] ###"
    exit 0
