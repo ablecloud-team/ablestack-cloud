@@ -3000,6 +3000,7 @@
 "message.cancel.shutdown": "Please confirm that you would like to cancel the  shutdown on this Management server. It will resume accepting any new Async Jobs.",
 "message.certificate.upload.processing": "Certificate upload in progress",
 "message.change.disk.offering.sharedfs.failed": "Failed to change disk offering for the Shared FileSystem.",
+"message.change.disk.offering.sharedfs.minimum.size": "Enter a whole number of at least {size} GiB.",
 "message.change.disk.offering.sharedfs.processing": "Changing disk offering for the Shared FileSystem.",
 "message.change.offering.confirm": "Please confirm that you wish to change the service offering of this virtual Instance.",
 "message.change.offering.for.volume": "Successfully changed offering for the volume",
