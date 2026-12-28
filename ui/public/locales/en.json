@@ -1119,6 +1119,7 @@
 "label.guestvlanrange": "VLAN range(s)",
 "label.guestvmcidr": "CIDR",
 "label.ha": "HA",
+"label.ha.applied": "Applied",
 "label.ha.configure": "Configure HA",
 "label.ha.disable": "Disable HA",
 "label.ha.enable": "Enable HA",
