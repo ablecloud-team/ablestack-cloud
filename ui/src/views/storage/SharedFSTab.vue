@@ -2102,7 +2102,7 @@ v-if="guestModeConflict"
 type="error"
 show-icon
 class="storage-action-alert"
-            :message="$t('sharedfs.plan.guestblocked')" />
+            :message="guestModeWarning" />
           <a-checkbox
 v-if="actionModal.type === 'editSmbShare' && forms.smbShare.guestok && (guestModeConflict || guestAccessReviewed)"
             v-model:checked="guestAccessReviewed">{{ $t('sharedfs.plan.guestcheck') }}</a-checkbox>
@@ -4970,17 +4970,22 @@ export default {
       }
       return operation
     },
-    guestModeConflict () {
+    guestModeWarning () {
       if (this.actionModal.type !== 'editSmbShare' || !this.forms.smbShare.guestok) return false
       const share = this.actionModal.context?.raw || this.actionModal.context || {}
       const config = this.parseStorageConfig(share.config || share.configjson || share.configJson)
       if (this.boolValue(share.guestok ?? share.guestOk ?? config.guestOk)) return false
-      const path = this.configurationPreflight?.pathpreview
-      if (!path?.exists || !/^0?[0-7]{3}$/.test(path.mode)) return false
-      // Do not infer effective ACL permissions from mode bits alone.
-      return Number(path.owneruid) === 0 && Number(path.ownergid) === 0 &&
-        (parseInt(path.mode, 8) & 5) !== 5 && !this.forms.smbShare.directorypolicyid &&
-        !this.guestAccessReviewed
+      const preview = this.configurationPreflight?.pathpreview
+      const row = this.directoryPolicyRows.find(item => share.id && item.references?.some(ref => ref.uuid === share.id))
+      const path = preview?.exists ? preview : row?.observation
+      if (!path || !/^[0-7]{3,4}$/.test(path.mode) || String(path.owneruid) !== '0' || String(path.ownergid) !== '0') return ''
+      // Mode bits alone cannot establish effective ACL permissions.
+      const bits = parseInt(path.mode, 8)
+      if ((bits & 5) !== 5) return this.$t('sharedfs.plan.guestblocked', { mode: path.mode })
+      return !this.forms.smbShare.readonly && !(bits & 2) ? this.$t('sharedfs.plan.guestwrite', { mode: path.mode }) : ''
+    },
+    guestModeConflict () {
+      return !!this.guestModeWarning && !this.guestAccessReviewed
     },
     invalidLocalPrincipal () {
       const { principal, principaltype } = this.forms.smbAcl
