@@ -22,6 +22,8 @@
   "message.sharedfs.boot.client": "The server address is outside the NFS ACL. Keep the ACL and mount from an allowed client. Reconnect block devices if necessary. Do not reformat them.",
   "label.sharedfs.check.usage": "Volume usage unknown. Check again when loading finishes.",
   "message.sharedfs.volume.block.owner": "Reserved for {owner}. Select a file volume.",
+  "sharedfs.plan.otherTab": "This request is being processed in another tab. Follow its progress on the details page.",
+  "sharedfs.plan.retained": "A prepared disk may remain after rollback. Check its name and usage in Capacity and volumes. If still attached and unused, select it under Current backing volume before retrying.",
   "sharedfs.plan.drain": "Finish writes and unmount on the affected clients. Log out or disconnect block devices, then recheck. Confirmation does not disconnect sessions.",
   "sharedfs.plan.noDowngrade": "Cannot confirm the requested authentication. Stopped without removing authentication. Refresh runtime details or choose a supported environment.",
   "sharedfs.plan.unknown": "Authentication support is unknown. Refresh runtime details. NQN restrictions do not provide password authentication.",

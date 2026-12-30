@@ -1942,7 +1942,21 @@ export default {
       if (!canResumePreparation(this.preparationObservation)) return
       await this.continuePendingCreation('CONTINUE')
     },
-    async continuePendingCreation (action = 'CONTINUE') {
+    async withCreationLock (run) {
+      const request = this.pendingCreation?.request?.requestid
+      if (!request || !navigator.locks?.request) return run()
+      return navigator.locks.request('sharedfs.initial.' + request, { ifAvailable: true }, lock => {
+        if (!lock) {
+          this.$notification.info({ message: this.$t('sharedfs.plan.otherTab') })
+          return
+        }
+        if (this.pendingCreation?.request?.requestid === request) return run()
+      })
+    },
+    continuePendingCreation (action = 'CONTINUE') {
+      return this.withCreationLock(() => this.continueLockedCreation(action))
+    },
+    async continueLockedCreation (action) {
       const pending = this.pendingCreation
       if (!pending || this.loading) return
       const resumed = { ...pending.setup }
@@ -2334,7 +2348,7 @@ export default {
           this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.accepted', setupSnapshot.name, 0)
           this.loading = false
           this.closeModal()
-          this.runInitialStorageServiceSetup(jobId, setupSnapshot, notificationKey)
+          return this.withCreationLock(() => this.runInitialStorageServiceSetup(jobId, setupSnapshot, notificationKey))
         }).catch(error => {
           const response = error?.response?.data || error?.data || {}
           if (Object.values(response).some(x => [431, 532].includes(Number(x?.errorcode))) || [431, 532].includes(Number(error?.errorcode))) this.savePendingCreation(null)

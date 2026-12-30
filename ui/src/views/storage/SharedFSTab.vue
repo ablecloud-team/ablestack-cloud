@@ -1504,6 +1504,12 @@ v-if="configurationDisplayOperation"
         :refreshing="configurationProtectionLoading"
       @refresh="refreshConfigurationOperation"
 @resume="resumeConfigurationOperation" />
+      <a-alert
+        v-if="configurationDisplayOperation?.state === 'ROLLED_BACK' && ['iscsiTarget', 'nvmeNamespace'].includes(actionModal.type)"
+        class="storage-action-alert"
+        type="warning"
+        show-icon
+        :message="$t('sharedfs.plan.retained')" />
       <fieldset
 class="configuration-fields"
 :disabled="actionModal.loading || configurationProtected || configurationPreflightLoading"
