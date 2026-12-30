@@ -71,7 +71,8 @@ public final class LibvirtExpandVolumeCommandWrapper extends CommandWrapper<Expa
         if (pool.getType() == com.cloud.storage.Storage.StoragePoolType.RBD) {
             return new RbdExpansionAdapter();
         }
-        if (pool.getType() == com.cloud.storage.Storage.StoragePoolType.SharedMountPoint) {
+        if (pool.getType() == com.cloud.storage.Storage.StoragePoolType.SharedMountPoint
+                || pool.getType() == com.cloud.storage.Storage.StoragePoolType.Filesystem) {
             return new FileExpansionAdapter(pool);
         }
         return null;

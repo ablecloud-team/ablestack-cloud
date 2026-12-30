@@ -495,4 +495,18 @@ public class Gfs2VolumeAllocationTest {
         }
         Gfs2VolumeAllocation.requireUnused(image, processes);
     }
+
+    @Test
+    public void localGrowthSharesReservationsOnlyOnTheSameDevice() throws Exception {
+        LocalVolumeAllocation.reserve(11, 100, 60);
+        try {
+            org.junit.Assert.assertThrows(java.io.IOException.class, () -> LocalVolumeAllocation.reserve(11, 100, 41));
+            LocalVolumeAllocation.reserve(12, 100, 100);
+            LocalVolumeAllocation.release(12, 100);
+        } finally {
+            LocalVolumeAllocation.release(11, 60);
+        }
+        LocalVolumeAllocation.reserve(11, 100, 100);
+        LocalVolumeAllocation.release(11, 100);
+    }
 }

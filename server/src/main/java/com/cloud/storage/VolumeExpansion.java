@@ -82,7 +82,8 @@ final class VolumeExpansion {
             throw new InvalidParameterValueException("ALLOCATION_RESIZE_VM_CHANGED");
         }
         List<StoragePoolHostVO> owners = links.listByPoolId(pool.getId());
-        if ("LOCAL".equals(plan.backend) && (owners.size() != 1 || pool.getScope() != ScopeType.HOST)) {
+        if ("LOCAL".equals(plan.backend) && (owners.size() != 1 || pool.getScope() != ScopeType.HOST
+                || vm != null && !Objects.equals(owners.get(0).getHostId(), online ? vm.getHostId() : vm.getLastHostId()))) {
             throw new InvalidParameterValueException("ALLOCATION_RESIZE_LOCAL_OWNER_UNKNOWN");
         }
         var qualified = new java.util.EnumMap<Mode, Long>(Mode.class);

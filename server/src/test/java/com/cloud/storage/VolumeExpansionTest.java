@@ -161,4 +161,21 @@ public class VolumeExpansionTest {
         verify(agents, never()).easySend(anyLong(), any(ExpandVolumeCommand.class));
         verifyNoInteractions(storage, journal);
     }
+
+    @Test
+    public void localVolumeRejectsWrongOwnerBeforeSendingRequests() {
+        var details = VolumeAllocationPolicy.evidence(VolumeAllocationPolicy.request("off", "raw", null),
+                "LOCAL", "create", "qemu-preallocation-off", 0L, Instant.now(), "stat");
+        plan = new VolumeAllocationResizePlan(volume, details, 4L, 200, "LOCAL");
+        when(pool.getScope()).thenReturn(ScopeType.HOST);
+        VirtualMachine vm = mock(VirtualMachine.class);
+        when(volume.getInstanceId()).thenReturn(10L);
+        when(vm.getId()).thenReturn(10L);
+        when(vm.getState()).thenReturn(VirtualMachine.State.Stopped);
+        when(vm.getHypervisorType()).thenReturn(HypervisorType.KVM);
+        when(vm.getLastHostId()).thenReturn(4L);
+        assertEquals("ALLOCATION_RESIZE_LOCAL_OWNER_UNKNOWN", assertThrows(InvalidParameterValueException.class,
+                () -> expansion.select(plan, pool, volume, vm)).getMessage());
+        verifyNoInteractions(agents, journal, storage);
+    }
 }

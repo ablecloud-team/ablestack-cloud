@@ -17,6 +17,7 @@
 package com.cloud.hypervisor.kvm.storage;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,34 @@ import java.util.Map;
 import com.cloud.storage.Storage;
 
 public final class LocalVolumeAllocation extends Gfs2VolumeAllocation {
+    // Distinct local pools can point into the same filesystem on one Agent.
+    private static final Map<Long, Long> RESERVED = new java.util.HashMap<>();
+
+    static synchronized void reserve(long device, long free, long bytes) throws IOException {
+        long existing = RESERVED.getOrDefault(device, 0L);
+        if (bytes <= 0 || free < existing || free - existing < bytes) {
+            throw new IOException("LOCAL_RESIZE_CAPACITY");
+        }
+        RESERVED.put(device, existing + bytes);
+    }
+
+    static synchronized void release(long device, long bytes) {
+        RESERVED.compute(device, (key, total) -> total == bytes ? null : total - bytes);
+    }
+
+    @Override
+    public void expandOffline(KVMStoragePool pool, com.cloud.agent.api.storage.ExpandVolumeCommand cmd) throws IOException {
+        Path directory = root(pool);
+        long device = (long) Files.getAttribute(directory, "unix:dev");
+        long bytes = Math.subtractExact(cmd.targetBytes, cmd.currentBytes);
+        reserve(device, Files.getFileStore(directory).getUsableSpace(), bytes);
+        try {
+            super.expandOffline(pool, cmd);
+        } finally {
+            release(device, bytes);
+        }
+    }
+
     @Override
     protected String backend() {
         return "LOCAL";
