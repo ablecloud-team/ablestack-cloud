@@ -2650,7 +2650,9 @@ export default {
           lunsizebytes: this.toCapacityBytes(snapshot.iscsilunsizeamount, snapshot.iscsilunsizeunit)
         })
         const targetId = this.extractCreatedId(targetResponse, 'storageiscsitarget')
+        if (!targetId) throw new Error(this.$t('message.storage.service.setup.verify.iscsi.missing'))
         setup.iscsiTargetId = targetId
+        setup.iscsiVolumeId = backingVolumeId
         if (targetId && snapshot.iscsiinitiator) {
           await this.runStorageServiceSetup('createStorageIscsiAcl', {
             targetid: targetId,
@@ -2684,6 +2686,7 @@ export default {
           setup.nvmeSubsystemId = subsystemId
           if (!subsystemId) throw new Error(this.$t('message.storage.service.setup.verify.nvme.missing'))
           const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'NVME_OF')
+          setup.nvmeVolumeId = backingVolumeId
           if (backingVolumeId) {
             await this.runStorageServiceSetup('createStorageNvmeOfNamespace', {
               subsystemid: subsystemId,
@@ -2869,6 +2872,7 @@ export default {
         required.add('listStorageNvmeOfSubsystems')
         if (setup.nvmesubsystemnqn) {
           required.add('createStorageNvmeOfNamespace')
+          required.add('listStorageNvmeOfNamespaces')
         }
         if (setup.nvmehostnqn) {
           required.add('createStorageNvmeOfHostAcl')
@@ -2887,7 +2891,7 @@ export default {
     async verifyInitialStorageServiceSetup (instance, setup = {}, snapshot = this.form) {
       if (this.isSetupServiceSelected(snapshot, 'NFS')) {
         const exports = await this.fetchStorageServiceItems('listStorageNfsExports', 'storagenfsexport', { id: setup.nfsExportId })
-        if (exports.length === 0) {
+        if (!exports.some(item => item.id === setup.nfsExportId)) {
           throw new Error(this.$t('message.storage.service.setup.verify.nfs.missing'))
         }
         if (snapshot.nfsprincipal) {
@@ -2903,7 +2907,7 @@ export default {
       }
       if (this.isSetupServiceSelected(snapshot, 'SMB')) {
         const shares = await this.fetchStorageServiceItems('listStorageSmbShares', 'storagesmbshare', { instanceid: instance.id })
-        if (shares.length === 0) {
+        if (!shares.some(item => item.id === setup.smbShareId)) {
           throw new Error(this.$t('message.storage.service.setup.verify.smb.missing'))
         }
         if (!snapshot.smbguestok) {
@@ -2915,12 +2919,14 @@ export default {
       }
       if (this.isSetupServiceSelected(snapshot, 'ISCSI')) {
         const targets = await this.fetchStorageServiceItems('listStorageIscsiTargets', 'storageiscsitarget', { instanceid: instance.id })
-        if (targets.length === 0) {
+        const target = targets.find(item => item.id === setup.iscsiTargetId && item.volumeid === setup.iscsiVolumeId &&
+          item.targetname === snapshot.iscsitargetname && Number(item.lunornamespace) === Number(snapshot.iscsilun || 0))
+        if (!target) {
           throw new Error(this.$t('message.storage.service.setup.verify.iscsi.missing'))
         }
         if (snapshot.iscsiinitiator) {
-          const acls = await this.fetchStorageServiceItems('listStorageIscsiAcls', 'storageaccessrule', { targetid: targets[0].id })
-          if (acls.length === 0) {
+          const acls = await this.fetchStorageServiceItems('listStorageIscsiAcls', 'storageaccessrule', { targetid: target.id })
+          if (!acls.some(item => item.principal === snapshot.iscsiinitiator)) {
             throw new Error(this.$t('message.storage.service.setup.verify.iscsi.acl.missing'))
           }
         }
@@ -2930,10 +2936,15 @@ export default {
           ? { id: setup.nvmeSubsystemId }
           : { instanceid: instance.id, subsystemnqn: snapshot.nvmesubsystemnqn }
         const subsystems = await this.fetchStorageServiceItems('listStorageNvmeOfSubsystems', 'storagenvmeofsubsystem', subsystemParams)
-        const subsystem = subsystems.find(item => this.isNvmeSubsystemItem(item) && (!snapshot.nvmesubsystemnqn || (item.targetname || item.targetName) === snapshot.nvmesubsystemnqn)) ||
-          subsystems.find(item => this.isNvmeSubsystemItem(item))
+        const subsystem = subsystems.find(item => this.isNvmeSubsystemItem(item) && (!snapshot.nvmesubsystemnqn || (item.targetname || item.targetName) === snapshot.nvmesubsystemnqn))
         if (!subsystem) {
           throw new Error(this.$t('message.storage.service.setup.verify.nvme.missing'))
+        }
+        if (snapshot.nvmesubsystemnqn) {
+          const namespaces = await this.fetchStorageServiceItems('listStorageNvmeOfNamespaces', 'storagenvmeofnamespace', { instanceid: instance.id })
+          const match = namespaces.some(item => item.targetname === snapshot.nvmesubsystemnqn &&
+            item.volumeid === setup.nvmeVolumeId && Number(item.lunornamespace) === Number(snapshot.nvmenamespaceid || 1))
+          if (!match) throw new Error(this.$t('sharedfs.plan.namespace'))
         }
         if (snapshot.nvmehostnqn) {
           const acls = await this.fetchStorageServiceItems('listStorageNvmeOfHostAcls', 'storageaccessrule', { subsystemid: subsystem.id })

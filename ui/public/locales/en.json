@@ -1,4 +1,5 @@
 {
+  "sharedfs.plan.namespace": "The requested NVMe namespace and its volume mapping could not be confirmed.",
   "sharedfs.plan.unconfirmed": "Verify the dedicated volume. Creation stopped to prevent duplicates.",
   "sharedfs.plan.missing": "Cannot verify the dedicated volume settings. The existing volume will not be reused.",
   "sharedfs.plan.free": "Insufficient free space. Reduce the size or choose another pool.",
@@ -8299,7 +8300,7 @@
   "message.storage.service.smb.internal.path.help": "Internal backing directory only. Clients access the share name as the root, for example \\\\<service-ip>\\smb01.",
   "message.storage.service.iscsi.initiator.optional": "Leave empty to create only the target without an initiator ACL.",
   "message.storage.service.nvme.host.optional": "Leave empty to create the subsystem without a host ACL.",
-  "message.storage.service.nvme.namespace.intent": "The initial namespace uses the selected backing volume and is created after the subsystem.",
+  "message.storage.service.nvme.namespace.intent": "The namespace requires a dedicated volume not used by another share or LUN.",
   "message.storage.service.existing.volume.select": "Select an unattached data volume.",
   "message.storage.service.existing.volume.only.unattached": "Only Ready data volumes that are not attached to a VM are shown.",
   "message.storage.service.volume.mode.new": "Create a new ABLESTACK data volume for the Storage Service backing disk.",
@@ -8315,7 +8316,7 @@
   "message.storage.service.setup.job.failed": "Storage Service setup failed while running {api}.",
   "message.storage.service.setup.job.timeout": "Storage Service setup timed out while running {api}.",
   "message.storage.service.setup.sharedfs.not.found": "The created Shared FileSystem could not be reloaded.",
-  "message.storage.service.setup.success": "Storage Service initial setup completed.",
+  "message.storage.service.setup.success": "Service configuration verified. Check access and mounts from an allowed client.",
   "message.storage.service.setup.accepted": "Storage Service setup has started.",
   "message.storage.service.setup.sharedfs.running": "Creating the Shared FileSystem VM.",
   "message.storage.service.setup.resolve.running": "Resolving the Storage Service instance.",
