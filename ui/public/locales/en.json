@@ -1,4 +1,5 @@
 {
+  "label.sharedfs.check.usage": "Volume usage unknown. Check again when loading finishes.",
   "message.sharedfs.volume.block.owner": "Reserved for {owner}. Select a file volume.",
   "sharedfs.plan.drain": "Finish writes and unmount on the affected clients. Log out or disconnect block devices, then recheck. Confirmation does not disconnect sessions.",
   "sharedfs.plan.noDowngrade": "Cannot confirm the requested authentication. Stopped without removing authentication. Refresh runtime details or choose a supported environment.",

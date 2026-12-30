@@ -1619,7 +1619,7 @@ class="storage-service-inline-alert"
                 optionFilterProp="label">
                 <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
-                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -1967,7 +1967,7 @@ class="storage-service-inline-alert"
                 optionFilterProp="label">
                 <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
-                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedSmbCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -2170,7 +2170,7 @@ class="storage-action-alert"
               <a-select v-model:value="forms.iscsiTarget.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editIscsiTarget'">
                 <a-select-option v-for="volume in currentIscsiBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
-                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -2333,7 +2333,7 @@ class="storage-action-alert"
               <a-select v-model:value="forms.nvmeNamespace.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editNvmeNamespace'">
                 <a-select-option v-for="volume in currentNvmeBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
-                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -3256,7 +3256,12 @@ export default {
         return true
       })
     },
+    backingUsageUnknown () {
+      return this.storageService.loading || ['backingVolumes', 'iscsiTargets', 'nvme', 'nfsExports', 'smbShares']
+        .some(key => this.storageReadErrors[key])
+    },
     currentIscsiBlockVolumes () {
+      if (this.backingUsageUnknown) return []
       const used = new Set()
       const addUsed = value => {
         if (value) {
@@ -7094,6 +7099,7 @@ export default {
       }
     },
     blockVolumeOwner (volume) {
+      if (this.backingUsageUnknown) return this.$t('label.sharedfs.check.usage')
       const matches = row => [row.volumeid, row.volumeId, row.volumeuuid, row.volumeUuid]
         .some(value => value && [volume.id, volume.uuid].filter(Boolean).some(id => String(id) === String(value)))
       if (this.storageService.iscsiTargets.some(matches)) return 'iSCSI'
@@ -8549,7 +8555,7 @@ export default {
     },
     async prepareNfsExportVolume () {
       if (this.forms.nfsExport.volumemode === 'CURRENT') {
-        if (!this.forms.nfsExport.volumeid) {
+        if (!this.selectedCurrentBackingVolume) {
           this.$message.error(this.$t('message.storage.service.current.volume.required'))
           return false
         }
@@ -8683,7 +8689,7 @@ export default {
     },
     async prepareSmbShareVolume () {
       if (this.forms.smbShare.volumemode === 'CURRENT') {
-        if (!this.forms.smbShare.volumeid) {
+        if (!this.selectedSmbCurrentBackingVolume) {
           this.$message.error(this.$t('message.storage.service.current.volume.required'))
           return false
         }
