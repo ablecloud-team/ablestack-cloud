@@ -3401,7 +3401,11 @@ export default {
         return '-'
       }
       const config = this.parseStorageConfig(target.config)
-      return target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
+      return this.iscsiClientAddress(target, config)
+    },
+    iscsiClientAddress (target, config) {
+      const endpoint = target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
+      return this.clientBlockEndpoints({ endpoint }).join(', ') || '-'
     },
     selectedNvmeHostAclSubsystem () {
       const selected = String(this.forms.nvmeHostAcl.subsystemid || '')
@@ -4601,7 +4605,7 @@ export default {
           targetName: target.targetname || target.targetName || target.name || '-',
           lun: target.lunornamespace || target.lunOrNamespace || target.lun || '0',
           targetLuns: target.targetluns || target.targetLuns || runtime.targetLuns || runtime.targetluns || target.lunornamespace || target.lunOrNamespace || target.lun || '0',
-          endpoint: target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260)),
+          endpoint: this.iscsiClientAddress(target, config),
           volumeName: volume.name || volume.displayname || target.volumename || target.volumeName || target.volumeid || '-',
           lunSize: lunSizeBytes ? this.formatCapacityValue(lunSizeBytes) : this.$t('label.storage.service.entire.backing.volume'),
           effectiveSize: this.formatCapacityValue(effectiveSizeBytes),
