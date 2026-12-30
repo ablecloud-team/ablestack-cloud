@@ -13,7 +13,7 @@ Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 -->
       <a-table :columns="columns" :data-source="rows" row-key="id" :loading="loading && !historyReadComplete" :pagination="{ pageSize: 20 }" :scroll="{ x: 720 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'created'">{{ operationDate(record.created) }}</template>
-          <template v-else-if="column.key === 'state'">{{ stateLabel(record.state) }}</template>
+          <template v-else-if="column.key === 'state'">{{ rejected(record) ? $t('sharedfs.summary.rejected') : stateLabel(record.state) }}</template>
           <template v-else-if="column.key === 'details'"><a-button @click="selected = record">{{ $t('label.details') }}</a-button></template>
         </template>
       </a-table>
@@ -116,10 +116,12 @@ export default {
     },
     directoryPreparationFailed () { return this.operation?.originalfailure?.phase === 'VALIDATING' && this.operation.originalfailure.stage === 'DIRECTORY_POLICY_INSPECT' },
     alertMessage () {
+      if (this.rejected(this.operation)) return this.$t('sharedfs.summary.rejected')
       if (this.directoryPreparationFailed || this.listenerPreparationFailed) return this.$t('label.storage.configuration.preparation.failed')
       return this.operation?.originalfailure?.phase === 'PREFLIGHT' ? this.$t('label.storage.preflight.blocked') : this.stateLabel(this.operation?.state)
     },
     descriptionKey () {
+      if (this.rejected(this.operation)) return this.operation.protocol === 'ISCSI' ? 'rejected.iscsi' : 'rejected'
       if (this.listenerPreparationFailed) return 'listener.preparation.failed'
       if (this.directoryPreparationFailed) return 'preparation.failed'
       if (this.operation?.originalfailure?.phase === 'PREFLIGHT') return 'preflight.blocked'
@@ -138,6 +140,9 @@ export default {
       return input ? this.$toLocaleDate(input) : '—'
     },
     executionTime (value) { return value ? new Date(Number(value) * 1000).toLocaleString() : '-' },
+    rejected (item) {
+      return item?.state === 'ROLLED_BACK' && ['REJECTED_BEFORE_CHANGE', 'NOT_NEEDED'].includes(item.rollback?.state)
+    },
     stateLabel (state) { return this.$t('label.storage.configuration.state.' + String(state || 'QUEUED').toLowerCase()) },
     phaseLabel (phase) { return this.$t('label.storage.configuration.phase.' + String(phase || 'PREPARING').toLowerCase()) },
     async loadHistory () {

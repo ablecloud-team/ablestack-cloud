@@ -61,7 +61,6 @@
                 <span v-if="service.unknown">{{ $t('label.unknown') }}</span>
                 <span v-else-if="!service.rows.length">{{ $t('label.sharedfs.setup.unknown') }}</span>
                 <template v-else>
-                  <span>{{ $t('label.sharedfs.setup.rules') }} · {{ service.rules }}</span>
                   <div v-for="row in service.rows" :key="row.key">
                     <a-typography-text v-if="row.clientPath && row.clientPath !== '-'" copyable>{{ row.clientPath }}</a-typography-text>
                     <template v-else-if="row.targetName">
@@ -71,7 +70,8 @@
                       <a-typography-text copyable>{{ row.targetName }}</a-typography-text>
                       {{ service.key === 'iscsi' ? 'LUN ' + row.lun : 'NSID ' + row.namespace }}
                     </template>
-                    <span> · {{ row.state }}</span>
+                    <span> · {{ resource.state === 'Ready' ? row.state : $t('sharedfs.summary.offline') }}</span>
+                    <div>{{ accessSummary(service, row) }}</div>
                   </div>
                 </template>
               </a-descriptions-item>
@@ -3785,7 +3785,7 @@ export default {
         ['iscsi', 'iSCSI', this.iscsiTargetRows, this.iscsiAclRows, 'iscsiTargets', 'iscsiAcls'],
         ['nvmeof', 'NVMe-oF', this.nvmeNamespaceRows, this.nvmeAclRows, 'nvme', 'nvme']
       ].filter(([, name]) => this.activeServiceTypes.includes(name)).map(([key, name, rows, rules, resources, acl]) => ({
-        key, name, rows, rules: rules.length, unknown: this.storageReadErrors[resources] || this.storageReadErrors[acl]
+        key, name, rows, rules, unknown: this.storageReadErrors[resources] || this.storageReadErrors[acl]
       }))
     },
     activeServiceTypes () {
@@ -6954,6 +6954,21 @@ export default {
         const shareIds = [share.id, share.uuid, share.resourceid, share.resourceuuid].filter(Boolean).map(value => String(value))
         return shareIds.some(id => aclIds.includes(id))
       }) || null
+    },
+    accessSummary (service, row) {
+      let count
+      if (service.key === 'nfs') count = this.nfsAclsForShare(row.raw).length
+      else if (service.key === 'smb') {
+        const raw = row.raw
+        if (this.boolValue(raw.guestok ?? raw.guestOk ?? this.parseStorageConfig(raw.config).guestOk)) return this.$t('label.storage.service.guest.access')
+        count = this.smbAclsForShare(raw).length
+      } else {
+        if (!row.targetName || row.targetName === '-') return this.$t('label.unknown')
+        const matched = service.rules.filter(rule => rule.targetName === row.targetName)
+        if (matched.some(rule => rule.policyRow)) return this.$t('sharedfs.summary.allHosts')
+        count = matched.length
+      }
+      return count ? this.$t('label.sharedfs.setup.rules') + ' · ' + count : this.$t('sharedfs.summary.noAccess')
     },
     smbAclsForShare (share) {
       const ids = [share.id, share.uuid, share.resourceid, share.resourceuuid].filter(Boolean).map(value => String(value))
