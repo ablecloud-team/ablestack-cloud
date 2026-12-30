@@ -6003,6 +6003,10 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         for (StorageServiceProtocolVO row : storageServiceProtocolDaoView().listByInstanceIdAndProtocol(instance.getId(), StorageServiceInstance.Protocol.SMB))
             if (row.getId() != endpoint.getId() && row.isEnabled() && (row.getPort() == null ? 445 : row.getPort()) == port)
                 throw new InvalidParameterValueException("SMB_WILDCARD_STILL_REFERENCED");
+        // The candidate is started before the previous listener is retired.
+        // Its port remains occupied even when the wildcard has no clients.
+        if (endpoint.isEnabled() && nextIp != null && !isWildcardListenIp(nextIp) && java.util.Objects.equals(port, nextPort))
+            throw new InvalidParameterValueException("SMB_CLIENT_ACCESS_WILDCARD_PORT_CONFLICT");
     }
 
     protected boolean deleteSmbEndpoint(final StorageServiceInstanceVO instance, final StorageServiceProtocolVO endpoint) {
