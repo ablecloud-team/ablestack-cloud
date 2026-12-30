@@ -106,6 +106,19 @@
               <dt>{{ $t('label.storage.service.data.disk.resize.allowed') }}</dt>
               <dd>{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</dd>
             </dl>
+            <div v-if="volumePlan.rows.length > 1" class="review-service">
+              <strong>{{ $t('sharedfs.plan.title') }}</strong>
+              <dl>
+                <template v-for="row in volumePlan.rows" :key="row.protocol">
+                  <dt>{{ row.protocol === 'ISCSI' ? 'iSCSI' : row.protocol === 'NVME_OF' ? 'NVMe/TCP' : row.protocol }}</dt>
+                  <dd>{{ row.size > 0 ? row.size + ' GiB' : '—' }} · {{ $t(row.existing ? 'label.storage.service.existing.volume' : 'sharedfs.plan.new') }}</dd>
+                </template>
+                <dt>{{ $t('sharedfs.plan.total') }}</dt>
+                <dd>{{ volumePlan.bytes ? formatBytes(volumePlan.bytes) : '—' }}</dd>
+              </dl>
+              <p>{{ $t('sharedfs.plan.hint') }}</p>
+              <a-alert v-if="volumePlan.issue" type="warning" show-icon :message="$t('sharedfs.plan.' + volumePlan.issue)" />
+            </div>
             <div v-if="isServiceSelected('NFS')" class="review-service">
               <div class="review-service__title">NFS</div>
               <dl class="review-list">
@@ -394,6 +407,7 @@ show-icon
                     <a-select-option
                       v-for="volume in availableVolumes"
                       :key="volume.id"
+                      :disabled="!!volume.unavailable"
                       :value="volume.id"
                       :label="formatVolumeOption(volume)">
                       {{ formatVolumeOption(volume) }}
@@ -1074,6 +1088,7 @@ import ResourceIcon from '@/components/view/ResourceIcon'
 import OwnershipSelection from '@/views/compute/wizard/OwnershipSelection.vue'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import store from '@/store'
+import { sharedFsVolumePlan, availableBacking } from '@/utils/sharedFsVolumePlan'
 import { creationRequestId, backingRequest, publicCreationSetup } from '@/utils/sharedFsBacking'
 import { isConfigurationApi, observeConfigurationOperation, decodeConfigurationOperations } from '@/utils/storageConfigOperation'
 import { decodeConfigurationPreflight } from '@/utils/storageConfigPreflight'
@@ -1283,6 +1298,20 @@ export default {
     },
     selectedExistingVolumeSizeLabel () {
       return this.selectedExistingVolume?.size ? this.formatBytes(this.selectedExistingVolume.size) : '-'
+    },
+    planOffering () {
+      return this.form.useexistingvolume
+        ? this.diskofferings.find(o => o.id === this.selectedExistingVolume?.diskofferingid)
+        : this.selectedDiskOffering
+    },
+    volumePlan () {
+      const primary = this.form.useexistingvolume
+        ? Number(this.selectedExistingVolume?.size)
+        : Number(this.customDiskOffering ? this.form.size : this.selectedDiskOffering?.disksize) * 1024 ** 3
+      return sharedFsVolumePlan(this.form, primary, this.planOffering, {
+        ISCSI: this.toCapacityBytes(this.form.iscsilunsizeamount, this.form.iscsilunsizeunit),
+        NVME_OF: this.toCapacityBytes(this.form.nvmenamespacesizeamount, this.form.nvmenamespacesizeunit)
+      })
     },
     backingCapacityLabel () {
       if (this.form.useexistingvolume) {
@@ -2031,8 +2060,8 @@ export default {
           volumes.push(...fresh)
           if (!fresh.length || batch.length < 500 || volumes.length >= Number(response.count || Infinity)) break
         }
-        this.availableVolumes = volumes.filter(v => v.type === 'DATADISK' && v.state === 'Ready' && !v.virtualmachineid && !v.vmname)
-        if (!this.availableVolumes.some(v => v.id === this.form.existingvolumeid)) this.form.existingvolumeid = ''
+        this.availableVolumes = volumes.map(v => ({ ...v, unavailable: !availableBacking(v, params, params.zoneid) }))
+        if (!this.availableVolumes.some(v => !v.unavailable && v.id === this.form.existingvolumeid)) this.form.existingvolumeid = ''
       } catch (error) {
         if (generation === this.volumeGeneration) { this.availableVolumes = []; this.form.existingvolumeid = ''; this.$notifyError(error) }
       } finally { if (generation === this.volumeGeneration) this.volumeLoading = false }
@@ -2045,7 +2074,8 @@ export default {
       const name = volume.name || volume.displayname || volume.id
       const size = volume.size ? this.formatBytes(volume.size) : '-'
       const zone = volume.zonename || this.selectedZoneName
-      return `${name} / ${size} / ${zone}`
+      const reason = volume.unavailable ? ' · ' + (volume.vmname || volume.vmdisplayname || this.$t('sharedfs.plan.busy')) : ''
+      return `${name} / ${size} / ${zone}${reason}`
     },
     formatStoragePoolOption (pool) {
       const name = pool.name || pool.id
@@ -2189,6 +2219,28 @@ export default {
       Object.assign(data, customComputeParams(this.selectedComputeEligibility, this.form || values))
       return this.cleanParams(data)
     },
+    async validateVolumePlan (data, plan) {
+      if (plan.issue) throw new Error(this.$t('sharedfs.plan.' + plan.issue))
+      if (data.volumeid) {
+        const result = await getAPI('listVolumes', { id: data.volumeid, listall: true })
+        const volume = result.listvolumesresponse?.volume?.find(v => v.id === data.volumeid)
+        if (!availableBacking(volume, data, data.zoneid)) throw new Error(this.$t('sharedfs.plan.busy'))
+      }
+      if (!plan.additional) return
+      const poolId = data.storageid || this.selectedExistingVolume?.storageid
+      if (!poolId || (!data.volumeid && !this.filteredStoragePools.some(p => p.id === poolId))) {
+        throw new Error(this.$t('sharedfs.plan.pool'))
+      }
+      const result = await getAPI('listStoragePools', { id: poolId, zoneid: data.zoneid, listall: true })
+      const pool = result.liststoragepoolsresponse?.storagepool?.find(p => p.id === poolId)
+      if (!pool || !['up', 'enabled', 'available'].includes(String(pool.state || pool.status).toLowerCase())) {
+        throw new Error(this.$t('sharedfs.plan.pool'))
+      }
+      if (pool.disksizetotal != null && pool.disksizeused != null &&
+          Number(pool.disksizetotal) - Number(pool.disksizeused) < plan.additional) {
+        throw new Error(this.$t('sharedfs.plan.free'))
+      }
+    },
     handleSubmit (e) {
       if (e && e.preventDefault) {
         e.preventDefault()
@@ -2213,6 +2265,20 @@ export default {
           return
         }
         const setupSnapshot = this.buildStorageServiceSetupSnapshot(values)
+        const plan = this.volumePlan
+        setupSnapshot.blockOffering = this.planOffering?.id
+        setupSnapshot.blockPool = data.storageid || this.selectedExistingVolume?.storageid
+        setupSnapshot.customBlockSize = !!this.planOffering?.iscustomized
+        if (this.loading) return
+        this.loading = true
+        try {
+          await this.validateVolumePlan(data, plan)
+        } catch (error) {
+          this.loading = false
+          this.$notifyError(error)
+          return
+        }
+        setupSnapshot.volumePlan = plan.rows
         this.savePendingCreation({ request: data, setup: publicCreationSetup(setupSnapshot), phase: 'SUBMITTED' })
         this.loading = true
         postAPI('createSharedFileSystem', data).then(response => {

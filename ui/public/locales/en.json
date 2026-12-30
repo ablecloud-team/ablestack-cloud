@@ -1,4 +1,13 @@
 {
+  "sharedfs.plan.free": "Insufficient free space. Reduce the size or choose another pool.",
+  "sharedfs.plan.pool": "Select an available compatible primary storage pool.",
+  "sharedfs.plan.busy": "The volume is in use or belongs to another owner or zone. Select a detached volume.",
+  "sharedfs.plan.undersized": "Choose a larger volume or a custom offering for the requested device.",
+  "sharedfs.plan.capacity": "Check the volume size and disk offering.",
+  "sharedfs.plan.hint": "File quotas do not increase the total. Each block device requires its own volume.",
+  "sharedfs.plan.total": "Total allocated capacity",
+  "sharedfs.plan.new": "New volume",
+  "sharedfs.plan.title": "Data volumes by service",
   "label.console.initial": "Initial console password",
   "label.console.custom": "Specify password",
   "label.console.generate": "Generate password",

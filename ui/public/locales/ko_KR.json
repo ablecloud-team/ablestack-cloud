@@ -1,4 +1,13 @@
 {
+  "sharedfs.plan.free": "사용 가능한 공간이 부족합니다. 용량을 줄이거나 다른 스토리지를 선택하세요.",
+  "sharedfs.plan.pool": "사용 가능한 호환 기본 스토리지를 선택하세요.",
+  "sharedfs.plan.busy": "기존 볼륨이 사용 중이거나 소유자 또는 영역이 다릅니다. 연결되지 않은 볼륨을 다시 선택하세요.",
+  "sharedfs.plan.undersized": "요청한 장치보다 볼륨이 작습니다. 더 큰 볼륨이나 사용자 정의 오퍼링을 선택하세요.",
+  "sharedfs.plan.capacity": "볼륨 크기와 디스크 오퍼링을 확인하세요.",
+  "sharedfs.plan.hint": "파일 공유 한도는 합계에 더하지 않습니다. 블록 장치마다 별도 볼륨이 필요합니다.",
+  "sharedfs.plan.total": "총 할당 용량",
+  "sharedfs.plan.new": "새 볼륨",
+  "sharedfs.plan.title": "서비스별 데이터 볼륨",
   "label.console.initial": "최초 콘솔 비밀번호",
   "label.console.custom": "직접 지정",
   "label.console.generate": "자동 생성",
