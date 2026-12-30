@@ -340,6 +340,44 @@ final class StorageServiceConfigurationCoordinator {
         } finally { context.accept(null); }
     }
 
+    // A PENDING create has not reached the durable transition to VALIDATING.
+    // Only the explicit resume action can retire this reservation. A read never releases it.
+    static boolean unstartedCreate(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+        return op != null && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+                && op.getCreated() != null && op.getCreated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && Arrays.asList("CreateStorageNfsExportCmd", "CreateStorageNvmeOfSubsystemCmd", "CreateStorageNvmeOfNamespaceCmd").contains(op.getResourceType())
+                && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
+                && instance.getConfigurationRevision() == op.getBaseRevision()
+                && "CREATE".equals(op.getAction()) && "PENDING".equals(op.getState()) && "PREPARING".equals(op.getPhase())
+                && op.getBeforeSnapshot() == null && op.getCompleted() == null
+                && (op.getCandidateSnapshot() == null || parsed(op.getCandidateSnapshot()).keySet().equals(java.util.Collections.singleton("publicRequest")))
+                && matches(op, observed) && new com.google.gson.JsonPrimitive("NOT_FOUND").equals(observed.get("state"))
+                && new com.google.gson.JsonPrimitive(false).equals(observed.get("workerActive")) && !observed.has("execution");
+    }
+
+    private void retireUnstarted(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        StorageServiceGuestCommandResult read = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "configuration operation show", JSON.toJson(identity(op, instance)), 20, java.util.Collections.emptySet()));
+        if (read == null || !read.isSuccess()) throw new CloudRuntimeException("OBSERVATION_UNAVAILABLE");
+        JsonObject observed = parsed(read.getResultJson());
+        Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+            StorageServiceInstanceVO locked = instances.lockRow(instance.getId(), true);
+            StorageServiceConfigurationOperationVO pending = operations.lockRow(op.getId(), true);
+            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !unstartedCreate(locked, pending, observed))
+                throw new CloudRuntimeException("PREPARATION_STATE_CHANGED");
+            pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"PREPARING\",\"started\":false}");
+            pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
+            pending.setGuestObservationJson(observed.toString());
+            pending.setState("ROLLED_BACK");
+            pending.setPhase("COMPLETED");
+            pending.setCompleted(new Date());
+            save(pending);
+            locked.setActiveConfigurationOperationId(null);
+            instances.update(locked.getId(), locked);
+            return true;
+        });
+    }
+
     void resume(final StorageServiceInstanceVO instance, final StorageServiceConfigurationOperationVO op,
             final Consumer<StorageServiceConfigurationPlan> recoverDatabaseActions) {
         resume(instance,op,recoverDatabaseActions,null,null);
@@ -350,6 +388,10 @@ final class StorageServiceConfigurationCoordinator {
         StorageServiceInstanceVO current = instances.findById(instance.getId());
         if (!Objects.equals(current.getActiveConfigurationOperationId(), op.getId()))
             throw new CloudRuntimeException("Configuration reservation does not belong to this operation");
+        if ("PENDING".equals(op.getState()) && instance.getVmId() != null) {
+            retireUnstarted(instance, op);
+            return;
+        }
         if (instance.getVmId() == null || op.getBeforeSnapshot() == null || op.getCandidateSnapshot() == null)
             throw new CloudRuntimeException("Configuration recovery requires the original System VM and durable candidate");
         if (smbEndpointOperation(op) && current.getConfigurationRevision() == op.getTargetRevision()) {
@@ -488,6 +530,7 @@ final class StorageServiceConfigurationCoordinator {
     private void finish(final StorageServiceConfigurationOperationVO op, final String state, final boolean release) {
         Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
             StorageServiceInstanceVO locked = instances.lockRow(op.getInstanceId(), true);
+            if (!Objects.equals(locked.getActiveConfigurationOperationId(), op.getId())) return false;
             if("ROLLED_BACK".equals(state))StorageSmbServiceNames.commitRollback(smbNames,locked,op);
             if (release && Objects.equals(locked.getActiveConfigurationOperationId(), op.getId())) {
                 locked.setActiveConfigurationOperationId(null); instances.update(locked.getId(), locked);
@@ -496,6 +539,20 @@ final class StorageServiceConfigurationCoordinator {
         });
     }
     private void save(final StorageServiceConfigurationOperationVO value) {
+        if ("PENDING".equals(value.getState()) || "VALIDATING".equals(value.getPhase())) {
+            Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+                StorageServiceInstanceVO locked = instances.lockRow(value.getInstanceId(), true);
+                if (!Objects.equals(locked.getActiveConfigurationOperationId(), value.getId()))
+                    throw new CloudRuntimeException("CONFIGURATION_RESERVATION_CHANGED");
+                persistOperation(value);
+                return true;
+            });
+            return;
+        }
+        persistOperation(value);
+    }
+
+    private void persistOperation(final StorageServiceConfigurationOperationVO value) {
         StorageServiceConfigurationOperationVO update = operations.createForUpdate(value.getId());
         update.setResourceUuid(value.getResourceUuid());
         update.setState(value.getState()); update.setPhase(value.getPhase()); update.setUpdated(new Date());

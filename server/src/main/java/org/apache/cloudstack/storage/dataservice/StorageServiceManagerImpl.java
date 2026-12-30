@@ -453,6 +453,10 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             }
             if (read.isSuccess() && observed.has("operationid") && op.getUuid().equals(observed.get("operationid").getAsString())) {
                 response.setObservation(observed);
+                if (StorageServiceConfigurationCoordinator.unstartedCreate(instance, op, observed)) {
+                    response.setCanresume(true);
+                    return response;
+                }
                 if (observed.has("workerActive") && observed.get("workerActive").getAsBoolean()
                         && !java.util.Arrays.asList("COMMITTED","ROLLED_BACK").contains(op.getState())) response.setState("RUNNING");
                 if (!smbFinalizing && observed.has("phase") && !"COMMITTED".equals(op.getState()) && !"ROLLED_BACK".equals(op.getState())) response.setPhase(observed.get("phase").getAsString());
