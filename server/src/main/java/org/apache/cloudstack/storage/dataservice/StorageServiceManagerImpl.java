@@ -343,8 +343,16 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             org.apache.cloudstack.api.command.user.storage.dataservice.PreflightStorageServiceConfigurationCmd cmd) {
         StorageServiceInstanceVO instance = requireInstance(cmd.getInstanceId());
         configurationAccountManager.checkAccess(org.apache.cloudstack.context.CallContext.current().getCallingAccount(), null, true, instance);
-        return new org.apache.cloudstack.api.response.StorageServiceConfigurationPreflightResponse(
-            configurationPreflight().observe(instance, StorageServiceConfigurationPreflight.parseIntent(cmd.getIntent()), null));
+        JsonObject report = configurationPreflight().observe(instance, StorageServiceConfigurationPreflight.parseIntent(cmd.getIntent()), null);
+        if (instance.getActiveConfigurationOperationId() != null) {
+            StorageServiceConfigurationOperationVO active = configurationOperationDao.findById(instance.getActiveConfigurationOperationId());
+            for (com.google.gson.JsonElement check : report.getAsJsonArray("checks")) {
+                if (check.isJsonObject() && new com.google.gson.JsonPrimitive("CONFIGURATION_WRITER_ACTIVE").equals(check.getAsJsonObject().get("code"))) {
+                    check.getAsJsonObject().add("operation", StorageServiceConfigurationCoordinator.operationStatus(active, instance.getId()));
+                }
+            }
+        }
+        return new org.apache.cloudstack.api.response.StorageServiceConfigurationPreflightResponse(report);
     }
     private StorageServiceConfigurationCoordinator configurationCoordinator() {
         return new StorageServiceConfigurationCoordinator(storageServiceInstanceDao, configurationOperationDao,

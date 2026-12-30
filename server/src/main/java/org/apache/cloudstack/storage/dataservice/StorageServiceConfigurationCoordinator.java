@@ -116,7 +116,10 @@ final class StorageServiceConfigurationCoordinator {
             if (StorageServiceConfigurationPreflight.runtimeWriting(upgrades.findActiveByInstanceId(instance.getId())))
                 throw new CloudRuntimeException("RUNTIME_WRITER_ACTIVE");
             if (locked.getActiveLifecycleOperationUuid() != null) throw new CloudRuntimeException("SHAREDFS_DELETION_ACTIVE");
-            if (locked.getActiveConfigurationOperationId() != null) throw new CloudRuntimeException("Configuration recovery is pending; inspect the active operation before a new change");
+            if (locked.getActiveConfigurationOperationId() != null) {
+                StorageServiceConfigurationOperationVO active = operations.findById(locked.getActiveConfigurationOperationId());
+                throw new CloudRuntimeException("CONFIGURATION_WRITER_ACTIVE " + operationStatus(active, instance.getId()));
+            }
             if (!Objects.equals(locked.getVmId(), instance.getVmId())) throw new CloudRuntimeException("CONFIGURATION_VM_CHANGED");
             if (restoring && (locked.getVmId() == null || cmd.getExpectedRevision() == null)) {
                 throw new CloudRuntimeException("RESTORE_TARGET_VM_REQUIRED");
@@ -503,8 +506,39 @@ final class StorageServiceConfigurationCoordinator {
         update.setRollbackResultJson(value.getRollbackResultJson()); update.setGuestObservationJson(value.getGuestObservationJson());
         update.setCompleted(value.getCompleted()); operations.update(value.getId(), update);
     }
+    // Only publish the operation identity and bounded status codes, never a request or guest payload.
+    static JsonObject operationStatus(StorageServiceConfigurationOperationVO op, long instanceId) {
+        JsonObject status = new JsonObject();
+        status.addProperty("nextaction", "INSPECT");
+        if (op == null || op.getInstanceId() != instanceId) {
+            return status;
+        }
+        status.addProperty("operationid", op.getUuid());
+        status.addProperty("state", op.getState());
+        status.addProperty("phase", op.getPhase());
+        status.addProperty("baserevision", op.getBaseRevision());
+        JsonElement rollback = parsed(op.getRollbackResultJson()).get("state");
+        if ("PENDING".equals(op.getState()) || "RUNNING".equals(op.getState())) {
+            status.addProperty("nextaction", "POLL");
+        } else if ("COMMITTED".equals(op.getState())) {
+            status.addProperty("nextaction", "READ_RESULT");
+        } else if ("ROLLED_BACK".equals(op.getState()) && op.getCompleted() != null
+                && rollback != null && rollback.isJsonPrimitive() && "NOT_NEEDED".equals(rollback.getAsString())) {
+            // Re-evaluate with a new request ID only after correcting the precondition.
+            status.addProperty("nextaction", "RECHECK");
+        }
+        JsonElement code = parsed(op.getOriginalFailureJson()).get("code");
+        if (code != null && code.isJsonPrimitive() && code.getAsString().matches("[A-Z][A-Z0-9_]{0,95}")) {
+            status.addProperty("failurecode", code.getAsString());
+        }
+        return status;
+    }
+
     private <T> T replay(final StorageServiceConfigurationOperationVO op, final Class<T> type) {
-        if (!"COMMITTED".equals(op.getState())) throw new CloudRuntimeException("Existing configuration operation " + op.getUuid() + " is " + op.getState() + "; no duplicate apply was sent");
+        if (!"COMMITTED".equals(op.getState())) {
+            throw new CloudRuntimeException("Existing configuration operation " + operationStatus(op, op.getInstanceId())
+                    + "; no duplicate apply was sent");
+        }
         return JSON.fromJson(parsed(op.getCandidateSnapshot()).get("response"), type);
     }
     private static String action(final BaseStorageServiceConfigurationCmd cmd) {
