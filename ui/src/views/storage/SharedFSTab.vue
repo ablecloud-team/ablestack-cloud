@@ -2123,7 +2123,8 @@ class="storage-action-alert"
           </a-button>
           <a-row :gutter="16">
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.share')" :tooltip="$t('message.storage.service.share.help')" /></template><a-select v-model:value="forms.smbAcl.shareid" show-search optionFilterProp="label"><a-select-option v-for="share in storageService.smbShares" :key="share.id" :value="share.id" :label="shareLabel(share)">{{ shareLabel(share) }}</a-select-option></a-select></a-form-item></a-col>
-            <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal')" :tooltip="$t('message.storage.service.smb.principal.help')" /></template><a-input v-model:value="forms.smbAcl.principal" /></a-form-item></a-col>
+            <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal')" :tooltip="$t('message.storage.service.smb.principal.help')" /></template><a-input v-model:value="forms.smbAcl.principal" />
+              <div v-if="invalidLocalPrincipal" class="ant-form-item-explain-error">{{ $t('sharedfs.plan.localname') }}</div></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal.type')" :tooltip="$t('message.storage.service.principal.type.help')" /></template><a-select v-model:value="forms.smbAcl.principaltype"><a-select-option value="LOCAL_USER">{{ $t('label.storage.service.local.user') }}</a-select-option><a-select-option value="LOCAL_GROUP">{{ $t('label.storage.service.local.group') }}</a-select-option><a-select-option value="AD_USER">{{ $t('label.storage.service.ad.user') }}</a-select-option><a-select-option value="AD_GROUP">{{ $t('label.storage.service.ad.group') }}</a-select-option></a-select></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.permission')" :tooltip="$t('message.storage.service.permission.help')" /></template><a-select v-model:value="forms.smbAcl.permission"><a-select-option value="READ_ONLY">{{ $t('label.storage.service.permission.readonly') }}</a-select-option><a-select-option value="READ_WRITE">{{ $t('label.storage.service.permission.readwrite') }}</a-select-option><a-select-option value="ADMIN">{{ $t('label.smb.admin.permission') }}</a-select-option></a-select></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item><template #label><tooltip-label :title="$t('label.storage.service.local.user.password')" :tooltip="$t('message.storage.service.smb.local.password.help')" /></template><a-input-password v-model:value="forms.smbAcl.password" autocomplete="new-password" /></a-form-item></a-col>
@@ -2583,6 +2584,7 @@ import { smbFileIdentity, validateIdentity } from '@/utils/smbFileIdentity'
 import SmbCreationPolicyDialog from '@/components/storage/SmbCreationPolicyDialog'
 import SmbClientAccessDialog from '@/components/storage/SmbClientAccessDialog'
 import SmbClientAccessFields from '@/components/storage/SmbClientAccessFields'
+import { validLocalSmbName } from '@/utils/sharedFsVolumePlan'
 import { smbClientSources } from '@/utils/smbClientAccess'
 import { smbCreationModes, smbSimpleOptionPatch } from '@/utils/smbCreationPolicy'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -4980,6 +4982,11 @@ export default {
         (parseInt(path.mode, 8) & 5) !== 5 && !this.forms.smbShare.directorypolicyid &&
         !this.guestAccessReviewed
     },
+    invalidLocalPrincipal () {
+      const { principal, principaltype } = this.forms.smbAcl
+      return ['smbAcl', 'editSmbAcl'].includes(this.actionModal.type) &&
+        ['LOCAL_USER', 'LOCAL_GROUP'].includes(principaltype) && !validLocalSmbName(principal)
+    },
     aclPathNeedsPolicy () {
       const type = this.actionModal.type
       if (!['smbAcl', 'editSmbAcl'].includes(type)) return false
@@ -5014,7 +5021,7 @@ export default {
       )
       return {
         danger: ['deleteConfirm', 'deleteEndpoint', 'detachBackingVolume', 'adLeave'].includes(this.actionModal.type),
-        disabled: this.guestModeConflict || this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
+        disabled: this.guestModeConflict || this.invalidLocalPrincipal || this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
           (this.configurationIntent && this.configurationPreflight && !preflightApplicable(this.configurationPreflight, this.configurationImpactAcknowledged)) || (this.actionModal.type === 'deleteConfirm' && !this.deleteConfirmationMatched) ||
           deleteEndpointBlocked ||
           (this.actionModal.type === 'detachBackingVolume' && !this.forms.detachBackingVolume.confirmation) ||
@@ -8484,7 +8491,7 @@ export default {
       this.actionModal.loading = false
     },
     async submitActionModal () {
-      if (this.guestModeConflict || this.aclPathNeedsPolicy) return
+      if (this.guestModeConflict || this.invalidLocalPrincipal || this.aclPathNeedsPolicy) return
       const actions = {
         nfsIdentity: this.updateNfsIdentity,
         enableProtocol: this.enableProtocol,

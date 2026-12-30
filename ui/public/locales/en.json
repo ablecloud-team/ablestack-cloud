@@ -1,4 +1,5 @@
 {
+  "sharedfs.plan.localname": "Enter 1–64 letters (A–Z, a–z), digits, dots, underscores or hyphens.",
   "sharedfs.plan.runtime": "The template identifies the source image. Replacing it does not update existing VMs. Authentication support is observed on the running VM. An NQN restriction does not replace authentication.",
   "label.sharedfs.setup.rules": "Access rules",
   "sharedfs.step.title": "Creation steps",

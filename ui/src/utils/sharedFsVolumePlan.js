@@ -35,3 +35,8 @@ export function availableBacking (volume, owner, zoneId) {
     : !volume.projectid && (!owner.account || volume.account === owner.account) &&
         (!owner.domainid || volume.domainid === owner.domainid))
 }
+
+// Matches ensure_local_smb_user / ensure_local_smb_group in ablestack-storagectl.
+export function validLocalSmbName (value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(value)
+}

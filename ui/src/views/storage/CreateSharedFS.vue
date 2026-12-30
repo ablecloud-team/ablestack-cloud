@@ -1073,7 +1073,7 @@ import ResourceIcon from '@/components/view/ResourceIcon'
 import OwnershipSelection from '@/views/compute/wizard/OwnershipSelection.vue'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import store from '@/store'
-import { sharedFsVolumePlan, availableBacking } from '@/utils/sharedFsVolumePlan'
+import { sharedFsVolumePlan, availableBacking, validLocalSmbName } from '@/utils/sharedFsVolumePlan'
 import { creationRequestId, backingRequest, publicCreationSetup } from '@/utils/sharedFsBacking'
 import { isConfigurationApi, observeConfigurationOperation, decodeConfigurationOperations } from '@/utils/storageConfigOperation'
 import { decodeConfigurationPreflight } from '@/utils/storageConfigPreflight'
@@ -1597,8 +1597,8 @@ export default {
         }],
         smblocalusername: [{
           validator: async (rule, value) => {
-            if (this.isServiceSelected('SMB') && this.form.smbidentitymode === 'LOCAL' && !value) {
-              return Promise.reject(this.$t('message.storage.service.smb.local.user.required'))
+            if (this.isServiceSelected('SMB') && this.form.smbidentitymode === 'LOCAL' && !validLocalSmbName(value)) {
+              return Promise.reject(this.$t(value ? 'sharedfs.plan.localname' : 'message.storage.service.smb.local.user.required'))
             }
             return Promise.resolve()
           }
