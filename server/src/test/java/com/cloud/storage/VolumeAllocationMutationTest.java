@@ -96,4 +96,38 @@ public class VolumeAllocationMutationTest {
         verifyNoInteractions(details);
     }
 
+
+    @Test
+    public void fixedAndCustomOfferingMatrixPreservesSizeOrGrows() {
+        long current = 100L << 30;
+        for (boolean fromCustom : new boolean[]{true, false}) {
+            var source = mock(DiskOfferingVO.class);
+            when(source.isCustomized()).thenReturn(fromCustom);
+            when(source.getDiskSize()).thenReturn(fromCustom ? 0L : current);
+            when(source.getTagsArray()).thenReturn(new String[]{"pool"});
+            when(target.getTagsArray()).thenReturn(new String[]{"pool"});
+            for (boolean toCustom : new boolean[]{true, false}) {
+                when(target.isCustomized()).thenReturn(toCustom);
+                VolumeApiServiceImpl.checkExplicitOffering(source, target, false);
+                for (long gib : new long[]{100, 200, 50}) {
+                    when(target.getDiskSize()).thenReturn(toCustom ? 0L : gib << 30);
+                    Long input = toCustom ? gib : null;
+                    if (gib < 100) {
+                        org.junit.Assert.assertThrows(InvalidParameterValueException.class,
+                                () -> VolumeApiServiceImpl.explicitTargetBytes(current, target, input));
+                    } else {
+                        org.junit.Assert.assertEquals(gib << 30, VolumeApiServiceImpl.explicitTargetBytes(current, target, input));
+                    }
+                    if (toCustom) {
+                        org.junit.Assert.assertEquals(current, VolumeApiServiceImpl.explicitTargetBytes(current, target, null));
+                    }
+                }
+            }
+            org.junit.Assert.assertThrows(InvalidParameterValueException.class,
+                    () -> VolumeApiServiceImpl.checkExplicitOffering(source, target, true));
+            when(target.getTagsArray()).thenReturn(new String[]{"other"});
+            org.junit.Assert.assertThrows(InvalidParameterValueException.class,
+                    () -> VolumeApiServiceImpl.checkExplicitOffering(source, target, false));
+        }
+    }
 }

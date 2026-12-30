@@ -247,4 +247,25 @@ public class VolumeResizeJournalTest {
             assertEquals(200L, usage());
         }
     }
+
+    @Test
+    public void committedGrowthSurvivesOfferingFailureAndRetry() throws Exception {
+        Entry verified = journal.verified(journal.verifyOnly(journal.dispatch(start()), 3, "image", 200), "{}");
+        try (Connection tx = open()) {
+            tx.setAutoCommit(false);
+            Entry accounted = journal.accountInTransaction(tx, verified, (conn, op) ->
+                    conn.createStatement().executeUpdate("UPDATE usage_test SET bytes=bytes+100"));
+            tx.commit();
+            assertThrows(SQLException.class, () -> journal.completeInTransaction(tx, accounted, (conn, op) -> {
+                throw new SQLException("QoS failed");
+            }));
+            tx.rollback();
+            assertEquals(200L, usage());
+            assertEquals(Phase.ACCOUNTED, journal.active(2).phase);
+            journal.completeInTransaction(tx, journal.active(2), (conn, op) -> assertEquals(200L, op.target));
+            tx.commit();
+            assertNull(journal.active(2));
+            assertEquals(200L, usage());
+        }
+    }
 }

@@ -240,12 +240,23 @@ final class VolumeResizeJournal {
 
     // Use the caller's Cloud transaction so DAO changes and the durable completion fence commit together.
     void finishInTransaction(Connection tx, Entry entry, Accounting accounting, Accounting offering) throws SQLException {
+        completeInTransaction(tx, accountInTransaction(tx, entry, accounting), offering);
+    }
+
+    Entry accountInTransaction(Connection tx, Entry entry, Accounting accounting) throws SQLException {
         require(entry, Phase.VERIFIED);
         if (tx.getAutoCommit()) {
             throw new SQLException("Volume accounting requires an active transaction");
         }
-        Entry accounted = update(tx, entry, Phase.ACCOUNTED, entry.observed, entry.evidence, null, accounting);
-        update(tx, accounted, Phase.COMPLETED, entry.observed, entry.evidence, null, offering);
+        return update(tx, entry, Phase.ACCOUNTED, entry.observed, entry.evidence, null, accounting);
+    }
+
+    void completeInTransaction(Connection tx, Entry entry, Accounting offering) throws SQLException {
+        require(entry, Phase.ACCOUNTED);
+        if (tx.getAutoCommit()) {
+            throw new SQLException("Offering changes require an active transaction");
+        }
+        update(tx, entry, Phase.COMPLETED, entry.observed, entry.evidence, null, offering);
     }
 
     private Entry update(Connection tx, Entry entry, Phase next, Long bytes, String evidence, String reason,
