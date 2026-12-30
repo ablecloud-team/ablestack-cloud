@@ -482,4 +482,31 @@ public class Gfs2VolumeAllocationTest {
             catch (Exception e) { throw new CloudRuntimeException(e.toString(), e); }
         }
     }
+
+    @Test
+    public void rejectsOpenImageAndAliasUntilClosed() throws Exception {
+        org.junit.Assume.assumeTrue(Files.isDirectory(Path.of("/proc/self/fd")));
+        Path image = temporary.newFile().toPath();
+        Path alias = Files.createLink(image.resolveSibling("alias"), image);
+        Path processes = temporary.newFolder().toPath();
+        Files.createSymbolicLink(processes.resolve("1"), Path.of("/proc/self"));
+        try (var handle = new RandomAccessFile(alias.toFile(), "rw")) {
+            org.junit.Assert.assertThrows(java.io.IOException.class, () -> Gfs2VolumeAllocation.requireUnused(image, processes));
+        }
+        Gfs2VolumeAllocation.requireUnused(image, processes);
+    }
+
+    @Test
+    public void localGrowthSharesReservationsOnlyOnTheSameDevice() throws Exception {
+        LocalVolumeAllocation.reserve(11, 100, 60);
+        try {
+            org.junit.Assert.assertThrows(java.io.IOException.class, () -> LocalVolumeAllocation.reserve(11, 100, 41));
+            LocalVolumeAllocation.reserve(12, 100, 100);
+            LocalVolumeAllocation.release(12, 100);
+        } finally {
+            LocalVolumeAllocation.release(11, 60);
+        }
+        LocalVolumeAllocation.reserve(11, 100, 100);
+        LocalVolumeAllocation.release(11, 100);
+    }
 }

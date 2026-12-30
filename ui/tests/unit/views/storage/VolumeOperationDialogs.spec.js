@@ -63,10 +63,10 @@ test('shrink requires acknowledgement and supported format for fixed and custom 
   expect(params(volume, custom, { ...values(), size: '3', shrinkok: true }, fields)).toMatchObject({ size: 3, shrinkok: true })
   expect(() => params({ ...volume, format: 'QCOW2' }, { ...fixed, disksize: 3 }, { ...values(), shrinkok: true }, fields)).toThrow('resize.shrink')
 })
-test('same explicit policy permits unchanged size but blocks size changes', () => {
+test('same explicit policy requires compatible offering evidence', () => {
   const allocation = { contractversion: '1', requestedformat: 'raw', requestedpolicy: 'off' }
-  expect(params({ ...volume, allocation }, { ...custom, allocation }, values(), fields)).toMatchObject({ diskofferingid: 'custom', size: 4 })
-  expect(() => params({ ...volume, allocation }, { ...fixed, allocation, disksize: 5 }, values(), fields)).toThrow('lifecycle')
+  expect(params({ ...volume, allocation }, { ...custom, allocation, resizecompatible: true }, values(), fields, { canchangeoffering: true })).toMatchObject({ diskofferingid: 'custom', size: 4 })
+  expect(() => params({ ...volume, allocation }, { ...fixed, allocation, disksize: 5 }, values(), fields)).toThrow('lookup')
 })
 test('migration collects pages, excludes current pool and avoids Down as default', async () => {
   getAPI.mockImplementation(async (cmd, args) => ({ findstoragepoolsformigrationresponse: { storagepool: args.page === 1 ? [{ ...pool, id: 'source' }, { ...pool, id: 'down', state: 'Down' }] : [pool], count: 3 } }))
@@ -178,4 +178,16 @@ test.each([Migration, Offering])('unknown job for $name resumes the same job wit
   poll.mockResolvedValueOnce({ jobstatus: null }); const w = mount(component); await flushPromises()
   await (component === Migration ? w.vm.submitForm() : w.vm.submitChangeOfferingForVolume()); expect(w.vm.jobId).toBe('j'); await w.vm.resumeJob()
   expect(postAPI).toHaveBeenCalledTimes(1); expect(poll.mock.calls[1][0]).toMatchObject({ jobId: 'j', retry: true }); w.unmount()
+})
+
+test('explicit offering permits metadata and qualified expansion only on the current pool', () => {
+  const allocation = { contractversion: '1', requestedformat: 'raw', requestedpolicy: 'off' }
+  const source = { ...volume, allocation }
+  const target = { ...custom, allocation, resizecompatible: true }
+  const caps = { canchangeoffering: true, canresize: false, reason: 'OFFLINE_RESIZE_REQUIRED' }
+  expect(params(source, target, values(), fields, caps).automigrate).toBeUndefined()
+  expect(() => params(source, target, { ...values(), size: '8' }, fields, caps)).toThrow('stop')
+  expect(() => params(source, target, { ...values(), size: '2', shrinkok: true }, fields, caps)).toThrow('shrink')
+  expect(params(source, target, { ...values(), size: '8' }, fields, { ...caps, canresize: true }).size).toBe(8)
+  expect(() => params(source, { ...target, resizecompatible: false, resizereason: 'INSUFFICIENT_CAPACITY' }, values(), fields, caps)).toThrow('space')
 })

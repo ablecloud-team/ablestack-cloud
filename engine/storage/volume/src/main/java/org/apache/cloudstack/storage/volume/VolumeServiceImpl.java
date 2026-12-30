@@ -99,6 +99,9 @@ import org.springframework.stereotype.Component;
 
 import com.cloud.agent.AgentManager;
 import com.cloud.agent.api.Answer;
+import com.cloud.agent.api.storage.ExpandVolumeCommand;
+import com.cloud.agent.api.storage.ExpandVolumeAnswer;
+import com.cloud.storage.VolumeAllocationResizePlan;
 import com.cloud.agent.api.ModifyTargetsCommand;
 import com.cloud.agent.api.storage.CheckAndRepairVolumeAnswer;
 import com.cloud.agent.api.storage.CheckAndRepairVolumeCommand;
@@ -2900,8 +2903,61 @@ public class VolumeServiceImpl implements VolumeService {
         com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_volumeDetailsDao.listDetailsKeyPairs(volumeId), operation);
     }
 
+    // A qualified expansion has a single pinned worker and never falls through to a legacy driver.
+    // The management transaction completes ResizeRequested only after verifying and accounting the result.
+    private AsyncCallFuture<VolumeApiResult> expand(VolumeInfo volume, ExpandVolumeCommand cmd) {
+        SharedVolumeReferences.requireMutable(volDao, volume.getId());
+        VolumeVO current = volDao.findById(volume.getId());
+        if (current == null || cmd.probe || cmd.version != ExpandVolumeCommand.VERSION || cmd.attempt <= 0
+                || cmd.operationId == null || cmd.imageId == null || cmd.imageId.isBlank()
+                || current.getState() != Volume.State.Ready || current.getId() != cmd.volumeId
+                || current.getSize() != cmd.currentBytes || !java.util.Objects.equals(current.getPath(), cmd.path)
+                || current.getPoolId() == null || current.getPoolId() != volume.getDataStore().getId()
+                || !volume.getDataStore().getUuid().equals(cmd.poolUuid) || volume.getKvdoEnable()
+                || current.getPassphraseId() != null || current.getKmsKeyId() != null || current.getEncryptFormat() != null) {
+            throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
+        }
+        String backend = VolumeAllocationPolicy.executionBackend(((StoragePool) volume.getDataStore()).getPoolType());
+        var intent = _volumeDetailsDao.listDetailsKeyPairs(volume.getId());
+        String flatten = intent.get("clone.fast.flatten.status");
+        if ("running".equalsIgnoreCase(flatten) || "pending".equalsIgnoreCase(flatten)) {
+            throw new InvalidParameterValueException("VOLUME_PROTECTED_OR_BUSY");
+        }
+        VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current, intent, null, cmd.targetBytes, backend);
+        if (plan.action != VolumeAllocationResizePlan.Action.EXPAND || !plan.backend.equals(cmd.backend)
+                || !plan.format.equals(cmd.format) || !plan.policy.equals(cmd.policy)) {
+            throw new InvalidParameterValueException("ALLOCATION_CONTRACT_INVALID");
+        }
+        VirtualMachine vm = volume.getAttachedVM();
+        if (!java.util.Objects.equals(current.getInstanceId(), vm == null ? null : vm.getId())
+                || vm == null && cmd.online || vm != null && (!vm.getInstanceName().equals(cmd.vmName)
+                || (cmd.online ? vm.getState() != VirtualMachine.State.Running || !java.util.Objects.equals(vm.getHostId(), cmd.hostId)
+                    : vm.getState() != VirtualMachine.State.Stopped))) {
+            throw new InvalidParameterValueException("ALLOCATION_RESIZE_VM_CHANGED");
+        }
+        AsyncCallFuture<VolumeApiResult> future = new AsyncCallFuture<>();
+        VolumeApiResult result = new VolumeApiResult(volume);
+        volume.processEvent(Event.ResizeRequested);
+        try {
+            Answer answer = agentMgr.send(cmd.hostId, cmd);
+            if (!(answer instanceof ExpandVolumeAnswer) || !((ExpandVolumeAnswer) answer).matches(cmd)) {
+                result.setResult("ALLOCATION_RESIZE_UNVERIFIED: " + cmd.operationId);
+            } else {
+                volume.addPayload(answer);
+            }
+        } catch (Exception e) {
+            logger.warn("Resize outcome unknown for operation {}", cmd.operationId, e);
+            result.setResult("ALLOCATION_RESIZE_UNKNOWN: " + cmd.operationId);
+        }
+        future.complete(result);
+        return future;
+    }
+
     @Override
     public AsyncCallFuture<VolumeApiResult> resize(VolumeInfo volume) {
+        if (volume.getpayload() instanceof ExpandVolumeCommand) {
+            return expand(volume, (ExpandVolumeCommand) volume.getpayload());
+        }
         requireQualifiedAllocationLifecycle(volume.getId(), "storage resize");
         AsyncCallFuture<VolumeApiResult> future = new AsyncCallFuture<>();
         VolumeApiResult result = new VolumeApiResult(volume);

@@ -648,6 +648,8 @@ public class DatabaseUpgradeChecker implements SystemIntegrityChecker {
                 runEuropaPhase(conn, "europa-4.23-vm-clone-batch-v1", () -> com.cloud.upgrade.dao.EuropaVmCloneBatchUpgrade.migrate(conn));
                 runEuropaPhase(conn, com.cloud.upgrade.dao.EuropaVmObservationUpgrade.PHASE,
                         () -> com.cloud.upgrade.dao.EuropaVmObservationUpgrade.migrate(conn));
+                runEuropaPhase(conn, "europa-4.23-volume-resize-v1",
+                        () -> com.cloud.upgrade.dao.EuropaVmStorageOperationUpgrade.addVolumeResizeOperations(conn));
                 runEuropaPhase(conn, "europa-4.23-vm-storage-operation-v1", () -> com.cloud.upgrade.dao.EuropaVmStorageOperationUpgrade.migrate(conn));
                 runEuropaPhase(conn, "europa-4.23-volume-storage-operation-v1",
                         () -> com.cloud.upgrade.dao.EuropaVmStorageOperationUpgrade.addVolumeOperations(conn));

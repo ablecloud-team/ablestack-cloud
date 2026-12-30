@@ -16,6 +16,7 @@
 // under the License.
 
 import { allocationIntent, allocationOfferingReason } from '@/utils/volumeAllocation'
+import { resizeReason } from '@/utils/volumeResize'
 const GiB = 1073741824
 const blank = value => value == null || String(value).trim() === ''
 function integer (value, positive = false) {
@@ -30,7 +31,7 @@ export function offeringVolumeSize (volume, offering, values) {
 export function offeringShrinkBlocked (volume) {
   return volume.hypervisor === 'XenServer' || (volume.state !== 'Allocated' && String(volume.allocation?.actualformat || volume.format).toLowerCase() === 'qcow2')
 }
-export function volumeOfferingChangeParams (volume, offering, values, apiParams) {
+export function volumeOfferingChangeParams (volume, offering, values, apiParams, capability) {
   const reason = allocationOfferingReason(volume, offering)
   if (reason) throw new Error(reason)
   if (!['Ready', 'Allocated'].includes(volume.state) || volume.volumemutationblockedreason || volume.clonefastflattenstatus === 'running') throw new Error('message.volume.resize.unavailable')
@@ -41,7 +42,11 @@ export function volumeOfferingChangeParams (volume, offering, values, apiParams)
     params.size = integer(blank(values.size) ? volume.size / GiB : values.size, true)
   }
   if (!Number.isSafeInteger(size) || size < 1 || !Number.isSafeInteger(size * GiB)) throw new Error('message.volume.resize.integer')
-  if (allocationIntent(volume) && size * GiB !== volume.size) throw new Error('message.allocation.lifecycle.unsupported')
+  if (allocationIntent(volume)) {
+    if (size * GiB < volume.size) throw new Error('message.volume.resize.shrink')
+    if (!capability?.canchangeoffering || offering.resizecompatible !== true) throw new Error(resizeReason(offering.resizereason || capability?.offeringreason))
+    if (size * GiB > volume.size && !capability.canresize) throw new Error(resizeReason(capability.reason))
+  }
   if (size * GiB < volume.size) {
     if (offeringShrinkBlocked(volume)) throw new Error('message.volume.resize.shrink')
     if (!apiParams.shrinkok || !values.shrinkok) throw new Error('message.volume.resize.shrink.confirm')
@@ -59,6 +64,6 @@ export function volumeOfferingChangeParams (volume, offering, values, apiParams)
     }
     if ((effective.miniops == null) !== (effective.maxiops == null) || (effective.miniops != null && effective.miniops > effective.maxiops)) throw new Error('message.volume.resize.iops')
   }
-  if (!volume.kvdoenable && apiParams.automigrate) params.automigrate = !!values.automigrate
+  if (!allocationIntent(volume) && !volume.kvdoenable && apiParams.automigrate) params.automigrate = !!values.automigrate
   return params
 }

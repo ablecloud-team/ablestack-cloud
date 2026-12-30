@@ -135,3 +135,19 @@ test('stale target and project transition cannot submit', async () => {
   await w.vm.handleSubmit(); expect(postAPI).not.toHaveBeenCalled(); expect(w.vm.errorText).toContain('changed')
   store.getters.project = { id: 'foreign-project' }; await w.vm.handleSubmit(); expect(postAPI).not.toHaveBeenCalled(); expect(w.vm.errorText).toContain('context'); w.unmount()
 })
+
+test('verified explicit growth cannot migrate, shrink or reuse a stale capability', async () => {
+  const { readResizeCapability, resizeJob } = require('@/utils/volumeResize')
+  const volume = { ...v, projectid: 'p', allocation: { contractversion: '1', requestedformat: 'raw', requestedpolicy: 'off' } }
+  const capability = { currentbytes: volume.size, allocationformat: 'raw', allocationpolicy: 'off', canresize: true, canchangeoffering: true }
+  const read = jest.fn().mockResolvedValue({ getvolumeresizecapabilitiesresponse: { volumeresizecapability: capability } })
+  const checked = await readResizeCapability(read, volume, () => true, 3)
+  expect(read).toHaveBeenCalledWith('getVolumeResizeCapabilities', { projectid: 'p', volumeid: 'v1', size: 3 }, expect.anything())
+  expect(volumeResizeParams(volume, { ...form(), size: '3', automigrate: true }, { ...contract, capability: checked }, params)).toEqual({ id: 'v1', size: 3 })
+  await expect(readResizeCapability(read, volume, () => false)).rejects.toThrow('context')
+  await expect(readResizeCapability(read, { ...volume, size: 8 }, () => true)).rejects.toThrow('lookup')
+  expect(volumeResizeSizeReason(volume, { ...contract, capability: { canresize: false, reason: 'OFFLINE_RESIZE_REQUIRED' } })).toMatch(/stop$/)
+  expect(resizeJob('project-v1', 'resize', 'job')).toBe('job')
+  expect(resizeJob('project-v1', 'resize')).toBe('job')
+  expect(resizeJob('project-v1', 'resize', null)).toBeNull()
+})

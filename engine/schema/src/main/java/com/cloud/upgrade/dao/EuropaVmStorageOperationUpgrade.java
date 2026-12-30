@@ -47,14 +47,21 @@ public final class EuropaVmStorageOperationUpgrade {
     }
 
     public static void migrate(Connection connection) {
-        String script = "META-INF/db/schema-europa-4.23-vm-storage-operation.sql";
+        apply(connection, "META-INF/db/schema-europa-4.23-vm-storage-operation.sql");
+    }
+
+    public static void addVolumeResizeOperations(Connection connection) {
+        apply(connection, "META-INF/db/schema-europa-4.23-volume-resize.sql");
+    }
+
+    private static void apply(Connection connection, String script) {
         try (InputStream input = EuropaVmStorageOperationUpgrade.class.getClassLoader().getResourceAsStream(script)) {
             if (input == null) {
                 throw new CloudRuntimeException("Missing Europa VM storage operation migration");
             }
             new ScriptRunner(connection, false, true).runScript(new InputStreamReader(input, StandardCharsets.UTF_8));
         } catch (Exception e) {
-            throw new CloudRuntimeException("Unable to apply Europa VM storage operation migration", e);
+            throw new CloudRuntimeException("Unable to apply Europa VM storage operation migration " + script, e);
         }
     }
 }

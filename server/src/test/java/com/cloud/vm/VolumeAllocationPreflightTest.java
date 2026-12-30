@@ -107,6 +107,7 @@ public class VolumeAllocationPreflightTest {
 
     @Test
     public void explicitAllocationIsRejectedAtAnUnqualifiedMigrationEntry() {
+        ReflectionTestUtils.setField(manager, "ftctlLifecyclePolicy", mock(com.cloud.ftctl.FtctlLifecyclePolicy.class));
         com.cloud.storage.VolumeVO volume = mock(com.cloud.storage.VolumeVO.class);
         when(volume.getId()).thenReturn(2L);
         when(volumeDao.findByInstance(3L)).thenReturn(java.util.List.of(volume));

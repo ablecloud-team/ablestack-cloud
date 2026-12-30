@@ -253,6 +253,27 @@ public class RbdVolumeAllocationTest {
         assertFalse(command("rm"));
     }
 
+    @Test
+    public void fullExpansionRequiresExclusiveOfflineImageAndCapacity() {
+        String key = "rbd:2c77275b-d593-4c23-a198-8f97f5a406e1:rbd:default:import-id";
+        long current = 13L << 20;
+        long target = 19L << 20;
+        runner.infoSize = current;
+        runner.watched = true;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        runner.watched = false;
+        runner.available = target - current - 1;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        runner.infoSize = target;
+        runner.available = target;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        assertFalse(command("python3"));
+        assertFalse(command("resize"));
+    }
+
     private static class Fake implements RbdVolumeAllocation.Runner {
         List<List<String>> commands = new ArrayList<>();
         boolean watched; boolean replaceAfterStatus; boolean statusRead;
@@ -287,6 +308,22 @@ public class RbdVolumeAllocationTest {
             if (op.equals("df")) return missingCapacity ? "{}" : "{\"pools\":[{\"name\":\"rbd\",\"stats\":{\"max_avail\":" + available + "}}]}";
             if (op.equals("du")) return "{\"images\":[{\"provisioned_size\":" + SIZE + ",\"used_size\":" + used + "}]}";
             return "{}";
+        }
+    }
+
+    @Test
+    public void expansionAcceptsOnlyKnownFastDiffWarningAndExactImage() throws Exception {
+        String warning = "warning: fast-diff map is not enabled for disk. operation may be slow.\n";
+        String image = "{\"name\":\"disk\",\"id\":\"aa\",\"provisioned_size\":8589934592,\"used_size\":6291456}";
+        String valid = "{\"images\":[" + image + "]}";
+        for (String output : java.util.List.of(valid, warning + valid, warning.trim() + "\r\n" + valid)) {
+            org.junit.Assert.assertEquals(6291456L, RbdVolumeAllocation.expansionUsage(output, "disk", "rbd:aa", 8589934592L));
+        }
+        for (String output : java.util.List.of("invalid", valid + valid, warning.replace("disk", "other") + valid,
+                valid.replace("aa", "ab"), valid.replace("8589934592", "1"), valid.replace("6291456", "-1"),
+                valid.replace(image, image + "," + image), "error\n" + valid)) {
+            assertThrows(java.io.IOException.class,
+                    () -> RbdVolumeAllocation.expansionUsage(output, "disk", "rbd:aa", 8589934592L));
         }
     }
 }

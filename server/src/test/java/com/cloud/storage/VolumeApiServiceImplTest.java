@@ -192,6 +192,8 @@ public class VolumeApiServiceImplTest {
     @Mock
     private PrimaryDataStoreDao primaryDataStoreDaoMock;
     @Mock
+    private com.cloud.capacity.StorageCapacityAdmission storageCapacityAdmission;
+    @Mock
     private ImageStoreDao imageStoreDao;
     @Mock
     private ImageStoreVO imageStoreVO;
@@ -2032,6 +2034,40 @@ public class VolumeApiServiceImplTest {
         when(volume.getFormat()).thenReturn(Storage.ImageFormat.RAW);
 
         volumeApiServiceImpl.validationsForCheckVolumeOperation(volume);
+    }
+
+    @Test
+    public void resolvedResizeAndOfferingChangeSharePolicyAndRejectUnqualifiedGrowth() {
+        long current = 100L << 30;
+        when(volumeDaoMock.findById(volumeMockId)).thenReturn(volumeVoMock);
+        when(volumeVoMock.getId()).thenReturn(volumeMockId);
+        when(volumeVoMock.getSize()).thenReturn(current);
+        when(volumeVoMock.getFormat()).thenReturn(Storage.ImageFormat.RAW);
+        when(volumeVoMock.getPoolId()).thenReturn(11L);
+        StoragePoolVO pool = Mockito.mock(StoragePoolVO.class);
+        when(primaryDataStoreDaoMock.findById(11L)).thenReturn(pool);
+        when(pool.getPoolType()).thenReturn(Storage.StoragePoolType.RBD);
+        when(newDiskOfferingMock.getId()).thenReturn(newDiskOfferingMockId);
+        when(_diskOfferingDao.findById(newDiskOfferingMockId)).thenReturn(newDiskOfferingMock);
+        var intent = VolumeAllocationPolicy.request("off", "raw", null);
+        when(_volsDetailsDao.listDetailsKeyPairs(volumeMockId)).thenReturn(VolumeAllocationPolicy.evidence(
+                intent, "RBD", "create", "rbd-thin", 0L, java.time.Instant.now(), "rbd-du"));
+        when(allocationOfferingDetailsDao.listDetailsKeyPairs(newDiskOfferingMockId)).thenReturn(intent);
+        for (DiskOfferingVO target : new DiskOfferingVO[]{null, newDiskOfferingMock}) {
+            volumeApiServiceImpl.validateResolvedAllocation(volumeVoMock, target, current, current);
+            Assert.assertTrue(Assert.assertThrows(InvalidParameterValueException.class,
+                    () -> volumeApiServiceImpl.validateResolvedAllocation(volumeVoMock, target, current, current * 2))
+                    .getMessage().contains("ALLOCATION_RESIZE_STATE_UNKNOWN"));
+            Assert.assertTrue(Assert.assertThrows(InvalidParameterValueException.class,
+                    () -> volumeApiServiceImpl.validateResolvedAllocation(volumeVoMock, target, current, current / 2))
+                    .getMessage().contains("ALLOCATION_SHRINK_UNSUPPORTED"));
+        }
+        when(allocationOfferingDetailsDao.listDetailsKeyPairs(newDiskOfferingMockId))
+                .thenReturn(VolumeAllocationPolicy.request("full", "raw", null));
+        Assert.assertTrue(Assert.assertThrows(InvalidParameterValueException.class,
+                () -> volumeApiServiceImpl.validateResolvedAllocation(volumeVoMock, newDiskOfferingMock, current, current))
+                .getMessage().contains("ALLOCATION_CONVERSION_UNSUPPORTED"));
+        Mockito.verify(volumeServiceMock, Mockito.never()).resize(any(VolumeInfo.class));
     }
 
     private void testResizeVolumeSetup() throws ExecutionException, InterruptedException {
