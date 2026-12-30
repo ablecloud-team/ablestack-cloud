@@ -154,6 +154,122 @@ public class Gfs2VolumeAllocation {
         } catch (IOException e) { throw new CloudRuntimeException("GFS2_ALLOCATION_CAPABILITY_UNAVAILABLE", e); }
     }
 
+    public Map<String, String> expansionCapabilities(KVMStoragePool pool, String format) {
+        try {
+            root(pool);
+            String help = new Context(15000).run("qemu-img", "resize", "--help");
+            if (!help.contains("--preallocation") || !help.contains("--shrink")) {
+                return Map.of();
+            }
+            Map<String, String> result = new java.util.LinkedHashMap<>();
+            for (String policy : supportedMethods(format, "create").keySet()) {
+                result.put(backend() + "/" + format + "/" + policy + "/OFFLINE",
+                        com.cloud.agent.api.storage.ExpandVolumeCommand.CAPABILITY);
+            }
+            return result;
+        } catch (IOException | RuntimeException unsupported) {
+            return Map.of();
+        }
+    }
+
+    public static final class FileObservation {
+        public final String identity;
+        public final long bytes;
+        public final long allocated;
+
+        FileObservation(String identity, long bytes, long allocated) {
+            this.identity = identity;
+            this.bytes = bytes;
+            this.allocated = allocated;
+        }
+    }
+
+    private Path expansionFile(KVMStoragePool pool, String name) throws IOException {
+        if (name == null || !name.matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}")) {
+            throw new IOException("Invalid disk name");
+        }
+        Path directory = root(pool);
+        Path image = directory.resolve(name);
+        if (!Files.isRegularFile(image, LinkOption.NOFOLLOW_LINKS)
+                || !image.equals(image.toRealPath()) || !Integer.valueOf(1).equals(Files.getAttribute(image, "unix:nlink"))
+                || !Files.getFileStore(directory).equals(Files.getFileStore(image))) {
+            throw new IOException("Image must be an independent file on the selected filesystem");
+        }
+        return image;
+    }
+
+    // QEMU OFD locks may be local to a single GFS2 client. Every attached host must
+    // check its own open descriptors, even if the VM is absent from management.
+    static void requireUnused(Path image, Path processRoot) throws IOException {
+        try (var processes = Files.newDirectoryStream(processRoot, "[0-9]*")) {
+            for (Path process : processes) {
+                try (var descriptors = Files.newDirectoryStream(process.resolve("fd"))) {
+                    for (Path fd : descriptors) {
+                        try {
+                            if (Files.readSymbolicLink(fd).isAbsolute() && Files.isSameFile(fd, image)) {
+                                throw new IOException("Image is open on this host");
+                            }
+                        } catch (java.nio.file.NoSuchFileException closed) {
+                            // Descriptor closed during iteration.
+                        }
+                    }
+                } catch (java.nio.file.NoSuchFileException exited) {
+                    // Process exited.
+                }
+            }
+        }
+    }
+
+    public FileObservation inspectExpansion(KVMStoragePool pool, String name, String format) throws IOException {
+        Path image = expansionFile(pool, name);
+        requireUnused(image, Path.of("/proc"));
+        Context context = new Context(60000);
+        String uuid = java.util.UUID.fromString(context.run("findmnt", "-n", "-o", "UUID", "--target", image.toString()).strip()).toString();
+        Object inode = Files.getAttribute(image, "unix:ino");
+        // Probe without forcing a format. A QCOW2 header interpreted as RAW would expose the wrong size.
+        JsonObject actual = json(context.run("qemu-img", "info", "--output=json", image.toString()));
+        requireStandalone(actual, format);
+        if (actual.has("snapshots") || actual.has("dirty-flag") && actual.get("dirty-flag").getAsBoolean()
+                || !inode.equals(Files.getAttribute(image, "unix:ino"))) {
+            throw new IOException("Image is not stable for offline expansion");
+        }
+        long bytes = actual.get("virtual-size").getAsLong();
+        long allocated = actual.get("actual-size").getAsLong();
+        if (bytes <= 0 || allocated < 0) {
+            throw new IOException("Missing volume size evidence");
+        }
+        return new FileObservation(backend().toLowerCase(Locale.ROOT) + ":" + uuid + ":" + inode, bytes, allocated);
+    }
+
+    public void expandOffline(KVMStoragePool pool, com.cloud.agent.api.storage.ExpandVolumeCommand cmd) throws IOException {
+        if (cmd.online || cmd.probe || cmd.currentBytes <= 0 || cmd.targetBytes <= cmd.currentBytes
+                || !supportedMethods(cmd.format, "create").containsKey(cmd.policy)) {
+            throw new IOException("Invalid offline expansion");
+        }
+        Path image = expansionFile(pool, cmd.path);
+        FileObservation before = inspectExpansion(pool, cmd.path, cmd.format);
+        if (!before.identity.equals(cmd.imageId) || before.bytes != cmd.currentBytes) {
+            throw new IOException("Stale image");
+        }
+        boolean preallocate = List.of("falloc", "full").contains(cmd.policy);
+        long increase = cmd.targetBytes - cmd.currentBytes;
+        if (preallocate && Files.getFileStore(image).getUsableSpace() < increase) {
+            throw new IOException("Insufficient expansion capacity");
+        }
+        Context context = new Context(3600000);
+        // Keep QEMU's own exclusive image locking. Never use force-share, shrink or a second writer.
+        context.run("qemu-img", "resize", "-f", cmd.format, "--preallocation", cmd.policy,
+                image.toString(), Long.toString(cmd.targetBytes));
+        FileObservation after = inspectExpansion(pool, cmd.path, cmd.format);
+        if (!before.identity.equals(after.identity) || after.bytes != cmd.targetBytes
+                || preallocate && after.allocated - before.allocated < increase) {
+            throw new IOException("Expansion evidence mismatch");
+        }
+        if ("qcow2".equals(cmd.format)) {
+            context.run("qemu-img", "check", "-f", "qcow2", "--output=json", image.toString());
+        }
+    }
+
     public VolumeObjectTO create(VolumeObjectTO volume, KVMStoragePool pool, KVMPhysicalDisk source, long timeout) {
         Map<String, String> intent = VolumeAllocationPolicy.requireCreationIntent(volume.getAllocation());
         String format = intent.get(VolumeAllocationPolicy.FORMAT), policy = intent.get(VolumeAllocationPolicy.POLICY);

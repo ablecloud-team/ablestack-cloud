@@ -103,6 +103,33 @@ final class VolumeExpansion {
         throw new InvalidParameterValueException(offlineOnly ? "OFFLINE_RESIZE_REQUIRED" : "ALLOCATION_OPERATION_UNSUPPORTED");
     }
 
+    void verifyPeers(ExpandVolumeCommand probe, long poolId, String image) {
+        if (probe.online || !"GFS2".equals(probe.backend)) {
+            return;
+        }
+        var owners = links.listByPoolId(poolId);
+        boolean found = false;
+        for (var owner : owners) {
+            long peer = owner.getHostId();
+            if (peer == probe.hostId) {
+                found = true;
+                continue;
+            }
+            var host = hosts.findById(peer);
+            if (host == null || host.getStatus() != Status.Up || host.getHypervisorType() != HypervisorType.KVM) {
+                throw new InvalidParameterValueException("RESIZE_PEER_UNAVAILABLE");
+            }
+            var result = agents.easySend(peer, probe);
+            if (!(result instanceof ExpandVolumeAnswer) || !((ExpandVolumeAnswer) result).matches(probe)
+                    || !image.equals(((ExpandVolumeAnswer) result).imageId)) {
+                throw new InvalidParameterValueException("RESIZE_PEER_UNVERIFIED");
+            }
+        }
+        if (!found) {
+            throw new InvalidParameterValueException("RESIZE_POOL_CHANGED");
+        }
+    }
+
     VolumeResizeJournal.Entry execute(UUID job, VolumeAllocationResizePlan plan, StoragePoolVO pool,
             VolumeInfo volume, VirtualMachine vm, VolumeService service, String request) throws Exception {
         long host = select(plan, pool, volume, vm);
@@ -114,6 +141,7 @@ final class VolumeExpansion {
             throw new InvalidParameterValueException("RESIZE_PREFLIGHT_FAILED");
         }
         String image = ((ExpandVolumeAnswer) response).imageId;
+        verifyPeers(probe, pool.getId(), image);
         var reserved = journal.reserve(job, plan, image, request);
         if (!job.equals(reserved.id) || reserved.phase != VolumeResizeJournal.Phase.RESERVED) {
             throw new InvalidParameterValueException("RESIZE_ALREADY_REQUESTED: " + reserved.id);
@@ -136,6 +164,7 @@ final class VolumeExpansion {
             evidence.addProperty("currentsize", answer.afterBytes);
             evidence.addProperty("extendedbytes", plan.extensionBytes());
             evidence.addProperty("appliedmethod", answer.method);
+            evidence.addProperty("previousallocatedbytes", ((ExpandVolumeAnswer) response).allocatedBytes);
             evidence.addProperty("observedallocatedbytes", answer.allocatedBytes);
             evidence.addProperty("guestrescan", answer.guestRescan);
             evidence.addProperty("observedat", java.time.Instant.now().toString());

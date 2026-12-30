@@ -128,4 +128,22 @@ public class VolumeExpansionTest {
             verify(storage).resize(volume);
         }
     }
+
+    @Test
+    public void sharedOfflineNeedsEveryPeerToConfirmSameUnusedImage() {
+        var probe = new ExpandVolumeCommand(plan, "pool", 3L, "disk", null, false, job.toString(), 0, null);
+        probe.backend = "GFS2";
+        var peer = mock(StoragePoolHostVO.class);
+        when(peer.getHostId()).thenReturn(4L);
+        var first = links.listByPoolId(2L).get(0);
+        when(links.listByPoolId(2L)).thenReturn(List.of(first, peer));
+        assertThrows(InvalidParameterValueException.class, () -> expansion.verifyPeers(probe, 2L, "id"));
+        var host = hosts.findById(3L);
+        when(hosts.findById(4L)).thenReturn(host);
+        assertThrows(InvalidParameterValueException.class, () -> expansion.verifyPeers(probe, 2L, "id"));
+        when(agents.easySend(4L, probe)).thenReturn(new ExpandVolumeAnswer(probe, "id", 100, 100, "probe", null, false));
+        assertThrows(InvalidParameterValueException.class, () -> expansion.verifyPeers(probe, 2L, "other"));
+        expansion.verifyPeers(probe, 2L, "id");
+        verifyNoInteractions(storage, journal);
+    }
 }
