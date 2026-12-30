@@ -13167,6 +13167,7 @@
   "label.sharedfs.preparation.heartbeat": "최근 작업 신호",
   "label.sharedfs.preparation.phase.PERSISTING_MOUNT": "마운트 설정 저장 중",
   "message.sharedfs.preparation.password": "이전 초기 SMB 공유 설정을 이어가려면 로컬 사용자의 암호를 다시 입력하세요. 암호는 저장하지 않습니다.",
+  "label.storage.configuration.phase.preflight": "사전점검",
   "label.storage.configuration.phase.applying": "적용",
   "label.storage.configuration.state.committed": "변경 완료",
   "label.storage.configuration.state.recovery_required": "복구 확인 필요",

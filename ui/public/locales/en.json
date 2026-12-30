@@ -13167,6 +13167,7 @@
   "label.sharedfs.preparation.heartbeat": "Last worker heartbeat",
   "label.sharedfs.preparation.phase.PERSISTING_MOUNT": "Saving mount configuration",
   "message.sharedfs.preparation.password": "Re-enter the local user password to continue the original initial SMB configuration. Passwords are not saved.",
+  "label.storage.configuration.phase.preflight": "Preflight",
   "label.storage.configuration.phase.applying": "Applying",
   "label.storage.configuration.state.committed": "Committed",
   "label.storage.configuration.state.recovery_required": "Recovery required",
