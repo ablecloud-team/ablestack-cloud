@@ -1386,7 +1386,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         }
     }
 
-    private void validateResolvedAllocation(VolumeVO volume, DiskOfferingVO target, long currentSize, Long newSize) {
+    void validateResolvedAllocation(VolumeVO volume, DiskOfferingVO target, long currentSize, Long newSize) {
         validateAllocationMutationSize(volume.getId(), target == null ? null : target.getId(), currentSize, newSize);
     }
 
@@ -1398,8 +1398,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             if (current == null || current.getSize() != expectedSize) {
                 throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME: volume size changed before execution; retry from current state");
             }
-            VolumeAllocationLifecycle.requireMetadataOnly(details, current.getSize(), newSize,
-                    current.getFormat() == null ? null : current.getFormat().toString());
+            StoragePoolVO pool = newSize > expectedSize && current.getPoolId() != null ? _storagePoolDao.findById(current.getPoolId()) : null;
+            VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current, details, newDiskOfferingId, newSize,
+                    pool == null ? null : VolumeAllocationPolicy.executionBackend(pool.getPoolType()));
+            // No physical expansion until a qualified host advertises support for this exact plan.
+            plan.requireCapability(VolumeAllocationResizePlan.Mode.UNKNOWN, java.util.Collections.emptySet());
         }
     }
 
@@ -1483,8 +1486,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                                     +   "For more details please check out the Official Resizing Volumes documentation.");
                 }
 
-                // convert from bytes to GiB
-                newSize = newSize << 30;
+                // convert from GiB to bytes
+                newSize = VolumeAllocationResizePlan.bytesFromGiB(newSize);
             } else {
                 // no parameter provided; just use the original size of the volume
                 newSize = volume.getSize();
@@ -1558,7 +1561,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                 validateCustomDiskOfferingSizeRange(newSize);
 
                 // convert from GiB to bytes
-                newSize = newSize << 30;
+                newSize = VolumeAllocationResizePlan.bytesFromGiB(newSize);
             } else {
                 if (cmd.getSize() != null) {
                     throw new InvalidParameterValueException("You cannot pass in a custom disk size to a non-custom disk offering.");
@@ -2754,7 +2757,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             }
 
             // convert from GiB to bytes
-            newSize[0] = newSize[0] << 30;
+            newSize[0] = VolumeAllocationResizePlan.bytesFromGiB(newSize[0]);
         } else {
             if (newSize[0] != null) {
                 throw new InvalidParameterValueException("You cannot pass in a custom disk size to a non-custom disk offering.");
@@ -2786,7 +2789,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
 
     private void checkIfVolumeCanResizeWithNewDiskOffering(VolumeVO volume, DiskOfferingVO existingDiskOffering, DiskOfferingVO newDiskOffering, Long newSize, VMInstanceVO vmInstanceVO) {
         if (existingDiskOffering.getId() == newDiskOffering.getId() &&
-                (!newDiskOffering.isCustomized() || (newDiskOffering.isCustomized() && Objects.equals(volume.getSize(), newSize << 30)))) {
+                (!newDiskOffering.isCustomized() || Objects.equals(volume.getSize(), newSize))) {
             throw new InvalidParameterValueException(String.format("Volume %s is already having disk offering %s", volume, newDiskOffering.getUuid()));
         }
 
