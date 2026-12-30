@@ -13593,7 +13593,7 @@
   "message.storage.client.sessions": "Applies to new connections. Existing connections are not closed automatically. Inspect and explicitly close a session for immediate revocation.",
   "label.storage.client.restricted": "Allow specified IP/CIDR",
   "label.storage.client.UNKNOWN": "Observation unavailable",
-  "message.storage.client.SMB_CLIENT_ACCESS_LISTENER_FAMILY_UNSUPPORTED": "Restrictions require concrete IPv4 endpoints without unverified IPv6 or wildcard ingress.",
+  "message.storage.client.SMB_CLIENT_ACCESS_LISTENER_FAMILY_UNSUPPORTED": "The current SMB listener cannot enforce source restrictions. It requires a dedicated IPv4 address without IPv6 exposure. This dialog cannot change the listener. Cancel to keep the saved policy, ask the administrator to configure it, then check again.",
   "message.storage.client.input": "Up to 32 numeric IPv4 sources, one per line. Hosts become /32 and networks are canonicalized. Duplicates, hostnames, wildcards and /0 are rejected.",
   "label.storage.client.any": "Any source (ANY_SOURCE)",
   "message.storage.client.SMB_CLIENT_ACCESS_PROTECTION_REQUIRED": "A protected source-policy baseline is required.",

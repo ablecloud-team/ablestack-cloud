@@ -1885,9 +1885,9 @@ export default {
         params.account = this.owner.account
       }
       getAPI('listDiskOfferings', params).then(json => {
-        this.diskofferings = json.listdiskofferingsresponse.diskoffering || []
-        this.form.diskofferingid = this.diskofferings[0].id || ''
-        this.customDiskOffering = this.diskofferings[0].iscustomized || false
+        this.diskofferings = (json.listdiskofferingsresponse.diskoffering || []).filter(item => String(item.displayoffering) !== 'false')
+        this.form.diskofferingid = this.diskofferings[0]?.id || ''
+        this.customDiskOffering = this.diskofferings[0]?.iscustomized || false
         this.isCustomizedDiskIOps = this.diskofferings[0]?.iscustomizediops || false
         this.reconcileSelectedStoragePool()
       }).finally(() => {
@@ -2288,15 +2288,18 @@ export default {
     },
     async advanceStep () {
       if (this.pendingCreation || !this.selectedServices.length || this.wizardStep >= 3) return
-      if (this.wizardStep === 2) {
-        this.syncInitialNfsPath()
-        try {
-          await this.formRef.value.validate()
-        } catch (error) {
-          return this.focusSetupError(error)
-        }
+      const step = this.wizardStep
+      const fields = [
+        ['services', 'name', 'description', 'zoneid', 'networkid', 'ipcidr', 'gateway', 'dns1', 'dns2', 'filesystem', 'serviceofferingid', 'cpunumber', 'memory', 'cpuspeed', 'rootdisksize'],
+        ['existingvolumeid', 'existingfilesystem', 'importmode', 'diskofferingid', 'storageid', 'size', 'miniops', 'maxiops']
+      ]
+      if (step === 2) this.syncInitialNfsPath()
+      try {
+        await this.formRef.value.validate(fields[step])
+      } catch (error) {
+        return this.focusSetupError(error)
       }
-      this.goToStep(this.wizardStep + 1)
+      if (step === this.wizardStep) this.goToStep(step + 1)
     },
     focusSetupError (error) {
       const name = error?.errorFields?.[0]?.name

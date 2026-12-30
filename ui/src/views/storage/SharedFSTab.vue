@@ -5411,7 +5411,7 @@ export default {
         params.zoneid = this.resource.zoneid
       }
       getAPI('listDiskOfferings', params).then(json => {
-        this.diskOfferings = json.listdiskofferingsresponse.diskoffering || []
+        this.diskOfferings = (json.listdiskofferingsresponse.diskoffering || []).filter(item => String(item.displayoffering) !== 'false')
         this.reconcileNfsNewVolumeStorage()
         this.reconcileSmbNewVolumeStorage()
       }).finally(() => {

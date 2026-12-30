@@ -56,7 +56,7 @@ export default {
     profileRows () { return this.report?.clientaccesspreview?.current?.profiles || this.row.clientaccess?.profiles || [] },
     previewAfter () { return this.report?.clientaccesspreview?.after || [] }
   },
-  watch: { form: { deep: true, handler () { if (!this.busy) { this.generation++; this.checking = false; this.invalidate() } } } },
+  watch: { form: { deep: true, handler () { if (!this.busy) { this.generation++; this.checking = false; this.error = ''; this.invalidate() } } } },
   beforeUnmount () { this.disposed = true; this.generation++; clearTimeout(this.expiry) },
   methods: {
     reason (code) { return code?.startsWith('SMB_CLIENT_ACCESS_') ? this.$t('message.storage.client.' + code) : code },
