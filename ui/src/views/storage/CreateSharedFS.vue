@@ -2418,13 +2418,15 @@ export default {
         duration
       })
     },
-    observeSetupStage (id, stage) {
+    observeSetupStage (id, stage, plan, current) {
       if (!id) return
       try {
         const key = 'sharedfs.setup.' + id
         const previous = JSON.parse(localStorage.getItem(key))
         const at = Date.now()
-        localStorage.setItem(key, JSON.stringify({ stage, at, last: stage === 'verified' ? at : previous?.last }))
+        const services = plan || previous?.services || []
+        const active = stage === 'partial' ? previous?.active : current
+        localStorage.setItem(key, JSON.stringify({ stage, at, services, active, last: stage === 'verified' ? at : previous?.last }))
         window.dispatchEvent(new Event('sharedfs-setup'))
       } catch (_) { /* Optional display history cannot block provisioning. */ }
     },
@@ -2438,7 +2440,7 @@ export default {
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resolve.running', setup.name, 0)
         const sharedfs = await this.resolveCreatedSharedFileSystem(result)
         id = sharedfs.id
-        this.observeSetupStage(id, 'protocol')
+        this.observeSetupStage(id, 'protocol', ['NFS', 'SMB', 'ISCSI', 'NVME_OF'].filter(key => this.isSetupServiceSelected(setup, key)))
         const instance = await this.findStorageServiceInstance(sharedfs, setup)
         if (!instance) {
           throw new Error(this.$t('message.storage.service.setup.instance.not.found'))
@@ -2589,6 +2591,7 @@ export default {
       const backingVolumeId = this.initialBackingVolumeId(sharedfs, snapshot)
       const setup = {}
       if (this.isSetupServiceSelected(snapshot, 'NFS')) {
+        this.observeSetupStage(sharedfs.id, 'files', null, 'NFS')
         const nfsName = snapshot.nfsname || snapshot.name + '-nfs'
         const nfsPath = snapshot.nfspath || `/export/${nfsName}`
         const exportResponse = await this.observeInitialFileShare('createStorageNfsExport', 'listStorageNfsExports', 'storagenfsexport', {
@@ -2633,6 +2636,7 @@ export default {
         }
       }
       if (this.isSetupServiceSelected(snapshot, 'SMB')) {
+        this.observeSetupStage(sharedfs.id, 'files', null, 'SMB')
         const initialSmbAcl = this.initialSmbAclParams(snapshot)
         const shareResponse = await this.observeInitialFileShare('createStorageSmbShare', 'listStorageSmbShares', 'storagesmbshare', {
           instanceid: instance.id,
@@ -2731,6 +2735,7 @@ export default {
     async createInitialBlockServices (instance, sharedfs, snapshot = this.form) {
       const setup = {}
       if (this.isSetupServiceSelected(snapshot, 'ISCSI') && snapshot.iscsitargetname) {
+        this.observeSetupStage(sharedfs.id, 'block', null, 'ISCSI')
         const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'ISCSI')
         const targetResponse = await this.runStorageServiceSetup('createStorageIscsiTarget', {
           instanceid: instance.id,
@@ -2759,6 +2764,7 @@ export default {
       }
       if (setup.iscsiTargetId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, iscsiApplied: true })
       if (this.isSetupServiceSelected(snapshot, 'NVME_OF')) {
+        this.observeSetupStage(sharedfs.id, 'block', null, 'NVME_OF')
         await this.runStorageServiceSetup('prepareStorageServiceNvmeOfVm', {
           instanceid: instance.id,
           engine: snapshot.nvmeengine,

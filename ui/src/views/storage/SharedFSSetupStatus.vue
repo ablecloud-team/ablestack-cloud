@@ -2,6 +2,7 @@
 <template>
   <div class="setup-status">
     <div>{{ $t('label.sharedfs.setup.' + stage) }}</div>
+    <div v-if="progress">{{ progress }}</div>
     <small v-if="info?.at">{{ new Date(info.at).toLocaleString() }}</small>
     <div v-if="info?.last && stage !== 'verified'">{{ $t('label.sharedfs.setup.last') }} {{ new Date(info.last).toLocaleString() }}</div>
     <div>{{ $t('label.sharedfs.setup.client') }}</div>
@@ -12,6 +13,20 @@ export default {
   props: { resource: { type: Object, required: true } },
   data () { return { info: null, expiry: null, now: Date.now() } },
   computed: {
+    progress () {
+      const labels = { NFS: 'NFS', SMB: 'SMB', ISCSI: 'iSCSI', NVME_OF: 'NVMe-oF' }
+      const services = this.info?.services
+      if (!Array.isArray(services) || !services.length || !services.every(key => Object.keys(labels).includes(key))) return ''
+      if (this.stage === 'verified') return services.map(key => labels[key]).join(' · ')
+      const index = services.indexOf(this.info.active)
+      if (index < 0 || !['files', 'block', 'partial'].includes(this.stage)) return ''
+      return this.$t('label.sharedfs.setup.progress', {
+        done: index,
+        total: services.length,
+        current: labels[services[index]],
+        remaining: services.slice(index + 1).map(key => labels[key]).join(', ') || '—'
+      })
+    },
     stage () {
       if (!this.info || this.resource.state !== 'Ready') return 'unknown'
       if (this.now - this.info.at >= 300000 && ['files', 'block', 'checking', 'protocol'].includes(this.info.stage)) return 'unknown'
