@@ -1045,6 +1045,7 @@
               <section class="storage-panel storage-panel--connection">
                 <div class="storage-panel__title">{{ $t('label.storage.service.connection.info') }}</div>
                 <p class="storage-panel__description">{{ $t('message.storage.service.nvme.connection.generic') }}</p>
+                <p class="storage-panel__description">{{ $t('sharedfs.plan.nvmeclient') }}</p>
                 <div v-for="command in nvmeConnectionCommands" :key="command" class="command-line command-line--copyable">
                   {{ command }}
                 </div>
@@ -3634,6 +3635,7 @@ export default {
       return this.boolValue(this.nvmeCapability.dhChapCtrlSupported)
     },
     nvmeDhChapUnsupportedMessage () {
+      if (this.nvmeCapability.dhChapSupported == null) return this.$t('sharedfs.plan.unknown')
       const reason = this.nvmeCapability.reason
       if (reason) {
         return this.$t('message.storage.service.nvme.dhchap.unsupported.with.reason', { reason })
@@ -5160,8 +5162,6 @@ export default {
     },
     nvmeDhChapSupported: function (supported) {
       if (!supported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
         this.forms.nvmeHostAcl.dhchapkey = ''
         this.forms.nvmeHostAcl.dhchapctrlkey = ''
       }
@@ -9059,6 +9059,12 @@ export default {
       return result
     },
     validateNvmeHostAclForm () {
+      const form = this.forms.nvmeHostAcl
+      if ((form.dhchapenabled && !this.nvmeDhChapSupported) ||
+          (form.dhchapctrlenabled && (!form.dhchapenabled || !this.nvmeDhChapCtrlSupported))) {
+        this.$notification.error({ message: this.$t('sharedfs.plan.noDowngrade') })
+        return false
+      }
       if (!this.forms.nvmeHostAcl.subsystemid || !this.forms.nvmeHostAcl.hostnqn) {
         this.$notification.error({ message: this.$t('message.storage.service.nvme.host.acl.required') })
         return false
@@ -9095,12 +9101,6 @@ export default {
       if (!this.validateNvmeHostAclForm()) {
         return Promise.resolve()
       }
-      if (!this.nvmeDhChapSupported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
-        this.forms.nvmeHostAcl.dhchapkey = ''
-        this.forms.nvmeHostAcl.dhchapctrlkey = ''
-      }
       const result = this.runStorageAction('nvmeHostAcl', 'createStorageNvmeOfHostAcl', {
         subsystemid: this.forms.nvmeHostAcl.subsystemid,
         hostnqn: this.forms.nvmeHostAcl.hostnqn,
@@ -9116,12 +9116,6 @@ export default {
     updateNvmeHostAcl () {
       if (!this.validateNvmeHostAclForm()) {
         return Promise.resolve()
-      }
-      if (!this.nvmeDhChapSupported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
-        this.forms.nvmeHostAcl.dhchapkey = ''
-        this.forms.nvmeHostAcl.dhchapctrlkey = ''
       }
       const result = this.runStorageAction('editNvmeHostAcl', 'updateStorageNvmeOfHostAcl', {
         id: this.forms.nvmeHostAcl.id,

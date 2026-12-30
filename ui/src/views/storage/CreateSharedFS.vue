@@ -1018,7 +1018,7 @@ show-icon
                 class="section-alert"
                 type="warning"
                 show-icon
-                :message="$t('message.storage.service.nvme.dhchap.unsupported.current.template')" />
+                :message="$t('sharedfs.plan.template')" />
               <a-alert
                 v-if="!form.nvmehostnqn"
                 class="section-alert"
@@ -1969,6 +1969,11 @@ export default {
       const pending = this.pendingCreation
       if (!pending || this.loading) return
       const resumed = { ...pending.setup }
+      if (action !== 'CANCEL_PREPARATION' && (resumed.nvmedhchapenabled || resumed.nvmedhchapctrlenabled) &&
+          !this.nvmeDhChapCreateSupported) {
+        this.$notification.error({ message: this.$t('sharedfs.plan.noDowngrade') })
+        return
+      }
       if (action !== 'CANCEL_PREPARATION') {
         for (const entry of this.resumeSecrets) {
           if (!this.form[entry.key]) {
@@ -2716,7 +2721,11 @@ export default {
             })
           }
           if (subsystemId && snapshot.nvmehostnqn) {
-            const dhChapEnabled = this.nvmeDhChapCreateSupported && snapshot.nvmedhchapenabled
+            if ((snapshot.nvmedhchapenabled && !this.nvmeDhChapCreateSupported) ||
+                (snapshot.nvmedhchapctrlenabled && !snapshot.nvmedhchapenabled)) {
+              throw new Error(this.$t('sharedfs.plan.noDowngrade'))
+            }
+            const dhChapEnabled = snapshot.nvmedhchapenabled
             const dhChapCtrlEnabled = dhChapEnabled && snapshot.nvmedhchapctrlenabled
             await this.runStorageServiceSetup('createStorageNvmeOfHostAcl', {
               subsystemid: subsystemId,

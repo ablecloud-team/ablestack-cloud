@@ -1,4 +1,9 @@
 {
+  "sharedfs.plan.drain": "Finish writes and unmount on the affected clients. Log out or disconnect block devices, then recheck. Confirmation does not disconnect sessions.",
+  "sharedfs.plan.noDowngrade": "Cannot confirm the requested authentication. Stopped without removing authentication. Refresh runtime details or choose a supported environment.",
+  "sharedfs.plan.unknown": "Authentication support is unknown. Refresh runtime details. NQN restrictions do not provide password authentication.",
+  "sharedfs.plan.nvmeclient": "Check nvme-cli and the nvme_tcp module on the Linux client. If needed, run sudo modprobe nvme_tcp there before discovery. Do not format existing devices.",
+  "sharedfs.plan.template": "DH-HMAC-CHAP support is unknown at creation. An NQN restriction is not authentication. If authentication is required, omit NVMe and check support after boot.",
   "sharedfs.plan.guestcheck": "I have checked effective guest access including any explicit ACLs.",
   "sharedfs.plan.guestblocked": "Other users lack read or traversal mode bits on this root-owned path. Check effective guest access first.",
   "sharedfs.plan.guesthelp": "Existing permissions are preserved. Verify guest traversal and file access, or retain authentication and use a separate path.",
