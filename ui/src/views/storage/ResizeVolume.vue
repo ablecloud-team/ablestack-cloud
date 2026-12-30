@@ -22,6 +22,8 @@
     <a-button v-if="errorText && !contract && !jobId" :loading="loading" style="margin-bottom: 16px" @click="fetchData">{{ $t('label.retry') }}</a-button>
     <a-form :ref="formRef" :model="form" layout="vertical" @finish="handleSubmit">
       <div class="resize-target"><hdd-outlined aria-hidden="true" /><span>{{ target.name }}</span><span class="resize-secondary">{{ target.type }}</span></div>
+      <VolumeExpansionInfo :volume="target" :capability="contract?.capability" :delta="sizeDelta" :job="jobId" />
+      <a-button v-if="sizeReason && contract?.capability && !jobId" :loading="loading" @click="fetchData">{{ $t('label.retry') }}</a-button>
       <a-form-item v-if="apiParams.size" name="size" class="resize-size">
         <template #label><span class="resize-label"><span>{{ $t('label.volume.resize.new.size') }}</span><span class="resize-secondary">{{ $t('label.current') }} {{ currentSize }} GiB</span></span></template>
         <a-input v-model:value="form.size" :disabled="disabled || !!sizeReason" :placeholder="$t('label.disksize')" addon-after="GiB" aria-describedby="volume-resize-size-help" />
@@ -32,7 +34,7 @@
           <template v-else-if="sizeDelta !== null && sizeDelta !== 0">{{ $t(sizeDelta > 0 ? 'message.volume.resize.grow.by' : 'message.volume.resize.shrink.by', { size: Math.abs(sizeDelta) }) }}</template>
           <template v-else>{{ $t('message.volume.resize.size.retained') }}</template>
         </p>
-        <template v-if="isShrinking && apiParams.shrinkok && !sizeReason">
+        <template v-if="isShrinking && !contract?.capability && apiParams.shrinkok && !sizeReason">
           <p v-if="shrinkBlocked" class="form-help">{{ $t('message.volume.resize.shrink') }}</p>
           <a-form-item-rest v-else><a-checkbox v-model:checked="form.shrinkok" :disabled="disabled" class="resize-shrink">{{ $t('label.shrinkok') }}</a-checkbox></a-form-item-rest>
         </template>
@@ -53,7 +55,7 @@
         <p v-if="target.type === 'ROOT'" class="form-help">{{ $t('message.volume.resize.root.iops') }}</p>
       </section>
       <p v-else-if="contract" class="form-help resize-fixed-iops">{{ $t('message.volume.resize.fixed.iops') }}: {{ target.miniops ?? '—' }} / {{ target.maxiops ?? '—' }}</p>
-      <details v-if="apiParams.automigrate && sizeChanged && !sizeReason" class="resize-options">
+      <details v-if="!contract?.capability && apiParams.automigrate && sizeChanged && !sizeReason" class="resize-options">
         <summary>{{ $t('label.volume.resize.more.options') }}</summary>
         <a-checkbox v-model:checked="form.automigrate" :disabled="disabled">{{ $t('label.automigrate.volume') }}</a-checkbox>
       </details>
@@ -67,14 +69,15 @@
   </div>
 </template>
 <script>
+import VolumeExpansionInfo from './VolumeExpansionInfo.vue'
 import MoldDialogActions from '@/components/view/MoldDialogActions'
 import { ref, reactive } from 'vue'
 import { postAPI } from '@/api'
 import { getAPI } from '@/utils/storageApi'
-import { readVolumeResizeContract, volumeResizeSizeReason, volumeResizeIops, volumeResizeParams, validateVolumeResizeSnapshot } from '@/utils/volumeResize'
+import { readResizeCapability, resizeJob, readVolumeResizeContract, volumeResizeSizeReason, volumeResizeIops, volumeResizeParams, validateVolumeResizeSnapshot } from '@/utils/volumeResize'
 
 export default {
-  components: { MoldDialogActions },
+  components: { MoldDialogActions, VolumeExpansionInfo },
   name: 'ResizeVolume',
   props: { resource: { type: Object, required: true } },
   emits: ['refresh-data', 'close-action'],
@@ -85,7 +88,9 @@ export default {
     this.originalScope = this.scope()
     this.formRef = ref()
     this.form = reactive({ size: String(this.target.size / 1073741824), miniops: this.target.miniops == null ? '' : String(this.target.miniops), maxiops: this.target.maxiops == null ? '' : String(this.target.maxiops), shrinkok: false, automigrate: false })
-    this.fetchData()
+    this.jobId = resizeJob(this.originalScope, 'ResizeVolume')
+    if (this.jobId) this.resumeJob()
+    else this.fetchData()
   },
   beforeUnmount () { this.active = false },
   computed: {
@@ -132,7 +137,9 @@ export default {
       this.contract = null
       try {
         if (!this.current()) throw new Error('message.volume.resize.context')
-        this.contract = await readVolumeResizeContract(getAPI, this.target, () => this.current())
+        const contract = await readVolumeResizeContract(getAPI, this.target, () => this.current())
+        const capability = await readResizeCapability(getAPI, this.target, () => this.current())
+        if (this.current()) this.contract = capability ? { ...contract, capability } : contract
       } catch (error) { if (this.active) this.failure(error) } finally { this.loading = false }
     },
     async handleSubmit () {
@@ -150,9 +157,12 @@ export default {
         if (!fresh || fresh.id !== this.target.id) throw new Error('message.volume.resize.changed')
         const contract = await readVolumeResizeContract(getAPI, fresh, () => this.current())
         validateVolumeResizeSnapshot(this.target, fresh, this.contract, contract)
+        const capability = await readResizeCapability(getAPI, fresh, () => this.current(), params.size)
+        volumeResizeParams(fresh, this.form, { ...contract, capability }, this.apiParams)
         this.submissionUnknown = true
         const result = (await postAPI('resizeVolume', params, { preserveOnFailure: true }))?.resizevolumeresponse
         if (!result?.jobid) throw new Error('message.volume.resize.unknown')
+        resizeJob(this.originalScope, 'ResizeVolume', result.jobid)
         if (!this.current()) return
         this.submissionUnknown = false
         this.jobId = result.jobid
@@ -177,6 +187,7 @@ export default {
         errorMessage: this.$t('message.resize.volume.failed')
       })
       if (!this.current()) return
+      if ([1, 2].includes(result.jobstatus)) resizeJob(this.originalScope, 'ResizeVolume', null)
       if (result.jobstatus === 1) { this.jobId = null; this.$emit('refresh-data'); this.$emit('close-action') } else if (result.jobstatus === 2) { this.jobId = null; this.failure(result.jobresult) } else this.errorText = this.$t('message.volume.resize.unknown')
     },
     async resumeJob () {

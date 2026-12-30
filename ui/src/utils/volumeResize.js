@@ -54,7 +54,7 @@ export async function readVolumeResizeContract (api, volume, current = () => tru
   return { kind: 'compute', offering, vmid: vm.id, serviceofferingid: vm.serviceofferingid }
 }
 export function volumeResizeSizeReason (volume, contract) {
-  if (allocationIntent(volume)) return 'message.allocation.lifecycle.unsupported'
+  if (allocationIntent(volume) && contract?.capability?.canresize !== true) return contract?.capability ? resizeReason(contract.capability.reason) : 'message.allocation.lifecycle.unsupported'
   if (contract?.offering.disksizestrictness) return 'message.volume.resize.strict'
   return ''
 }
@@ -72,12 +72,12 @@ export function volumeResizeParams (volume, form, contract, apiParams) {
     const size = integer(form.size, true)
     if (!Number.isSafeInteger(size * GiB)) fail('integer')
     if (size * GiB < volume.size) {
-      if (volume.hypervisor === 'XenServer' || (volume.state !== 'Allocated' && String(volume.allocation?.actualformat || volume.format).toLowerCase() === 'qcow2')) fail('shrink')
+      if (allocationIntent(volume) || volume.hypervisor === 'XenServer' || (volume.state !== 'Allocated' && String(volume.allocation?.actualformat || volume.format).toLowerCase() === 'qcow2')) fail('shrink')
       if (!apiParams.shrinkok || !form.shrinkok) fail('shrink.confirm')
       values.shrinkok = true
     }
     values.size = size
-    if (apiParams.automigrate && form.automigrate) values.automigrate = true
+    if (!allocationIntent(volume) && apiParams.automigrate && form.automigrate) values.automigrate = true
   }
   const effective = {}
   for (const key of ['miniops', 'maxiops']) {
@@ -96,5 +96,49 @@ export function validateVolumeResizeSnapshot (original, fresh, contract, freshCo
   for (const key of ['diskofferingid', 'serviceofferingid', 'size', 'miniops', 'maxiops', 'state', 'path', 'chaininfo', 'storageid', 'virtualmachineid', 'vmstate', 'account', 'domainid', 'projectid', 'allocation', 'clonefastflattenstatus', 'volumemutationblockedreason']) {
     if (!equal(original[key], fresh[key])) fail('changed')
   }
-  if (!equal(contract, freshContract)) fail('changed')
+  const stable = source => source && { ...source, capability: undefined }
+  if (!equal(stable(contract), stable(freshContract))) fail('changed')
+}
+
+export function resizeReason (code) {
+  const reasons = {
+    OFFLINE_RESIZE_REQUIRED: 'stop',
+    RESIZE_AGENT_UNAVAILABLE: 'agent',
+    RESIZE_CAPABILITY_STALE: 'agent',
+    ALLOCATION_OPERATION_UNSUPPORTED: 'unsupported',
+    INSUFFICIENT_CAPACITY: 'space',
+    VOLUME_PROTECTED_OR_BUSY: 'protected',
+    RESIZE_ALREADY_REQUESTED: 'recovery',
+    ALLOCATION_SHRINK_UNSUPPORTED: 'shrink',
+    DISK_SIZE_STRICT: 'strict',
+    ROOT_OFFERING_STRICT: 'strict',
+    NO_COMPATIBLE_OFFERING: 'incompatible',
+    ALLOCATION_CONVERSION_UNSUPPORTED: 'incompatible',
+    ALLOCATION_OFFERING_INCOMPATIBLE: 'incompatible',
+    ALLOCATION_POOL_INCOMPATIBLE: 'incompatible'
+  }
+  return 'message.volume.resize.' + (reasons[code] || 'lookup')
+}
+
+export async function readResizeCapability (api, volume, current, size) {
+  const intent = allocationIntent(volume)
+  if (!intent) return null
+  const params = { volumeid: volume.id, ...(volume.projectid ? { projectid: volume.projectid } : {}) }
+  if (size != null) params.size = size
+  const response = await api('getVolumeResizeCapabilities', params, { preserveOnFailure: true })
+  if (!current()) fail('context')
+  const result = response?.getvolumeresizecapabilitiesresponse?.volumeresizecapability
+  if (result?.allocationformat !== intent.format || result?.allocationpolicy !== intent.policy ||
+      Number(result.currentbytes) !== volume.size || typeof result.canresize !== 'boolean' ||
+      typeof result.canchangeoffering !== 'boolean') fail('lookup')
+  return result
+}
+
+export function resizeJob (scope, action, value) {
+  const key = 'volume-job:' + action + ':' + scope
+  try {
+    if (value === null) sessionStorage.removeItem(key)
+    else if (value) sessionStorage.setItem(key, value)
+    return sessionStorage.getItem(key)
+  } catch { return null }
 }
