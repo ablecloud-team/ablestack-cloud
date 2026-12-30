@@ -43,6 +43,7 @@
       <a-tab-pane :tab="$t('label.details')" key="details">
         <DetailsTab :resource="dataResource" :loading="loading && !resource.id" />
         <SharedFSCapacitySummary :resource="resource" class="storage-service" />
+        <SharedFSSetupStatus :resource="resource" />
         <SharedFSBootRecoverySummary :resource="resource" />
         <div v-if="hasStorageServiceApi" class="storage-service storage-service--overview">
           <h3 class="storage-service__section-title">{{ $t('label.storage.service.overview') }}</h3>
@@ -2524,6 +2525,7 @@ import Status from '@/components/widgets/Status'
 import DetailsTab from '@/components/view/DetailsTab'
 import SharedFSCapacityTab from './SharedFSCapacityTab.vue'
 import SharedFSBootRecoveryTab from './SharedFSBootRecoveryTab.vue'
+import SharedFSSetupStatus from '@/views/storage/SharedFSSetupStatus.vue'
 import SharedFSBootRecoverySummary from './SharedFSBootRecoverySummary.vue'
 import SharedFSCapacitySummary from './SharedFSCapacitySummary.vue'
 import StatsTab from '@/components/view/StatsTab'
@@ -2773,6 +2775,7 @@ export default {
     DetailsTab,
     SharedFSCapacityTab,
     SharedFSBootRecoveryTab,
+    SharedFSSetupStatus,
     SharedFSBootRecoverySummary,
     SharedFSCapacitySummary,
     StatsTab,

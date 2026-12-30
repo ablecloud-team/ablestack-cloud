@@ -2381,14 +2381,27 @@ export default {
         duration
       })
     },
+    observeSetupStage (id, stage) {
+      if (!id) return
+      try {
+        const key = 'sharedfs.setup.' + id
+        const previous = JSON.parse(sessionStorage.getItem(key))
+        const at = Date.now()
+        sessionStorage.setItem(key, JSON.stringify({ stage, at, last: stage === 'verified' ? at : previous?.last }))
+        window.dispatchEvent(new Event('sharedfs-setup'))
+      } catch (_) { /* Optional display history cannot block provisioning. */ }
+    },
     async configureInitialStorageServices (result, setup, notificationKey) {
       if (!setup?.services || setup.services.length === 0) {
         return
       }
+      let id = this.pendingCreation?.entityid
       try {
         this.assertStorageServiceSetupApis(setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resolve.running', setup.name, 0)
         const sharedfs = await this.resolveCreatedSharedFileSystem(result)
+        id = sharedfs.id
+        this.observeSetupStage(id, 'protocol')
         const instance = await this.findStorageServiceInstance(sharedfs, setup)
         if (!instance) {
           throw new Error(this.$t('message.storage.service.setup.instance.not.found'))
@@ -2396,12 +2409,19 @@ export default {
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.protocol.running', setup.name, 0)
         await this.enableSelectedProtocols(instance, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resources.running', setup.name, 0)
+        this.observeSetupStage(id, 'files')
         const fileSetup = await this.createInitialFileServices(instance, sharedfs, setup)
         if (fileSetup.smbShareId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, smbApplied: true })
+        this.observeSetupStage(id, 'block')
         const blockSetup = await this.createInitialBlockServices(instance, sharedfs, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.verify.running', setup.name, 0)
+        this.observeSetupStage(id, 'checking')
         await this.verifyInitialStorageServiceSetup(instance, { ...fileSetup, ...blockSetup }, setup)
+        this.observeSetupStage(id, 'verified')
         this.notifyStorageServiceSetup(notificationKey, 'success', 'message.storage.service.setup.success', setup.name)
+      } catch (error) {
+        this.observeSetupStage(id, 'partial')
+        throw error
       } finally {
         this.form.smbadpassword = ''
         this.form.smblocalpassword = ''

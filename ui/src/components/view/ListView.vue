@@ -147,6 +147,7 @@
       <template v-else>
       <VpnPsk v-if="column.key === 'ipsecpsk' || column.dataIndex === 'ipsecpsk'" :value="text" masked-only />
       <SharedFSCapacitySummary v-else-if="$route.name === 'sharedfs' && column.key === 'capacity'" :resource="record" mode="list" />
+      <SharedFSSetupStatus v-else-if="$route.name === 'sharedfs' && column.key === 'setupstatus'" :resource="record" />
       <SharedFSBootRecoverySummary v-else-if="$route.name === 'sharedfs' && column.key === 'bootrecovery'" :resource="record" mode="list" />
       <span v-else-if="$route.name === 'snapshot' && column.key === 'copy'">{{ $t(record.copy?.role === 'Primary' ? 'label.primary.storage' : record.copy?.role === 'Image' ? 'label.secondary.storage' : 'label.unknown') }}</span>
       <span v-else-if="$route.name === 'snapshot' && column.key === 'datastorename'">{{ record.datastorename || $t('message.snapshot.search.store.unavailable') }}</span>
@@ -1537,6 +1538,7 @@ import { FileTextOutlined } from '@ant-design/icons-vue'
 import { Empty, Tooltip } from 'ant-design-vue'
 import scrollActivity, { tableScrollSelector } from '@/utils/scrollActivity'
 import SharedFSCapacitySummary from '@/views/storage/SharedFSCapacitySummary.vue'
+import SharedFSSetupStatus from '@/views/storage/SharedFSSetupStatus.vue'
 import SharedFSBootRecoverySummary from '@/views/storage/SharedFSBootRecoverySummary.vue'
 
 import { observationKey, observationTone } from '@/utils/vmObservation'
@@ -1597,6 +1599,7 @@ export default {
     AsnListCell,
     BackupProgress,
     SharedFSCapacitySummary,
+    SharedFSSetupStatus,
     SharedFSBootRecoverySummary,
     LinkedDiskOffering,
     AffinityGroupPolicy,
