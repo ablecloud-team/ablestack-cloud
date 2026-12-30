@@ -10,11 +10,11 @@
 <script>
 export default {
   props: { resource: { type: Object, required: true } },
-  data () { return { info: null } },
+  data () { return { info: null, expiry: null, now: Date.now() } },
   computed: {
     stage () {
       if (!this.info || this.resource.state !== 'Ready') return 'unknown'
-      if (Date.now() - this.info.at > 300000 && ['files', 'block', 'checking', 'protocol'].includes(this.info.stage)) return 'unknown'
+      if (this.now - this.info.at >= 300000 && ['files', 'block', 'checking', 'protocol'].includes(this.info.stage)) return 'unknown'
       return this.info.stage
     }
   },
@@ -24,6 +24,7 @@ export default {
     window.addEventListener('storage', this.read)
   },
   beforeUnmount () {
+    clearTimeout(this.expiry)
     window.removeEventListener('sharedfs-setup', this.read)
     window.removeEventListener('storage', this.read)
   },
@@ -31,9 +32,15 @@ export default {
     read (event) {
       const key = 'sharedfs.setup.' + this.resource.id
       if (event?.key && event.key !== key) return
+      clearTimeout(this.expiry)
+      this.now = Date.now()
       try {
         const info = JSON.parse(localStorage.getItem(key))
-        this.info = info?.at && Date.now() - info.at < 86400000 ? info : null
+        this.info = Number.isFinite(info?.at) && info.at <= this.now && this.now - info.at < 86400000 ? info : null
+        if (this.info) {
+          const age = this.now - info.at
+          this.expiry = setTimeout(() => this.read(), (age < 300000 ? 300000 : 86400000) - age)
+        }
         if (info && !this.info) localStorage.removeItem(key)
       } catch (_) { this.info = null }
     }
