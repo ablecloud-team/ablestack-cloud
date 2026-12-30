@@ -1,4 +1,5 @@
 {
+  "message.sharedfs.volume.block.owner": "Reserved for {owner}. Select a file volume.",
   "sharedfs.plan.drain": "Finish writes and unmount on the affected clients. Log out or disconnect block devices, then recheck. Confirmation does not disconnect sessions.",
   "sharedfs.plan.noDowngrade": "Cannot confirm the requested authentication. Stopped without removing authentication. Refresh runtime details or choose a supported environment.",
   "sharedfs.plan.unknown": "Authentication support is unknown. Refresh runtime details. NQN restrictions do not provide password authentication.",

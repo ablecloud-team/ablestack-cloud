@@ -1617,8 +1617,9 @@ class="storage-service-inline-alert"
                 :loading="volumeLoading"
                 show-search
                 optionFilterProp="label">
-                <a-select-option v-for="volume in currentBackingVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
+                <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -1964,8 +1965,9 @@ class="storage-service-inline-alert"
                 :loading="volumeLoading"
                 show-search
                 optionFilterProp="label">
-                <a-select-option v-for="volume in currentBackingVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
+                <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedSmbCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -2168,6 +2170,7 @@ class="storage-action-alert"
               <a-select v-model:value="forms.iscsiTarget.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editIscsiTarget'">
                 <a-select-option v-for="volume in currentIscsiBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -2330,6 +2333,7 @@ class="storage-action-alert"
               <a-select v-model:value="forms.nvmeNamespace.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editNvmeNamespace'">
                 <a-select-option v-for="volume in currentNvmeBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -3291,14 +3295,14 @@ export default {
       if (!selected) {
         return null
       }
-      return this.currentBackingVolumes.find(volume => String(volume.id) === selected || String(volume.uuid) === selected) || null
+      return this.currentBackingVolumes.find(volume => !this.blockVolumeOwner(volume) && (String(volume.id) === selected || String(volume.uuid) === selected)) || null
     },
     selectedSmbCurrentBackingVolume () {
       const selected = String(this.forms.smbShare.volumeid || '')
       if (!selected) {
         return null
       }
-      return this.currentBackingVolumes.find(volume => String(volume.id) === selected || String(volume.uuid) === selected) || null
+      return this.currentBackingVolumes.find(volume => !this.blockVolumeOwner(volume) && (String(volume.id) === selected || String(volume.uuid) === selected)) || null
     },
     selectedIscsiCurrentBackingVolume () {
       const selected = String(this.forms.iscsiTarget.volumeid || '')
@@ -7089,8 +7093,15 @@ export default {
         this.forms.nvmeNamespace.storageid = this.filteredNvmeNewVolumeStoragePools[0]?.id || ''
       }
     },
+    blockVolumeOwner (volume) {
+      const matches = row => [row.volumeid, row.volumeId, row.volumeuuid, row.volumeUuid]
+        .some(value => value && [volume.id, volume.uuid].filter(Boolean).some(id => String(id) === String(value)))
+      if (this.storageService.iscsiTargets.some(matches)) return 'iSCSI'
+      if (this.storageService.nvmeNamespaces.some(matches)) return 'NVMe'
+      return ''
+    },
     defaultCurrentBackingVolumeId () {
-      if (this.currentBackingVolumes.length === 1) {
+      if (this.currentBackingVolumes.length === 1 && !this.blockVolumeOwner(this.currentBackingVolumes[0])) {
         return this.currentBackingVolumes[0].id
       }
       return ''
