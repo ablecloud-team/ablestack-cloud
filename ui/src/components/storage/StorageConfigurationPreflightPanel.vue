@@ -14,7 +14,7 @@ show-icon
       <a-descriptions-item v-if="report.impact?.connections !== undefined" :label="$t('label.storage.preflight.connections')">{{ report.impact.connections }} TCP</a-descriptions-item>
     </a-descriptions>
     <div v-for="(check, index) in report.checks" :key="index" class="check">
-      <a-tag :color="check.blocking ? 'red' : check.severity === 'WARNING' ? 'orange' : 'green'">{{ check.code === 'DRAIN_REQUIRED' && report.impact?.method === 'NFS_CLIENT_RELOAD' ? $t('label.storage.nfs.client.online.check') : check.code }}</a-tag>
+      <a-tag :color="check.blocking ? 'red' : check.severity === 'WARNING' ? 'orange' : 'green'">{{ check.code === 'DRAIN_REQUIRED' && !check.blocking && (report.impact?.method === 'NFS_CLIENT_RELOAD' || ['ONLINE', 'ONLINE_RELOAD'].includes(report.impact?.class)) ? $t('label.storage.nfs.client.online.check') : check.code }}</a-tag>
       <span v-if="check.message" class="check-message">{{ check.httpstatus ? 'HTTP ' + check.httpstatus + ' · ' : '' }}{{ check.message }}</span>
       <span v-if="policyBlockMessage(check) && policyBlockMessage(check) !== check.message" class="check-message">{{ policyBlockMessage(check) }}</span>
       <code v-if="['SMB_PARENT_TRAVERSAL_DENIED', 'SMB_RUNTIME_BINDING_TRAVERSAL_DENIED'].includes(check.code) && check.path" class="check-message">{{ check.path }}</code>
