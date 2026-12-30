@@ -2452,6 +2452,23 @@ class RuntimeAdapter:
             if operation.startswith("iscsi"):
                 from rtslib_fb import RTSRoot
                 actual = {target.wwn: target for target in RTSRoot().targets}
+                scope = (load(self.payload_path, {}).get("preflight") or {}).get("iscsidrain")
+                if scope:
+                    # LIO ACLs belong to the IQN, even for targets sharing several LUNs.
+                    iqn = scope["target"]
+                    inactive = ("Disabled", "Destroyed", "Error")
+                    group = [row for row in value.get("targets", []) if row.get("targetName") == iqn
+                             and row.get("state") not in inactive]
+                    if not group and iqn in actual:
+                        raise Rejected("ISCSI_TARGET_STILL_PRESENT")
+                    if group and iqn in actual:
+                        expected = {rule["principal"] for row in group for rule in row.get("acls", [])
+                                    if rule.get("state") not in inactive}
+                        groups = list(actual[iqn].tpgs)
+                        if len(groups) != 1 or expected != {acl.node_wwn for acl in groups[0].node_acls}:
+                            raise Rejected("ISCSI_ACL_SET_MISMATCH")
+                        if {int(row.get("lunOrNamespace") or 0) for row in group} != {lun.lun for lun in groups[0].luns}:
+                            raise Rejected("ISCSI_LUN_SET_MISMATCH")
                 for target in value.get("targets", []):
                     iqn = target.get("targetName")
                     if not iqn or target.get("state") in ("Disabled", "Destroyed", "Error"):
