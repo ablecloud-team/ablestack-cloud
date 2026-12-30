@@ -224,4 +224,27 @@ public class VolumeResizeJournalTest {
         assertEquals(Long.valueOf(200), journal.active(2).observed);
         assertEquals(100, usage());
     }
+
+    @Test
+    public void accountingAndOfferingCommitTogetherWithTheCloudTransaction() throws Exception {
+        Entry verified = journal.verified(journal.verifyOnly(journal.dispatch(start()), 3, "image", 200), "{}");
+        VolumeResizeJournal.Accounting account = (tx, op) -> tx.createStatement().executeUpdate("UPDATE usage_test SET bytes=bytes+100");
+        assertThrows(SQLException.class, () -> journal.finishInTransaction(db, verified, account, account));
+        try (Connection tx = open()) {
+            tx.setAutoCommit(false);
+            assertThrows(SQLException.class, () -> journal.finishInTransaction(tx, verified, account, (conn, op) -> {
+                throw new SQLException("transaction interrupted");
+            }));
+            tx.rollback();
+            assertEquals(100L, usage());
+            assertEquals(Phase.VERIFIED, journal.active(2).phase);
+            journal.finishInTransaction(tx, verified, account, (conn, op) -> assertEquals(Phase.ACCOUNTED, op.phase));
+            tx.commit();
+            assertEquals(200L, usage());
+            assertNull(journal.active(2));
+            assertThrows(SQLException.class, () -> journal.finishInTransaction(tx, verified, account, account));
+            tx.rollback();
+            assertEquals(200L, usage());
+        }
+    }
 }

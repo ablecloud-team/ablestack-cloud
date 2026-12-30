@@ -225,35 +225,52 @@ final class VolumeResizeJournal {
     }
 
     private Entry advance(Entry entry, Phase next, Long bytes, String evidence, String reason, Accounting action) throws SQLException {
-        boolean terminal = next == Phase.COMPLETED || next == Phase.CANCELLED;
         try (Connection tx = connections.open()) {
             tx.setAutoCommit(false);
-            try (PreparedStatement update = tx.prepareStatement("UPDATE volume_resize_operation SET phase=?,"
-                    + "active_volume_id=?,observed_bytes=?,evidence_json=?,reason=?,revision=revision+1,attempt=attempt+?,"
-                    + "updated=CURRENT_TIMESTAMP(3) WHERE operation_id=? AND revision=? AND phase=? AND attempt=?")) {
-                update.setString(1, next.name());
-                update.setObject(2, terminal ? null : entry.volumeId);
-                update.setObject(3, bytes);
-                update.setString(4, evidence);
-                update.setString(5, reason);
-                update.setInt(6, next == Phase.DISPATCHED || next == Phase.VERIFYING ? 1 : 0);
-                update.setString(7, entry.id.toString());
-                update.setLong(8, entry.revision);
-                update.setString(9, entry.phase.name());
-                update.setLong(10, entry.attempt);
-                if (update.executeUpdate() != 1) {
-                    throw new SQLException("STALE_RESIZE_ATTEMPT");
-                }
-                if (action != null) {
-                    action.apply(tx, entry);
-                }
-                Entry result = lookup(tx, "operation_id", entry.id.toString());
+            try {
+                Entry result = update(tx, entry, next, bytes, evidence, reason, action);
                 tx.commit();
                 return result;
             } catch (SQLException | RuntimeException e) {
                 tx.rollback();
                 throw e;
             }
+        }
+    }
+
+    // Use the caller's Cloud transaction so DAO changes and the durable completion fence commit together.
+    void finishInTransaction(Connection tx, Entry entry, Accounting accounting, Accounting offering) throws SQLException {
+        require(entry, Phase.VERIFIED);
+        if (tx.getAutoCommit()) {
+            throw new SQLException("Volume accounting requires an active transaction");
+        }
+        Entry accounted = update(tx, entry, Phase.ACCOUNTED, entry.observed, entry.evidence, null, accounting);
+        update(tx, accounted, Phase.COMPLETED, entry.observed, entry.evidence, null, offering);
+    }
+
+    private Entry update(Connection tx, Entry entry, Phase next, Long bytes, String evidence, String reason,
+                         Accounting action) throws SQLException {
+        boolean terminal = next == Phase.COMPLETED || next == Phase.CANCELLED;
+        try (PreparedStatement update = tx.prepareStatement("UPDATE volume_resize_operation SET phase=?,"
+                + "active_volume_id=?,observed_bytes=?,evidence_json=?,reason=?,revision=revision+1,attempt=attempt+?,"
+                + "updated=CURRENT_TIMESTAMP(3) WHERE operation_id=? AND revision=? AND phase=? AND attempt=?")) {
+            update.setString(1, next.name());
+            update.setObject(2, terminal ? null : entry.volumeId);
+            update.setObject(3, bytes);
+            update.setString(4, evidence);
+            update.setString(5, reason);
+            update.setInt(6, next == Phase.DISPATCHED || next == Phase.VERIFYING ? 1 : 0);
+            update.setString(7, entry.id.toString());
+            update.setLong(8, entry.revision);
+            update.setString(9, entry.phase.name());
+            update.setLong(10, entry.attempt);
+            if (update.executeUpdate() != 1) {
+                throw new SQLException("STALE_RESIZE_ATTEMPT");
+            }
+            if (action != null) {
+                action.apply(tx, entry);
+            }
+            return lookup(tx, "operation_id", entry.id.toString());
         }
     }
 }

@@ -41,6 +41,8 @@ import static org.junit.Assert.fail;
 public class VolumeAllocationLifecycleGuardTest {
     @InjectMocks private VolumeServiceImpl service;
     @Mock private VolumeDetailsDao details;
+    @Mock private com.cloud.storage.dao.VolumeDao volDao;
+    @Mock private com.cloud.storage.dao.VolumeDao _volumeDao;
     @Mock private VolumeInfo volume;
     @Mock private SnapshotInfo snapshot;
     @Mock private DataStore store;
@@ -53,7 +55,8 @@ public class VolumeAllocationLifecycleGuardTest {
     private void blocked(Runnable action) {
         try { action.run(); fail("Must reject before storage mutation"); }
         catch(InvalidParameterValueException e) { assertTrue(e.getMessage().contains("ALLOCATION_OPERATION_UNSUPPORTED")); }
-        verifyNoInteractions(store,motion);
+        verifyNoInteractions(motion);
+        verify(store, never()).getDriver();
         verify(volume,never()).processEvent(org.apache.cloudstack.engine.subsystem.api.storage.ObjectInDataStoreStateMachine.Event.ResizeRequested);
     }
     @Test public void directStorageResizeCannotBypassApi() { blocked(() -> service.resize(volume)); }

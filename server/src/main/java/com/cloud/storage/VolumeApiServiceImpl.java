@@ -1390,7 +1390,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         validateAllocationMutationSize(volume.getId(), target == null ? null : target.getId(), currentSize, newSize);
     }
 
-    private void validateAllocationMutationSize(long volumeId, Long newDiskOfferingId, long expectedSize, long newSize) {
+    private VolumeExpansion expansion() {
+        return new VolumeExpansion(_agentMgr, resizePoolHosts, _hostDao, resizeJournal);
+    }
+
+    private VolumeAllocationResizePlan validateAllocationMutationSize(long volumeId, Long newDiskOfferingId, long expectedSize, long newSize) {
         validateAllocationMutation(volumeId, newDiskOfferingId, "metadata-only change");
         VolumeVO current = _volsDao.findById(volumeId);
         Map<String, String> details = _volsDetailsDao.listDetailsKeyPairs(volumeId);
@@ -1401,9 +1405,12 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             StoragePoolVO pool = newSize > expectedSize && current.getPoolId() != null ? _storagePoolDao.findById(current.getPoolId()) : null;
             VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current, details, newDiskOfferingId, newSize,
                     pool == null ? null : VolumeAllocationPolicy.executionBackend(pool.getPoolType()));
-            // No physical expansion until a qualified host advertises support for this exact plan.
-            plan.requireCapability(VolumeAllocationResizePlan.Mode.UNKNOWN, java.util.Collections.emptySet());
+            if (plan.action == VolumeAllocationResizePlan.Action.EXPAND) {
+                expansion().select(plan, pool, current, current.getInstanceId() == null ? null : _userVmDao.findById(current.getInstanceId()));
+            }
+            return plan;
         }
+        return null;
     }
 
     @Override
@@ -1805,6 +1812,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
     private AsyncCallFuture<VolumeApiResult> resizeWithAllocationGuard(VolumeService service, VolumeInfo volume) {
         if (!VolumeAllocationLifecycle.intent(_volsDetailsDao.listDetailsKeyPairs(volume.getId())).isEmpty()) {
             ResizeVolumePayload payload = (ResizeVolumePayload) volume.getpayload();
+            if (!Objects.equals(volume.getSize(), payload.newSize)) {
+                throw new InvalidParameterValueException("Explicit expansion requires a verified worker");
+            }
             validateAllocationMutationSize(volume.getId(), payload.newDiskOfferingId, volume.getSize(), payload.newSize);
             AsyncCallFuture<VolumeApiResult> future = new AsyncCallFuture<>();
             future.complete(new VolumeApiResult(volume));
@@ -1824,9 +1834,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
 
     private VolumeVO orchestrateResizeVolumeUnderDrGuard(long volumeId, long currentSize, long newSize, Long newMinIops, Long newMaxIops, Integer newHypervisorSnapshotReserve, Long newDiskOfferingId,
                                              boolean shrinkOk) {
-        validateAllocationMutationSize(volumeId, newDiskOfferingId, currentSize, newSize);
+        VolumeAllocationResizePlan plan = validateAllocationMutationSize(volumeId, newDiskOfferingId, currentSize, newSize);
         VolumeVO volume = _volsDao.findById(volumeId);
-        UserVmVO userVm = _userVmDao.findById(volume.getInstanceId());
+        UserVmVO userVm = volume.getInstanceId() == null ? null : _userVmDao.findById(volume.getInstanceId());
         StoragePoolVO storagePool = _storagePoolDao.findById(volume.getPoolId());
         Long currentDiskOfferingId = volume.getDiskOfferingId();
         boolean isManaged = storagePool.isManaged();
@@ -1886,6 +1896,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
 
         try {
             VolumeInfo vol = volFactory.getVolume(volume.getId());
+            if (plan != null && plan.action == VolumeAllocationResizePlan.Action.EXPAND) {
+                return executeExplicitExpansion(plan, volume, vol, storagePool, userVm, payload);
+            }
             vol.addPayload(payload);
 
             // this call to resize has a different impact depending on whether the
@@ -1923,52 +1936,106 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                 }
             }
 
-            volume = _volsDao.findById(volumeId);
-            if (newDiskOfferingId != null) {
-                volume.setDiskOfferingId(newDiskOfferingId);
-                _volumeMgr.saveVolumeDetails(newDiskOfferingId, volume.getId());
-            }
-
-            if (newMinIops != null) {
-                volume.setMinIops(newMinIops);
-            }
-
-            if (newMaxIops != null) {
-                volume.setMaxIops(newMaxIops);
-            }
-
-            // Update size if volume has same size as before, else it is already updated
-            if (currentSize == volume.getSize() && currentSize != newSize) {
-                volume.setSize(newSize);
-            } else if (volume.getSize() != newSize) {
-                // consider the updated size as the new size
-                newSize = volume.getSize();
-            }
-
-            _volsDao.update(volume.getId(), volume);
-            if (Volume.Type.ROOT.equals(volume.getVolumeType()) && userVm != null) {
-                VMInstanceDetailVO vmInstanceDetailVO = vmInstanceDetailsDao.findDetail(userVm.getId(), VmDetailConstants.ROOT_DISK_SIZE);
-                if (vmInstanceDetailVO != null) {
-                    vmInstanceDetailVO.setValue(String.valueOf(newSize/ GiB_TO_BYTES));
-                    vmInstanceDetailsDao.update(vmInstanceDetailVO.getId(), vmInstanceDetailVO);
-                } else {
-                    VMInstanceDetailVO detailVO = new VMInstanceDetailVO(userVm.getId(), VmDetailConstants.ROOT_DISK_SIZE, String.valueOf(newSize/ GiB_TO_BYTES), true);
-                    vmInstanceDetailsDao.persist(detailVO);
-                }
-            }
-
-            /* Update resource count for the account on primary storage resource */
-            DiskOffering diskOffering = _diskOfferingDao.findByIdIncludingRemoved(volume.getDiskOfferingId());
-            DiskOffering currentDiskOffering = _diskOfferingDao.findByIdIncludingRemoved(currentDiskOfferingId);
-            _resourceLimitMgr.updateVolumeResourceCountForDiskOfferingChange(volume.getAccountId(), volume.isDisplayVolume(), currentSize, newSize, currentDiskOffering, diskOffering);
-
-            UsageEventUtils.publishUsageEvent(EventTypes.EVENT_VOLUME_RESIZE, volume.getAccountId(), volume.getDataCenterId(), volume.getId(), volume.getName(),
-                    volume.getDiskOfferingId(), volume.getTemplateId(), volume.getSize(), Volume.class.getName(), volume.getUuid());
-
-            return volume;
+            return applyResizeMetadata(volumeId, currentSize, newSize, currentDiskOfferingId, userVm, payload, false);
         } catch (Exception e) {
             throw new CloudRuntimeException(String.format("Failed to resize volume operation of volume UUID: [%s] due to - %s", volume.getUuid(), e.getMessage()), e);
         }
+    }
+
+    private VolumeVO executeExplicitExpansion(VolumeAllocationResizePlan plan, VolumeVO original, VolumeInfo vol,
+                                              StoragePoolVO pool, UserVmVO vm, ResizeVolumePayload payload) throws Exception {
+        AsyncJobExecutionContext context = AsyncJobExecutionContext.getCurrent();
+        if (context == null || context.getJob() == null || context.getJob().getUuid() == null) {
+            throw new InvalidParameterValueException("ALLOCATION_RESIZE_JOB_REQUIRED");
+        }
+        UUID job = UUID.fromString(context.getJob().getUuid());
+        try (var lease = SharedVolumeReferences.lock(_volsDao, plan.volumeId)) {
+            SharedVolumeReferences.requireMutable(_volsDao, plan.volumeId);
+            VolumeVO fresh = _volsDao.findById(plan.volumeId);
+            if (fresh == null || !Objects.equals(fresh.getPoolId(), plan.poolId) || fresh.getSize() != plan.currentBytes
+                    || !Objects.equals(fresh.getDiskOfferingId(), plan.currentOfferingId)
+                    || !Objects.equals(fresh.getPath(), original.getPath()) || !Objects.equals(fresh.getInstanceId(), original.getInstanceId())
+                    || fresh.getState() != Volume.State.Ready || pool.isManaged() || vol.getKvdoEnable()) {
+                throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
+            }
+            var pending = resizeJournal.active(plan.volumeId);
+            if (pending != null) {
+                throw new InvalidParameterValueException("RESIZE_ALREADY_REQUESTED: " + pending.id);
+            }
+            String claim = isMeasuredStoragePool(pool) ? reserveVolumeCapacity("storage/volume/" + plan.volumeId
+                    + "/expand/" + job, pool, plan.extensionBytes()) : null;
+            try {
+                String request = new Gson().toJson(new Long[]{plan.currentOfferingId, plan.targetOfferingId,
+                        payload.newMinIops, payload.newMaxIops});
+                var verified = expansion().execute(job, plan, pool, vol, vm, volService, request);
+                return Transaction.execute((TransactionCallbackWithException<VolumeVO, Exception>) status -> {
+                    var tx = com.cloud.utils.db.TransactionLegacy.currentTxn().getConnection();
+                    resizeJournal.finishInTransaction(tx, verified, (connection, record) -> {
+                        vol.processEvent(org.apache.cloudstack.engine.subsystem.api.storage.ObjectInDataStoreStateMachine.Event.OperationSucceeded);
+                        _volsDetailsDao.addDetail(plan.volumeId, "volume.lastresize", record.evidence, false);
+                    }, (connection, record) -> applyResizeMetadata(plan.volumeId, plan.currentBytes, plan.targetBytes,
+                            plan.currentOfferingId, vm, payload, true));
+                    return _volsDao.findById(plan.volumeId);
+                });
+            } finally {
+                completeVolumeCapacity(claim);
+            }
+        }
+    }
+
+    private VolumeVO applyResizeMetadata(long volumeId, long currentSize, long newSize, Long currentDiskOfferingId,
+                                         UserVmVO userVm, ResizeVolumePayload payload, boolean verifiedExpansion) {
+        Long newDiskOfferingId = payload.newDiskOfferingId;
+        Long newMinIops = payload.newMinIops;
+        Long newMaxIops = payload.newMaxIops;
+        VolumeVO volume = _volsDao.findById(volumeId);
+        if (verifiedExpansion && (volume.getSize() != currentSize || !Objects.equals(volume.getDiskOfferingId(), currentDiskOfferingId))) {
+            throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
+        }
+        if (newDiskOfferingId != null) {
+            volume.setDiskOfferingId(newDiskOfferingId);
+            _volumeMgr.saveVolumeDetails(newDiskOfferingId, volume.getId());
+        }
+
+        if (newMinIops != null) {
+            volume.setMinIops(newMinIops);
+        }
+
+        if (newMaxIops != null) {
+            volume.setMaxIops(newMaxIops);
+        }
+
+        // Update size if volume has same size as before, else it is already updated
+        if (currentSize == volume.getSize() && currentSize != newSize) {
+            volume.setSize(newSize);
+        } else if (volume.getSize() != newSize) {
+            // consider the updated size as the new size
+            newSize = volume.getSize();
+        }
+
+        if (!_volsDao.update(volume.getId(), volume) && verifiedExpansion) {
+            throw new CloudRuntimeException("Failed to persist expanded volume");
+        }
+        if (Volume.Type.ROOT.equals(volume.getVolumeType()) && userVm != null) {
+            VMInstanceDetailVO vmInstanceDetailVO = vmInstanceDetailsDao.findDetail(userVm.getId(), VmDetailConstants.ROOT_DISK_SIZE);
+            if (vmInstanceDetailVO != null) {
+                vmInstanceDetailVO.setValue(String.valueOf(newSize/ GiB_TO_BYTES));
+                vmInstanceDetailsDao.update(vmInstanceDetailVO.getId(), vmInstanceDetailVO);
+            } else {
+                VMInstanceDetailVO detailVO = new VMInstanceDetailVO(userVm.getId(), VmDetailConstants.ROOT_DISK_SIZE, String.valueOf(newSize/ GiB_TO_BYTES), true);
+                vmInstanceDetailsDao.persist(detailVO);
+            }
+        }
+
+        /* Update resource count for the account on primary storage resource */
+        DiskOffering diskOffering = _diskOfferingDao.findByIdIncludingRemoved(volume.getDiskOfferingId());
+        DiskOffering currentDiskOffering = _diskOfferingDao.findByIdIncludingRemoved(currentDiskOfferingId);
+        _resourceLimitMgr.updateVolumeResourceCountForDiskOfferingChange(volume.getAccountId(), volume.isDisplayVolume(), currentSize, newSize, currentDiskOffering, diskOffering);
+
+        UsageEventUtils.publishUsageEvent(EventTypes.EVENT_VOLUME_RESIZE, volume.getAccountId(), volume.getDataCenterId(), volume.getId(), volume.getName(),
+                volume.getDiskOfferingId(), volume.getTemplateId(), volume.getSize(), Volume.class.getName(), volume.getUuid());
+
+        return volume;
     }
 
     @DB
