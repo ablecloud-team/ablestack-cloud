@@ -41,6 +41,14 @@ public final class LocalVolumeAllocation extends Gfs2VolumeAllocation {
     }
 
     @Override
+    public AutoCloseable reserveLive(KVMStoragePool pool, long bytes, boolean thick) throws IOException {
+        Path directory = root(pool);
+        long device = (long) Files.getAttribute(directory, "unix:dev");
+        reserve(device, Files.getFileStore(directory).getUsableSpace(), bytes);
+        return () -> release(device, bytes);
+    }
+
+    @Override
     public void expandOffline(KVMStoragePool pool, com.cloud.agent.api.storage.ExpandVolumeCommand cmd) throws IOException {
         Path directory = root(pool);
         long device = (long) Files.getAttribute(directory, "unix:dev");
