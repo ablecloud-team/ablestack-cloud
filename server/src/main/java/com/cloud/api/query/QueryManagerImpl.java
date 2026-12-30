@@ -576,6 +576,9 @@ public class QueryManagerImpl extends MutualExclusiveIdsManagerBase implements Q
     VolumeDao volumeDao;
 
     @Inject
+    com.cloud.storage.dao.VolumeDetailsDao resizeDetailsDao;
+
+    @Inject
     org.apache.cloudstack.kms.KMSManager kmsManager;
 
     @Inject
@@ -4136,6 +4139,19 @@ public class QueryManagerImpl extends MutualExclusiveIdsManagerBase implements Q
         Pair<List<DiskOfferingJoinVO>, Integer> result = searchForDiskOfferingsInternal(cmd);
         ListResponse<DiskOfferingResponse> response = new ListResponse<>();
         List<DiskOfferingResponse> offeringResponses = ViewResponseHelper.createDiskOfferingResponses(cmd.getVirtualMachineId(), result.first());
+        if (cmd.getVolumeId() != null) {
+            var ids = new java.util.HashMap<String, Long>();
+            result.first().forEach(row -> ids.put(row.getUuid(), row.getId()));
+            for (var item : offeringResponses) {
+                Long id = ids.get(item.getId());
+                if (id != null) {
+                    String reason = volumeApiService.offeringCompatibility(cmd.getVolumeId(), id);
+                    if (reason != null) {
+                        item.setResizeCompatibility(reason);
+                    }
+                }
+            }
+        }
         response.setResponses(offeringResponses, result.second());
         return response;
     }
@@ -4147,7 +4163,7 @@ public class QueryManagerImpl extends MutualExclusiveIdsManagerBase implements Q
         Long[] idArray = diskOfferingIdPage.first().toArray(new Long[0]);
         String[] requiredTagsArray = diskOfferingIdPage.third();
 
-        if (count == 0) {
+        if (count == 0 || idArray.length == 0) {
             return new Pair<>(new ArrayList<>(), count);
         }
 
@@ -4295,6 +4311,8 @@ public class QueryManagerImpl extends MutualExclusiveIdsManagerBase implements Q
             if (volume == null) {
                 throw new InvalidParameterValueException(String.format("Unable to find a volume with specified id %s", volumeId));
             }
+            accountMgr.checkAccess(account, null, true, volume);
+            searchFilter.addOrderBy(DiskOfferingVO.class, "id", true);
             currentDiskOffering = _diskOfferingDao.findByIdIncludingRemoved(volume.getDiskOfferingId());
             if (!currentDiskOffering.isComputeOnly() && currentDiskOffering.getDiskSizeStrictness()) {
                 diskOfferingSearch.and().op("diskSize", diskOfferingSearch.entity().getDiskSize(), Op.EQ);
@@ -4391,7 +4409,10 @@ public class QueryManagerImpl extends MutualExclusiveIdsManagerBase implements Q
         String[] requiredTagsArray = new String[0];
         if (CollectionUtils.isNotEmpty(uniquePairs.first()) && VolumeApiServiceImpl.MatchStoragePoolTagsWithDiskOffering.valueIn(zoneId)) {
             if (volumeId != null) {
-                requiredTagsArray = currentDiskOffering.getTagsArray();
+                // Explicit policy candidates carry a reason instead of being lost after pagination.
+                if (com.cloud.storage.VolumeAllocationLifecycle.intent(resizeDetailsDao.listDetailsKeyPairs(volumeId)).isEmpty()) {
+                    requiredTagsArray = currentDiskOffering.getTagsArray();
+                }
             } else if (storagePoolId != null) {
                 requiredTagsArray = _storageTagDao.getStoragePoolTags(storagePoolId).toArray(new String[0]);
             }

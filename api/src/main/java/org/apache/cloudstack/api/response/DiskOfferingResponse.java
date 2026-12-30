@@ -431,4 +431,19 @@ public class DiskOfferingResponse extends BaseResponseWithAnnotations {
     public void setSuitableForVm(Boolean suitableForVm) {
         this.suitableForVm = suitableForVm;
     }
+
+    @SerializedName("resizecompatible") @Param(description = "Compatible with the given volume's policy and placement")
+    private Boolean resizeCompatible;
+
+    @SerializedName("resizereason") @Param(description = "Incompatibility reason for this volume")
+    private String resizeReason;
+
+    public boolean isResizeCompatible() {
+        return Boolean.TRUE.equals(resizeCompatible);
+    }
+
+    public void setResizeCompatibility(String reason) {
+        resizeCompatible = "COMPATIBLE".equals(reason);
+        resizeReason = reason;
+    }
 }

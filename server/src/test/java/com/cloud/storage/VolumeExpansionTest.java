@@ -146,4 +146,19 @@ public class VolumeExpansionTest {
         expansion.verifyPeers(probe, 2L, "id");
         verifyNoInteractions(storage, journal);
     }
+    @Test
+    public void modeQueryIsReadOnlyAndRefreshesWorkerContract() {
+        assertEquals(java.util.Set.of(VolumeAllocationResizePlan.Mode.OFFLINE), expansion.modes(plan, pool, volume, null));
+        doReturn(null).when(agents).easySend(eq(3L), any(GetVolumeAllocationCapabilitiesCommand.class));
+        assertEquals("RESIZE_AGENT_UNAVAILABLE", assertThrows(InvalidParameterValueException.class,
+                () -> expansion.select(plan, pool, volume, null)).getMessage());
+        var old = mock(GetVolumeAllocationCapabilitiesAnswer.class);
+        when(old.getResult()).thenReturn(true);
+        when(old.getContractVersion()).thenReturn(0);
+        doReturn(old).when(agents).easySend(eq(3L), any(GetVolumeAllocationCapabilitiesCommand.class));
+        assertEquals("RESIZE_CAPABILITY_STALE", assertThrows(InvalidParameterValueException.class,
+                () -> expansion.modes(plan, pool, volume, null)).getMessage());
+        verify(agents, never()).easySend(anyLong(), any(ExpandVolumeCommand.class));
+        verifyNoInteractions(storage, journal);
+    }
 }

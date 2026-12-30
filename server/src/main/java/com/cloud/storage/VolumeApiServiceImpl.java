@@ -1375,6 +1375,155 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         return volumeVo;
     }
 
+    @Override
+    public String offeringCompatibility(long volumeId, long offeringId) {
+        var volume = _volsDao.findById(volumeId);
+        if (volume == null) {
+            throw new InvalidParameterValueException("No such volume");
+        }
+        _accountMgr.checkAccess(CallContext.current().getCallingAccount(), null, true, volume);
+        if (!explicit(volumeId)) {
+            return null;
+        }
+        try {
+            DiskOfferingVO source = _diskOfferingDao.findByIdIncludingRemoved(volume.getDiskOfferingId());
+            DiskOfferingVO target = _diskOfferingDao.findById(offeringId);
+            checkExplicitOffering(source, target, false);
+            if (target.getState() != DiskOffering.State.Active || source.getKvdoEnable() != target.getKvdoEnable()) {
+                return "ALLOCATION_OFFERING_INCOMPATIBLE";
+            }
+            _configMgr.checkDiskOfferingAccessForImport(_accountMgr.getActiveAccountById(volume.getAccountId()),
+                    target, _dcDao.findById(volume.getDataCenterId()));
+            validateAllocationMutation(volumeId, offeringId, "offering");
+            long bytes = explicitTargetBytes(volume.getSize(), target, null);
+            var pool = _storagePoolDao.findById(volume.getPoolId());
+            if (pool == null || !doesStoragePoolSupportDiskOfferingTags(pool, target.getTags())) {
+                return "ALLOCATION_POOL_INCOMPATIBLE";
+            }
+            if (source.getDiskSizeStrictness() && bytes != volume.getSize()) {
+                return "DISK_SIZE_STRICT";
+            }
+            if (bytes > volume.getSize()) {
+                var capability = getVolumeResizeCapabilities(volumeId, bytes >>> 30);
+                if (!capability.canresize) {
+                    return capability.reason;
+                }
+            }
+            return "COMPATIBLE";
+        } catch (InvalidParameterValueException e) {
+            return resizeReason(e);
+        } catch (RuntimeException e) {
+            return "ALLOCATION_OFFERING_UNAVAILABLE";
+        }
+    }
+
+    private static String resizeReason(RuntimeException error) {
+        String message = error.getMessage();
+        String code = message == null ? "" : message.split(":", 2)[0];
+        return code.matches("[A-Z][A-Z0-9_]{1,80}") ? code : "ALLOCATION_RESIZE_STATE_UNKNOWN";
+    }
+
+    @Override
+    public org.apache.cloudstack.api.response.VolumeResizeCapabilityResponse getVolumeResizeCapabilities(long volumeId, Long size) {
+        VolumeVO volume = _volsDao.findById(volumeId);
+        if (volume == null) {
+            throw new InvalidParameterValueException("No such volume");
+        }
+        _accountMgr.checkAccess(CallContext.current().getCallingAccount(), null, true, volume);
+        var result = new org.apache.cloudstack.api.response.VolumeResizeCapabilityResponse();
+        result.currentbytes = volume.getSize();
+        result.checkedat = java.time.Instant.now().toString();
+        var details = _volsDetailsDao.listDetailsKeyPairs(volumeId);
+        result.allocationformat = details.get(VolumeAllocationPolicy.FORMAT);
+        result.allocationpolicy = details.get(VolumeAllocationPolicy.POLICY);
+        result.qos = details.get("volume.offering.qos");
+        result.lastresize = details.get("volume.lastresize");
+        result.reason = "ALLOCATION_RESIZE_STATE_UNKNOWN";
+        try {
+            if (VolumeAllocationLifecycle.intent(details).isEmpty()) {
+                result.reason = "LEGACY";
+                return result;
+            }
+            var pool = volume.getPoolId() == null ? null : _storagePoolDao.findById(volume.getPoolId());
+            var vm = volume.getInstanceId() == null ? null : _userVmDao.findById(volume.getInstanceId());
+            if (pool == null || pool.getStatus() != StoragePoolStatus.Up || pool.isManaged() || volume.getState() != Volume.State.Ready
+                    || volume.getInstanceId() != null && (vm == null || vm.getState() != State.Running && vm.getState() != State.Stopped)) {
+                return result;
+            }
+            result.backend = VolumeAllocationPolicy.executionBackend(pool.getPoolType());
+            VolumeAllocationLifecycle.requireMetadataOnly(details, volume.getSize(), volume.getSize(),
+                    volume.getFormat() == null ? null : volume.getFormat().toString());
+            try {
+                ftctlLifecyclePolicy.checkVolumeOperation(volumeId, null, "resize");
+                DrVolumeOperationGuard.check(volumeId, null, Operation.RESIZE);
+                ablestackBackupOperationGuard.checkVolumeOperation(volume, "resize the volume");
+                SharedVolumeReferences.requireMutable(_volsDao, volumeId);
+                validateVolumeReadyStateAndHypervisorChecks(volume, volume.getSize(), volume.getSize());
+            } catch (RuntimeException restricted) {
+                result.reason = "VOLUME_PROTECTED_OR_BUSY";
+                return result;
+            }
+            var pending = resizeJournal.active(volumeId);
+            if (pending != null) {
+                result.recovery = pending.phase.name();
+                result.reason = "RESIZE_ALREADY_REQUESTED";
+                result.canchangeoffering = pending.phase == VolumeResizeJournal.Phase.ACCOUNTED;
+                return result;
+            }
+            var source = _diskOfferingDao.findByIdIncludingRemoved(volume.getDiskOfferingId());
+            if (source == null || source.getKvdoEnable()) {
+                return result;
+            }
+            boolean root = Volume.Type.ROOT.equals(volume.getVolumeType());
+            if (root && vm == null) {
+                return result;
+            }
+            var service = root ? _serviceOfferingDao.findById(vm.getServiceOfferingId()) : null;
+            result.canchangeoffering = !root || service != null && !service.getDiskOfferingStrictness();
+            if (!result.canchangeoffering) {
+                result.offeringreason = "ROOT_OFFERING_STRICT";
+            }
+            if (source.getDiskSizeStrictness() || root && isNotPossibleToResize(volume, source)) {
+                result.reason = "DISK_SIZE_STRICT";
+                return result;
+            }
+            if (size != null && source.isCustomized()) {
+                validateCustomDiskOfferingSizeRange(size);
+            }
+            long target = size == null ? Math.addExact(volume.getSize(), GiB_TO_BYTES) : VolumeAllocationResizePlan.bytesFromGiB(size);
+            if (target <= volume.getSize()) {
+                result.reason = "ALLOCATION_SIZE_INVALID";
+                return result;
+            }
+            var plan = new VolumeAllocationResizePlan(volume, details, null, target, result.backend);
+            var expansion = expansion();
+            var modes = expansion.modes(plan, pool, volume, vm);
+            result.online = modes.contains(VolumeAllocationResizePlan.Mode.ONLINE) && !root;
+            result.offline = modes.contains(VolumeAllocationResizePlan.Mode.OFFLINE);
+            boolean running = vm != null && vm.getState() == State.Running;
+            result.requiresstop = running && !result.online && result.offline;
+            if (running ? !result.online : !result.offline) {
+                result.reason = result.requiresstop ? "OFFLINE_RESIZE_REQUIRED" : "ALLOCATION_OPERATION_UNSUPPORTED";
+            } else if (vm != null && !_vmSnapshotDao.findByVm(vm.getId()).isEmpty()) {
+                result.reason = "VM_SNAPSHOT_EXISTS";
+            } else if (!checkPoolForResize(pool, volume.getSize(), target)) {
+                result.reason = "INSUFFICIENT_CAPACITY";
+            } else {
+                result.reason = null;
+                result.canresize = true;
+            }
+        } catch (java.sql.SQLException unavailable) {
+            result.reason = "RESIZE_JOURNAL_UNAVAILABLE";
+        } catch (RuntimeException unavailable) {
+            result.reason = resizeReason(unavailable);
+        } finally {
+            if (!result.canchangeoffering && result.offeringreason == null) {
+                result.offeringreason = result.reason;
+            }
+        }
+        return result;
+    }
+
     private boolean explicit(long volumeId) {
         return !VolumeAllocationLifecycle.intent(_volsDetailsDao.listDetailsKeyPairs(volumeId)).isEmpty();
     }
@@ -1429,7 +1578,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current, details, newDiskOfferingId, newSize,
                     pool == null ? null : VolumeAllocationPolicy.executionBackend(pool.getPoolType()));
             if (plan.action == VolumeAllocationResizePlan.Action.EXPAND) {
-                expansion().select(plan, pool, current, current.getInstanceId() == null ? null : _userVmDao.findById(current.getInstanceId()));
+                var attached = current.getInstanceId() == null ? null : _userVmDao.findById(current.getInstanceId());
+                if (current.getVolumeType() == Volume.Type.ROOT && attached != null && attached.getState() == State.Running) {
+                    throw new InvalidParameterValueException("OFFLINE_RESIZE_REQUIRED");
+                }
+                expansion().select(plan, pool, current, attached);
             }
             return plan;
         }

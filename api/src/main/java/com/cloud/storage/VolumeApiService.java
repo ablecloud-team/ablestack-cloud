@@ -46,6 +46,10 @@ import org.apache.cloudstack.api.response.GetUploadParamsResponse;
 import org.apache.cloudstack.framework.config.ConfigKey;
 
 public interface VolumeApiService {
+    org.apache.cloudstack.api.response.VolumeResizeCapabilityResponse getVolumeResizeCapabilities(long volumeId, Long size);
+
+    String offeringCompatibility(long volumeId, long offeringId);
+
 
     ConfigKey<Long> ConcurrentMigrationsThresholdPerDatastore = new ConfigKey<>("Advanced"
             , Long.class

@@ -55,6 +55,20 @@ final class VolumeExpansion {
     }
 
     long select(VolumeAllocationResizePlan plan, StoragePoolVO pool, Volume volume, VirtualMachine vm) {
+        Mode mode = vm != null && vm.getState() == VirtualMachine.State.Running ? Mode.ONLINE : Mode.OFFLINE;
+        var workers = workers(plan, pool, volume, vm);
+        if (!workers.containsKey(mode)) {
+            throw new InvalidParameterValueException(mode == Mode.ONLINE && workers.containsKey(Mode.OFFLINE)
+                    ? "OFFLINE_RESIZE_REQUIRED" : "ALLOCATION_OPERATION_UNSUPPORTED");
+        }
+        return workers.get(mode);
+    }
+
+    Set<Mode> modes(VolumeAllocationResizePlan plan, StoragePoolVO pool, Volume volume, VirtualMachine vm) {
+        return workers(plan, pool, volume, vm).keySet();
+    }
+
+    private java.util.Map<Mode, Long> workers(VolumeAllocationResizePlan plan, StoragePoolVO pool, Volume volume, VirtualMachine vm) {
         if (pool == null || pool.getStatus() != StoragePoolStatus.Up || pool.isManaged() || links == null
                 || pool.getId() != plan.poolId || volume.getState() != Volume.State.Ready
                 || volume.getPath() == null || volume.getPath().isBlank() || volume.getPassphraseId() != null
@@ -71,7 +85,9 @@ final class VolumeExpansion {
         if ("LOCAL".equals(plan.backend) && (owners.size() != 1 || pool.getScope() != ScopeType.HOST)) {
             throw new InvalidParameterValueException("ALLOCATION_RESIZE_LOCAL_OWNER_UNKNOWN");
         }
-        boolean offlineOnly = false;
+        var qualified = new java.util.EnumMap<Mode, Long>(Mode.class);
+        boolean unavailable = false;
+        boolean stale = false;
         for (StoragePoolHostVO link : owners) {
             if (online && !Objects.equals(vm.getHostId(), link.getHostId())) {
                 continue;
@@ -79,28 +95,34 @@ final class VolumeExpansion {
             var host = hosts.findById(link.getHostId());
             if (host == null || host.getStatus() != Status.Up || host.getHypervisorType() != HypervisorType.KVM
                     || host.getDataCenterId() != pool.getDataCenterId()) {
+                unavailable = true;
                 continue;
             }
             var query = new GetVolumeAllocationCapabilitiesCommand(pool.getUuid(), plan.format, "resize");
             var response = agents.easySend(host.getId(), query);
             if (!(response instanceof GetVolumeAllocationCapabilitiesAnswer) || !response.getResult()) {
+                unavailable = true;
                 continue;
             }
             var answer = (GetVolumeAllocationCapabilitiesAnswer) response;
             if (answer.getContractVersion() != 1 || !pool.getUuid().equals(answer.getPoolUuid())
                     || !plan.backend.equals(answer.getBackend()) || !plan.format.equals(answer.getFormat())
                     || !"resize".equals(answer.getOperation()) || answer.getMethods() == null) {
+                stale = true;
                 continue;
             }
             String key = plan.backend + "/" + plan.format + "/" + plan.policy + "/";
-            Mode mode = online ? Mode.ONLINE : Mode.OFFLINE;
-            if (ExpandVolumeCommand.CAPABILITY.equals(answer.getMethods().get(key + mode))) {
-                plan.requireCapability(mode, Set.of(key + mode));
-                return host.getId();
+            for (Mode mode : List.of(Mode.ONLINE, Mode.OFFLINE)) {
+                if (ExpandVolumeCommand.CAPABILITY.equals(answer.getMethods().get(key + mode))) {
+                    plan.requireCapability(mode, Set.of(key + mode));
+                    qualified.putIfAbsent(mode, host.getId());
+                }
             }
-            offlineOnly |= online && ExpandVolumeCommand.CAPABILITY.equals(answer.getMethods().get(key + Mode.OFFLINE));
         }
-        throw new InvalidParameterValueException(offlineOnly ? "OFFLINE_RESIZE_REQUIRED" : "ALLOCATION_OPERATION_UNSUPPORTED");
+        if ((qualified.isEmpty() || "GFS2".equals(plan.backend) && !online) && (stale || unavailable)) {
+            throw new InvalidParameterValueException(stale ? "RESIZE_CAPABILITY_STALE" : "RESIZE_AGENT_UNAVAILABLE");
+        }
+        return qualified;
     }
 
     void verifyPeers(ExpandVolumeCommand probe, long poolId, String image) {

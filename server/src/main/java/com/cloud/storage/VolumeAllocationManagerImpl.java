@@ -46,7 +46,8 @@ public class VolumeAllocationManagerImpl extends ManagerBase implements VolumeAl
     @Inject private DataCenterDao zoneDao;
     @Inject private StoragePoolHostDao poolHostDao;
 
-    @Override public List<Class<?>> getCommands() { return List.of(GetVolumeAllocationCapabilitiesCmd.class); }
+    @Override public List<Class<?>> getCommands() { return List.of(GetVolumeAllocationCapabilitiesCmd.class,
+            org.apache.cloudstack.api.command.user.volume.GetVolumeResizeCapabilitiesCmd.class); }
 
     @Override public VolumeAllocationCapabilityResponse getCapabilities(GetVolumeAllocationCapabilitiesCmd cmd) {
         String format = cmd.getAllocationFormat().toLowerCase(Locale.ROOT);
