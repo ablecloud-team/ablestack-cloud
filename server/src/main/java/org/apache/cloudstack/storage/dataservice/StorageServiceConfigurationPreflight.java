@@ -536,10 +536,25 @@ final class StorageServiceConfigurationPreflight {
             });
             identityDigest = "\nNFS_IDENTITY:" + StorageNfsIdentityMapping.valid(intent.get("idmappingmode").getAsString()) + ":" + vector;
         }
+        // Bind the acknowledgement to the actual endpoints and the requested change.
+        // API clients and commandIntent need not insert JSON keys in the same order.
+        if (smbEndpoint) {
+            JsonArray listeners = new JsonArray();
+            protocols.listByInstanceIdAndProtocol(instance.getId(), protocol).stream()
+                    .sorted(java.util.Comparator.comparing(StorageServiceProtocolVO::getUuid)).forEach(row -> {
+                JsonObject item = new JsonObject();
+                item.addProperty("id", row.getUuid());
+                item.addProperty("enabled", row.isEnabled());
+                item.addProperty("listenip", row.getListenIp());
+                item.addProperty("port", row.getPort());
+                listeners.add(item);
+            });
+            identityDigest += "\nSMB_LISTENERS:" + listeners;
+        }
         if(query.has("nfsclientpolicy"))identityDigest += "\nNFS_CLIENT_POLICY:"+query.get("nfsclientpolicy");
         if(query.has("smbclientaccess"))identityDigest += "\nSMB_CLIENT_ACCESS:"+query.get("smbclientaccess");
         query.addProperty("resourcesdigest",org.apache.commons.codec.digest.DigestUtils.sha256Hex(String.join("\n",refs) +
-                (smbEndpoint ? "\nSMB_ENDPOINT:" + intent.toString() : "") + identityDigest + (query.has("smbcreation") ? "\nSMB_CREATION:"+query.get("smbcreation") : "") + (query.has("smbinheritance") ? "\\nSMB_INHERITANCE:"+query.get("smbinheritance") : "")));
+                (smbEndpoint ? "\nSMB_ENDPOINT:" + new Gson().toJson(new java.util.TreeMap<>(intent.asMap())) : "") + identityDigest + (query.has("smbcreation") ? "\nSMB_CREATION:"+query.get("smbcreation") : "") + (query.has("smbinheritance") ? "\\nSMB_INHERITANCE:"+query.get("smbinheritance") : "")));
         query.addProperty("ackrequired",(protocol==StorageServiceInstance.Protocol.NFS || protocol==StorageServiceInstance.Protocol.SMB) && (!refs.isEmpty() || query.has("posixchanges") && query.getAsJsonObject("posixchanges").size()>0));
         if (instance.getVmId()==null) throw new InvalidParameterValueException("SystemVM is unavailable");
         JsonObject report;
@@ -605,6 +620,16 @@ final class StorageServiceConfigurationPreflight {
         if (smbEndpoint) {
             try { smbListenerValidation.accept(instance, intent); }
             catch (InvalidParameterValueException error) { block(report, error.getMessage()); }
+        }
+        if (protocol == StorageServiceInstance.Protocol.SMB && report.has("impact")) {
+            JsonObject impact = report.getAsJsonObject("impact");
+            impact.addProperty("existingsharecount", fs.size());
+            if (smbEndpoint) {
+                impact.add("requestedendpoint", query.get("smbendpoint").deepCopy());
+                impact.addProperty("smbaction", "LISTENER_CHANGE");
+            } else if ("createStorageSmbShare".equals(name)) {
+                impact.addProperty("smbaction", "ADD_SHARE");
+            }
         }
         report.add("intent", query);
         if(selectedFile!=null && directoryRemovalGuard!=null
