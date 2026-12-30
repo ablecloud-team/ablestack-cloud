@@ -364,9 +364,11 @@ final class StorageServiceConfigurationPreflight {
         List<StorageBlockTargetVO> bs=targets.listByInstanceIdAndProtocol(instance.getId(),protocol);
         JsonElement ref=intent.has("resourceid")?intent.get("resourceid"):intent.get("id");
         StorageFileShareVO selectedFile=null; StorageBlockTargetVO selectedBlock=null;
+        StorageAccessRuleVO selectedAcl = null;
         if (ref!=null) {
             if (name.contains("Acl")) {
                 StorageAccessRuleVO selected=rule(ref);
+                selectedAcl = selected;
                 if (selected==null) throw new InvalidParameterValueException("Configuration resource not found");
                 JsonPrimitive parent=new JsonPrimitive(selected.getResourceId());
                 if (selected.getResourceType()==StorageServiceInstance.AccessResourceType.FILE_SHARE) selectedFile=share(parent);
@@ -426,6 +428,20 @@ final class StorageServiceConfigurationPreflight {
         query.addProperty("revision",instance.getConfigurationRevision()); query.addProperty("protocol",protocol.name());
         query.addProperty("action",name.startsWith("delete")?"DELETE":name.startsWith("update")?"UPDATE":"CREATE");
         query.addProperty("drainrequired",drain);
+        // Reconstruct the scope from authorized rows. Never accept an initiator or target scope from the caller.
+        if (selectedBlock != null && selectedBlock.getVolumeId() != null && selectedBlock.getTargetName() != null
+                && ("deleteStorageIscsiTarget".equals(name) || "deleteStorageIscsiAcl".equals(name))) {
+            VolumeVO data = volumes.findById(selectedBlock.getVolumeId());
+            if (data != null && data.getUuid() != null) {
+                JsonObject scope = new JsonObject();
+                scope.addProperty("target", selectedBlock.getTargetName());
+                scope.addProperty("uuid", selectedBlock.getUuid());
+                scope.addProperty("lun", selectedBlock.getLunOrNamespace());
+                scope.addProperty("volume", data.getUuid());
+                if (selectedAcl != null) scope.addProperty("initiator", selectedAcl.getPrincipal());
+                query.add("iscsidrain", scope);
+            }
+        }
         if (smbEndpoint) {
             query.addProperty("smblistenerchange", true);
             JsonObject endpoint = new JsonObject();

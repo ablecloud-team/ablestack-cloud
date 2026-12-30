@@ -1696,6 +1696,15 @@ class RuntimeAdapter:
                                     raise Rejected("AUTH_BEFORE_IMAGE_UNAVAILABLE")
         if payload.get("preflight"):
             from configuration_preflight import inspect
+            scope = payload["preflight"].get("iscsidrain")
+            if scope:
+                before = payload["before"]["iscsi target apply"]["targets"]
+                matches = [t for t in before if t.get("uuid") == scope["uuid"] and t.get("targetName") == scope["target"]
+                           and t.get("volumeUuid") == scope["volume"]
+                           and str(t.get("lunOrNamespace") or "0") == str(scope.get("lun") or "0")]
+                if len(matches) != 1 or (scope.get("initiator") and not any(
+                        rule.get("principal") == scope["initiator"] for rule in matches[0].get("acls", []))):
+                    raise Rejected("ISCSI_DRAIN_SCOPE_CHANGED")
             report = inspect(payload["preflight"])
             if report.get("impact", {}).get("method") == "NFS_CLIENT_RELOAD":
                 payload["requireNfsClientPolicy"] = True

@@ -6213,8 +6213,15 @@ if enabled and command_exists("targetcli"):
     session_targets = set()
     for session in root.sessions:
         node_acl = session.get("parent_nodeacl")
-        if node_acl is not None:
-            session_targets.add(node_acl.parent_tpg.parent_target.wwn)
+        if node_acl is None or not node_acl.node_wwn:
+            raise SystemExit("ISCSI_SESSION_IDENTITY_UNKNOWN")
+        session_iqn = node_acl.parent_tpg.parent_target.wwn
+        session_targets.add(session_iqn)
+        current = active_targets_by_iqn(previous_payload.get("targets", [])).get(session_iqn, [])
+        proposed = active_targets_by_iqn(targets).get(session_iqn, [])
+        if current and node_acl.node_wwn in {a.get("principal") for a in merged_acls_for_targets(current)}:
+            if not proposed or node_acl.node_wwn not in {a.get("principal") for a in merged_acls_for_targets(proposed)}:
+                raise SystemExit("ISCSI_ACTIVE_INITIATOR_DRAIN_REQUIRED")
     previous_groups = active_targets_by_iqn(previous_payload.get("targets", []))
     desired_groups = active_targets_by_iqn(targets)
     for iqn in session_targets:

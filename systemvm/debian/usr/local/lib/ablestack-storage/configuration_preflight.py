@@ -16,6 +16,8 @@ DEFAULT_PORTS = {"NFS": 2049, "SMB": 445, "ISCSI": 3260, "NVME_OF": 4420}
 
 def fingerprint(intent):
     material = {k: intent.get(k) for k in ("instanceUuid", "revision", "protocol", "action", "resourceids", "resourcesdigest", "resourcecount", "drainrequired", "recursive")}
+    if intent.get("iscsidrain"):
+        material["iscsidrain"] = intent["iscsidrain"]
     if intent.get("nfsclientpolicy"):
         material.update(nfsclientpolicy=intent["nfsclientpolicy"], nfsclientfingerprint=intent.get("nfsclientfingerprint"))
     if intent.get("protocol") == "NFS" and intent.get("posixchanges"):
@@ -95,6 +97,28 @@ def smb_share_connections(intent, desired_path=Path("/etc/ablestack-storage/desi
     return sum(row["service"].casefold() == share_name for row in trees.values())
 
 
+def iscsi_drain_connections(intent, established):
+    """Narrow only a proven target deletion or ACL removal. Unknown sessions retain the endpoint guard."""
+    scope = intent.get("iscsidrain")
+    if not scope or intent.get("protocol") != "ISCSI" or intent.get("action") != "DELETE":
+        return None
+    if not intent.get("drainrequired") or not scope.get("target") or not scope.get("uuid") or not scope.get("volume"):
+        raise ValueError("ISCSI_DRAIN_SCOPE_INVALID")
+    from rtslib_fb import RTSRoot
+    sessions = list(RTSRoot().sessions)
+    identities = []
+    for session in sessions:
+        acl = session.get("parent_nodeacl")
+        if acl is None or not acl.node_wwn or not acl.parent_tpg.parent_target.wwn:
+            raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+        identities.append((acl.parent_tpg.parent_target.wwn, acl.node_wwn))
+    if established != len(identities):
+        raise ValueError("SESSION_OBSERVATION_UNAVAILABLE")
+    # ACLs are target-wide across LUNs. Never infer an inactive LUN from an active target.
+    return sum(iqn == scope["target"] and (not scope.get("initiator") or principal == scope["initiator"])
+               for iqn, principal in identities)
+
+
 def sample(intent):
     available = available_memory()
     filesystems = []
@@ -120,6 +144,10 @@ def sample(intent):
         connections = sum(1 for line in result.stdout.splitlines()
                           if len(line.split()) > 3 and line.split()[2].rsplit(":", 1)[-1].isdigit()
                           and int(line.split()[2].rsplit(":", 1)[-1]) in ports)
+    scoped = iscsi_drain_connections(intent, connections)
+    if scoped is not None:
+        connections = scoped
+        confidence = "ISCSI_TARGET_SESSIONS"
     busy = []
     selected = set(intent.get("volumeuuids", []))
     for path in Path("/var/lib/ablestack-storage/volume-preparation").glob("*.json"):
