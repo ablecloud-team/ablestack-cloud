@@ -2063,6 +2063,11 @@ class="storage-service-inline-alert"
         <SmbParentInheritanceFields v-model:value="forms.smbShare.inheritowner" :policy="selectedDirectoryPolicy('smbShare')" :report="configurationPreflight" :guarded="actionModal.loading || configurationProtected || configurationPreflightLoading" @manage="viewDirectoryPolicy" />
         </div>
         <div v-if="actionModal.type === 'smbAcl' || actionModal.type === 'editSmbAcl'" class="storage-action-form storage-action-form--vertical">
+          <a-alert v-if="aclPathNeedsPolicy" type="warning" show-icon class="storage-action-alert"
+            :message="$t('sharedfs.plan.aclpolicy')" :description="$t('sharedfs.plan.aclhelp')" />
+          <a-button v-if="aclPathNeedsPolicy && hasDirectoryPolicyApi" @click="viewDirectoryPolicy">
+            {{ $t('label.storage.directory.tab') }}
+          </a-button>
           <a-row :gutter="16">
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.share')" :tooltip="$t('message.storage.service.share.help')" /></template><a-select v-model:value="forms.smbAcl.shareid" show-search optionFilterProp="label"><a-select-option v-for="share in storageService.smbShares" :key="share.id" :value="share.id" :label="shareLabel(share)">{{ shareLabel(share) }}</a-select-option></a-select></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal')" :tooltip="$t('message.storage.service.smb.principal.help')" /></template><a-input v-model:value="forms.smbAcl.principal" /></a-form-item></a-col>
@@ -4889,6 +4894,22 @@ export default {
       }
       return operation
     },
+    aclPathNeedsPolicy () {
+      const type = this.actionModal.type
+      if (!['smbAcl', 'editSmbAcl'].includes(type)) return false
+      const form = this.forms.smbAcl
+      const share = this.storageService.smbShares.find(item => item.id === form.shareid)
+      if (!share) return false
+      const config = this.parseStorageConfig(share.config || share.configjson || share.configJson)
+      // Keep the same ACL on an identity-verified path for password-only updates.
+      if (type === 'editSmbAcl') {
+        const original = this.actionModal.context?.raw || this.actionModal.context || {}
+        if (original.principal === form.principal && original.permission === form.permission) return false
+      }
+      return config.pathBindingVersion === 1 && !config.directoryPolicyUuid &&
+        !this.directoryPolicyRows.some(row => row.volumeid === share.volumeid && row.path &&
+          row.path.replace(/^\/+/, '') === config.relativeSharePath)
+    },
     actionModalOkButtonProps () {
       if (['adJoin', 'adRejoin'].includes(this.actionModal.type) && (this.adProgress.busy || adDomainBusy(this.adApplyStatus))) return { disabled: true }
       let fileIdentityBlocked = false
@@ -4907,7 +4928,7 @@ export default {
       )
       return {
         danger: ['deleteConfirm', 'deleteEndpoint', 'detachBackingVolume', 'adLeave'].includes(this.actionModal.type),
-        disabled: !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
+        disabled: this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
           (this.configurationIntent && this.configurationPreflight && !preflightApplicable(this.configurationPreflight, this.configurationImpactAcknowledged)) || (this.actionModal.type === 'deleteConfirm' && !this.deleteConfirmationMatched) ||
           deleteEndpointBlocked ||
           (this.actionModal.type === 'detachBackingVolume' && !this.forms.detachBackingVolume.confirmation) ||
@@ -8356,6 +8377,7 @@ export default {
       this.actionModal.loading = false
     },
     async submitActionModal () {
+      if (this.aclPathNeedsPolicy) return
       const actions = {
         nfsIdentity: this.updateNfsIdentity,
         enableProtocol: this.enableProtocol,
@@ -8689,7 +8711,7 @@ export default {
       }, this.$t('label.storage.service.update.smb.share'))
     },
     createSmbAcl () {
-      const result = this.runStorageAction('smbAcl', 'createStorageSmbAcl', this.forms.smbAcl, this.$t('label.storage.service.create.smb.acl'))
+      const result = this.runStorageAction('smbAcl', 'createStorageSmbAcl', { ...this.forms.smbAcl }, this.$t('label.storage.service.create.smb.acl'))
       this.forms.smbAcl.password = ''
       return result
     },

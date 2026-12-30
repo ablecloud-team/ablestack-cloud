@@ -1,4 +1,6 @@
 {
+  "sharedfs.plan.aclhelp": "공유 디렉터리에서 동일한 볼륨과 경로의 정책을 확인하세요. 기존 파일 권한은 자동으로 변경하지 않습니다. 정책으로 관리할 수 없다면 새 공유 경로를 사용하세요.",
+  "sharedfs.plan.aclpolicy": "이 하위 경로의 권한 변경에는 디렉터리 정책이 필요합니다.",
   "sharedfs.plan.credentials": "인증 정보는 저장되지 않습니다. 이어서 구성할 서비스의 암호 또는 키를 다시 입력하세요.",
   "sharedfs.plan.namespace": "요청한 NVMe 네임스페이스와 전용 볼륨 연결이 확인되지 않았습니다.",
   "sharedfs.plan.unconfirmed": "전용 볼륨의 준비 상태를 확인하세요. 중복 생성을 방지하기 위해 중단했습니다.",

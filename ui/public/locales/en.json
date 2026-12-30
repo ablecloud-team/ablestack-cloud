@@ -1,4 +1,6 @@
 {
+  "sharedfs.plan.aclhelp": "Check the policy for this volume and path in Shared directories. File permissions will not change automatically. If the path cannot be managed, use a new share.",
+  "sharedfs.plan.aclpolicy": "Changing access on this nested path requires a directory policy.",
   "sharedfs.plan.credentials": "Credentials are not saved. Re-enter passwords or keys for unfinished services.",
   "sharedfs.plan.namespace": "The requested NVMe namespace and its volume mapping could not be confirmed.",
   "sharedfs.plan.unconfirmed": "Verify the dedicated volume. Creation stopped to prevent duplicates.",
