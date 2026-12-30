@@ -34,8 +34,13 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
     public Map<String, String> capabilities(KVMStoragePool pool, String format) {
         try {
             if ("raw".equals(format) && rbd.supportsThinExpansion(pool)) {
-                return Map.of("RBD/raw/off/OFFLINE", ExpandVolumeCommand.CAPABILITY,
-                        "RBD/raw/off/ONLINE", ExpandVolumeCommand.CAPABILITY);
+                var methods = new java.util.HashMap<String, String>();
+                methods.put("RBD/raw/off/OFFLINE", ExpandVolumeCommand.CAPABILITY);
+                methods.put("RBD/raw/off/ONLINE", ExpandVolumeCommand.CAPABILITY);
+                if (rbd.supportsFullExpansion(pool)) {
+                    methods.put("RBD/raw/full/OFFLINE", ExpandVolumeCommand.CAPABILITY);
+                }
+                return methods;
             }
         } catch (IOException | RuntimeException unavailable) {
             return Map.of();
@@ -101,11 +106,18 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
             throw new IOException("Domain or mapping size mismatch");
         }
         long used = rbd.inspectExpansion(pool, cmd.path, image.identity(), mapping == null ? null : mapping.watcher, image.size());
-        return new Observation(image.sourceKey(), image.size(), used, "rbd-thin", false);
+        return new Observation(image.sourceKey(), image.size(), used, "full".equals(cmd.policy) ? "rbd-thick-range" : "rbd-thin", cmd.online);
     }
 
     @Override
     public void expand(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain) throws Exception {
+        if ("full".equals(cmd.policy) && !cmd.online) {
+            rbd.expandFull(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes);
+            return;
+        }
+        if (!"off".equals(cmd.policy)) {
+            throw new IOException("Unsupported RBD expansion");
+        }
         Mapping mapping = cmd.online ? new Mapping(pool, cmd.path, cmd.imageId, domain) : null;
         rbd.expandThin(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes, mapping == null ? null : mapping.watcher);
         if (mapping != null) {

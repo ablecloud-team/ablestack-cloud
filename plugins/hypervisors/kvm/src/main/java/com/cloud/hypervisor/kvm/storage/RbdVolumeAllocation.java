@@ -369,6 +369,74 @@ public class RbdVolumeAllocation {
         }
     }
 
+    private static final String THICK_EXPANSION = String.join("\n",
+            "import sys, rados, rbd",
+            "config,user,pool,name,identity,previous,target = sys.argv[1:]",
+            "previous,target = int(previous),int(target)",
+            "def require(ok):",
+            "    if not ok:",
+            "        raise RuntimeError('unverified RBD expansion')",
+            "with rados.Rados(conffile=config, rados_id=user) as cluster, cluster.open_ioctx(pool) as io, rbd.Image(io,name) as image:",
+            "    require('rbd:'+cluster.get_fsid()+':'+pool+':default:'+image.id() == identity)",
+            "    require(image.features() & rbd.RBD_FEATURE_EXCLUSIVE_LOCK)",
+            "    require(len(list(image.watchers_list())) == 1)",
+            "    image.lock_acquire(rbd.RBD_LOCK_MODE_EXCLUSIVE)",
+            "    def owned(size):",
+            "        require(image.is_exclusive_lock_owner() and image.size() == size)",
+            "        require(len(list(image.watchers_list())) == 1 and not list(image.list_snaps()))",
+            "    owned(previous)",
+            "    require(0 < previous < target)",
+            "    image.resize(target, False)",
+            "    pos = previous",
+            "    while pos < target:",
+            "        owned(target)",
+            "        length = min(target-pos, 64 << 20)",
+            "        image.write_zeroes(pos, length, rbd.RBD_WRITE_ZEROES_FLAG_THICK_PROVISION)",
+            "        image.flush()",
+            "        def extent(offset, count, exists):",
+            "            global pos",
+            "            require(exists and pos == offset and count > 0)",
+            "            pos += count",
+            "        end = pos + length",
+            "        image.diff_iterate(pos, length, None, extent, whole_object=False)",
+            "        require(pos == end)",
+            "    owned(target)",
+            "    print('allocated='+str(pos-previous))");
+
+    public boolean supportsFullExpansion(KVMStoragePool pool) throws IOException {
+        try (Context context = new Context(pool, 15000)) {
+            return "ready".equals(context.run("python3", "-c", "import rados,rbd; "
+                    + "print('ready' if rbd.RBD_WRITE_ZEROES_FLAG_THICK_PROVISION and "
+                    + "all(hasattr(rbd.Image,m) for m in ('write_zeroes','diff_iterate','watchers_list','lock_acquire','is_exclusive_lock_owner')) else '')").strip());
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
+    }
+
+    // Hold the same image handle and exclusive lock across resize and allocation. Never
+    // re-enter a partially grown image: pre-existing bytes may now contain guest data.
+    public void expandFull(KVMStoragePool pool, String name, String expectedKey, long current, long target) throws IOException {
+        if (current <= 0 || target <= current || target % (1L << 20) != 0) {
+            throw new IOException("RBD_RESIZE_SIZE_INVALID");
+        }
+        try (Context context = new Context(pool, 3600000)) {
+            ImportImage before = inspectImportImage(pool, name);
+            if (before.hasParent() || before.hasWatchers() || before.size() != current || !expectedKey.equals(before.sourceKey())) {
+                throw new IOException("RBD_RESIZE_SOURCE_CHANGED");
+            }
+            if (context.poolAvailable(pool.getSourceDir()) < target - current) {
+                throw new IOException("RBD_RESIZE_CAPACITY");
+            }
+            long used = inspectExpansion(pool, name, before.identity(), null, current);
+            String result = context.run("python3", "-c", THICK_EXPANSION, context.config.toString(), context.user,
+                    pool.getSourceDir(), name, expectedKey, Long.toString(current), Long.toString(target));
+            if (!("allocated=" + (target - current)).equals(result.strip())
+                    || inspectExpansion(pool, name, before.identity(), null, target) - used < target - current) {
+                throw new IOException("RBD_RESIZE_ALLOCATION_UNVERIFIED");
+            }
+        }
+    }
+
     public void expandThin(KVMStoragePool pool, String name, String expectedKey, long current, long target,
                            String watcher) throws IOException {
         if (target <= current || target % (1L << 20) != 0) {

@@ -253,6 +253,27 @@ public class RbdVolumeAllocationTest {
         assertFalse(command("rm"));
     }
 
+    @Test
+    public void fullExpansionRequiresExclusiveOfflineImageAndCapacity() {
+        String key = "rbd:2c77275b-d593-4c23-a198-8f97f5a406e1:rbd:default:import-id";
+        long current = 13L << 20;
+        long target = 19L << 20;
+        runner.infoSize = current;
+        runner.watched = true;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        runner.watched = false;
+        runner.available = target - current - 1;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        runner.infoSize = target;
+        runner.available = target;
+        org.junit.Assert.assertThrows(java.io.IOException.class,
+                () -> adapter.expandFull(pool, "data-image", key, current, target));
+        assertFalse(command("python3"));
+        assertFalse(command("resize"));
+    }
+
     private static class Fake implements RbdVolumeAllocation.Runner {
         List<List<String>> commands = new ArrayList<>();
         boolean watched; boolean replaceAfterStatus; boolean statusRead;
