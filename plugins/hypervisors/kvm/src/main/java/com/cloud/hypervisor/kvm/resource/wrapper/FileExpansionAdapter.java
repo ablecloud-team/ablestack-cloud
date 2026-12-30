@@ -79,6 +79,12 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
 
     @Override
     public Observation inspect(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain) throws Exception {
+        if (cmd.peerOnly) {
+            // Do not attempt qemu-img info while another host owns the live QCOW2 lock.
+            // Virtual size and format are verified on the running VM's host.
+            var peer = storage.inspectIdlePeer(pool, cmd.path);
+            return new Observation(peer.identity, cmd.currentBytes, peer.allocated, "peer-identity", false);
+        }
         if (cmd.online) {
             var live = storage.inspectLiveRaw(pool, cmd.path);
             var backend = new LiveFileResize(domain, Path.of(pool.getLocalPath(), cmd.path).toRealPath().toString(), cmd.format);

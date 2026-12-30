@@ -24,7 +24,7 @@ public final class ExpandVolumeAnswer extends Answer {
     private int version;
     private String operationId, poolUuid, format, policy, backend;
     private long attempt;
-    private boolean probe, online;
+    private boolean probe, online, peerOnly;
     public String imageId, method;
     public long beforeBytes, afterBytes;
     public Long allocatedBytes;
@@ -44,6 +44,7 @@ public final class ExpandVolumeAnswer extends Answer {
         backend = cmd.backend;
         probe = cmd.probe;
         online = cmd.online;
+        peerOnly = cmd.peerOnly;
         this.imageId = imageId;
         beforeBytes = before;
         afterBytes = after;
@@ -55,7 +56,7 @@ public final class ExpandVolumeAnswer extends Answer {
     public boolean matches(ExpandVolumeCommand cmd) {
         return getResult() && version == ExpandVolumeCommand.VERSION && version == cmd.version
                 && operationId != null && operationId.equals(cmd.operationId) && attempt == cmd.attempt
-                && probe == cmd.probe && online == cmd.online && cmd.poolUuid.equals(poolUuid)
+                && probe == cmd.probe && online == cmd.online && peerOnly == cmd.peerOnly && cmd.poolUuid.equals(poolUuid)
                 && cmd.format.equals(format) && cmd.policy.equals(policy) && cmd.backend.equals(backend)
                 && imageId != null && !imageId.isBlank() && (probe || Objects.equals(cmd.imageId, imageId))
                 && beforeBytes == cmd.currentBytes && afterBytes == (probe ? cmd.currentBytes : cmd.targetBytes)

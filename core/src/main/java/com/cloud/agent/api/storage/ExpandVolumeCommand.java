@@ -29,6 +29,8 @@ public final class ExpandVolumeCommand extends Command {
     public String operationId, poolUuid, path, imageId, vmName, backend, format, policy;
     public long attempt, hostId, volumeId, currentBytes, targetBytes;
     public boolean online, probe;
+    // A non-owner GFS2 host can verify the inode and local descriptors only.
+    public boolean peerOnly;
 
     private ExpandVolumeCommand() { }
 

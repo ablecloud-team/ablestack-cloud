@@ -239,6 +239,17 @@ public class Gfs2VolumeAllocation {
         return new FileObservation(backend().toLowerCase(Locale.ROOT) + ":" + uuid + ":" + inode, Files.size(image), allocated);
     }
 
+    public FileObservation inspectIdlePeer(KVMStoragePool pool, String name) throws IOException {
+        Path image = expansionFile(pool, name);
+        FileObservation before = inspectLiveRaw(pool, name);
+        requireUnused(image, Path.of("/proc"));
+        FileObservation after = inspectLiveRaw(pool, name);
+        if (!before.identity.equals(after.identity)) {
+            throw new IOException("Peer image changed");
+        }
+        return after;
+    }
+
     public FileObservation inspectExpansion(KVMStoragePool pool, String name, String format) throws IOException {
         Path image = expansionFile(pool, name);
         requireUnused(image, Path.of("/proc"));

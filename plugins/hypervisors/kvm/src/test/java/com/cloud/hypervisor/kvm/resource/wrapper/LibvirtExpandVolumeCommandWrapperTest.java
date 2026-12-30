@@ -154,4 +154,18 @@ public class LibvirtExpandVolumeCommandWrapperTest {
         assertThrows(java.io.IOException.class, () -> LiveFileResize.find(backing, "/pool/disk", "qcow2"));
         assertThrows(java.io.IOException.class, () -> LiveFileResize.find(inventory("raw", "invalid id"), "/pool/disk", "raw"));
     }
+
+    @Test
+    public void peerChecksCannotMutateOrSubstituteForAnOwnerProbe() throws Exception {
+        cmd.peerOnly = true;
+        assertFalse(wrapper.execute(cmd, resource).getResult());
+        verify(driver, never()).expand(any(), any(), any());
+        cmd.probe = true;
+        cmd.attempt = 0;
+        cmd.imageId = null;
+        var peer = new ExpandVolumeAnswer(cmd, "image", 100, 100, "peer-identity", 0L, false);
+        assertTrue(peer.matches(cmd));
+        cmd.peerOnly = false;
+        assertFalse(peer.matches(cmd));
+    }
 }

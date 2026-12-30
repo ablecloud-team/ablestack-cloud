@@ -84,6 +84,9 @@ public final class LibvirtExpandVolumeCommandWrapper extends CommandWrapper<Expa
     }
 
     private static boolean valid(ExpandVolumeCommand cmd) {
+        if (cmd.peerOnly && (!cmd.probe || cmd.online || cmd.vmName != null || !"GFS2".equals(cmd.backend))) {
+            return false;
+        }
         return cmd.version == ExpandVolumeCommand.VERSION && cmd.volumeId > 0 && cmd.hostId > 0
                 && cmd.operationId != null && UUID.fromString(cmd.operationId).toString().equals(cmd.operationId)
                 && cmd.poolUuid != null && !cmd.poolUuid.isBlank() && cmd.path != null
