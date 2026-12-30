@@ -1,4 +1,5 @@
 {
+  "sharedfs.plan.credentials": "Credentials are not saved. Re-enter passwords or keys for unfinished services.",
   "sharedfs.plan.namespace": "The requested NVMe namespace and its volume mapping could not be confirmed.",
   "sharedfs.plan.unconfirmed": "Verify the dedicated volume. Creation stopped to prevent duplicates.",
   "sharedfs.plan.missing": "Cannot verify the dedicated volume settings. The existing volume will not be reused.",

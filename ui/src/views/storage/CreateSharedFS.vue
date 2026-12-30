@@ -18,11 +18,13 @@
 <template>
   <MoldDialog v-if="preparationMode" :title="$t('label.sharedfs.preparation.status')" size="md" form-actions @cancel="closeModal">
     <SharedFSPreparationPanel :state="preparationObservation" :resource="resource">
-      <a-form v-if="needsPreparationPassword" layout="vertical" style="margin-top: 16px">
-        <a-alert type="info" show-icon :message="$t('message.sharedfs.preparation.password')" />
-        <a-form-item :label="$t('label.storage.service.local.user')">{{ pendingCreation.setup.smblocalusername }}</a-form-item>
-        <a-form-item :label="$t('label.password')"><a-input-password v-model:value="form.smblocalpassword" autocomplete="new-password" /></a-form-item>
-      </a-form>
+      <div v-if="resumeSecrets.length">
+        <a-alert type="info" show-icon :message="$t('sharedfs.plan.credentials')" />
+        <label v-for="entry in resumeSecrets" :key="entry.key">
+          {{ entry.label }}
+          <a-input-password v-model:value="form[entry.key]" autocomplete="new-password" />
+        </label>
+      </div>
     </SharedFSPreparationPanel>
     <MoldDialogActions>
       <a-button @click="closeModal">{{ $t('label.close') }}</a-button>
@@ -65,6 +67,13 @@
         <template #description>
           <div>{{ pendingCreation.request.name }} · {{ pendingCreation.request.requestid }}</div>
           <div>{{ pendingCreationLabel }} · {{ $t('label.filesystem') }}: {{ pendingCreation.observedfilesystem || $t('label.sharedfs.initial.unobserved') }}</div>
+          <div v-if="resumeSecrets.length">
+            <a-alert type="info" show-icon :message="$t('sharedfs.plan.credentials')" />
+            <label v-for="entry in resumeSecrets" :key="entry.key">
+              {{ entry.label }}
+              <a-input-password v-model:value="form[entry.key]" autocomplete="new-password" />
+            </label>
+          </div>
           <a-space wrap style="margin-top: 8px">
             <a-button type="primary" :loading="loading" @click="continuePendingCreation('CONTINUE')">{{ $t('label.sharedfs.initial.observe') }}</a-button>
             <a-button :disabled="loading || pendingCreation.phase === 'CORRUPT'" @click="continuePendingCreation('MOUNT_EXISTING')">{{ $t('label.sharedfs.initial.mount') }}</a-button>
@@ -1199,9 +1208,24 @@ export default {
       return canResumePreparation(this.preparationObservation) &&
         (this.resource.state !== 'Ready' || !!this.pendingCreation?.setup?.services?.length)
     },
-    needsPreparationPassword () {
+    resumeSecrets () {
       const setup = this.pendingCreation?.setup
-      return setup?.services?.includes('SMB') && !setup.smbguestok && setup.smbidentitymode === 'LOCAL'
+      if (!setup) return []
+      const fields = []
+      const add = (key, label) => fields.push({ key, label })
+      if (setup.services?.includes('SMB') && !setup.smbguestok && !this.pendingCreation.smbApplied) {
+        if (setup.smbidentitymode === 'LOCAL') add('smblocalpassword', 'SMB · ' + setup.smblocalusername)
+        if (setup.smbidentitymode === 'AD') add('smbadpassword', 'AD · ' + setup.smbadusername)
+      }
+      if (setup.services?.includes('ISCSI') && setup.iscsichapenabled && !this.pendingCreation.iscsiApplied) {
+        add('iscsichapsecret', 'iSCSI CHAP')
+        if (setup.iscsimutualchapenabled) add('iscsimutualchapsecret', 'iSCSI Mutual CHAP')
+      }
+      if (setup.services?.includes('NVME_OF') && setup.nvmedhchapenabled && !this.pendingCreation.nvmeApplied) {
+        add('nvmedhchapkey', 'NVMe DH-HMAC-CHAP')
+        if (setup.nvmedhchapctrlenabled) add('nvmedhchapctrlkey', 'NVMe Controller')
+      }
+      return fields
     },
     selectedComputeEligibility () {
       return this.serviceofferings.find(x => x.id === this.form.serviceofferingid)?.eligibility
@@ -1939,16 +1963,21 @@ export default {
       // Re-observe before enabling a write; stale cached canResume is never authority.
       await this.observePreparation()
       if (!canResumePreparation(this.preparationObservation)) return
-      if (this.needsPreparationPassword && !this.form.smblocalpassword) {
-        this.$notification.warning({ message: this.$t('message.sharedfs.preparation.password') })
-        return
-      }
-      this.form.smblocalpasswordconfirm = this.form.smblocalpassword
       await this.continuePendingCreation('CONTINUE')
     },
     async continuePendingCreation (action = 'CONTINUE') {
       const pending = this.pendingCreation
       if (!pending || this.loading) return
+      const resumed = { ...pending.setup }
+      if (action !== 'CANCEL_PREPARATION') {
+        for (const entry of this.resumeSecrets) {
+          if (!this.form[entry.key]) {
+            this.$notification.warning({ message: this.$t('sharedfs.plan.credentials'), description: entry.label })
+            return
+          }
+          resumed[entry.key] = this.form[entry.key]
+        }
+      }
       this.loading = true
       try {
         const found = await getAPI('listSharedFileSystems', { requestid: pending.request.requestid, listall: true, ...this.owner })
@@ -1960,7 +1989,7 @@ export default {
           this.savePendingCreation(pending)
           if (!pending.jobid) throw new Error(this.$t('message.create.sharedfs.failed'))
           this.closeModal()
-          await this.runInitialStorageServiceSetup(pending.jobid, pending.setup, 'storage-service-setup-' + pending.jobid)
+          await this.runInitialStorageServiceSetup(pending.jobid, resumed, 'storage-service-setup-' + pending.jobid)
           return
         }
         pending.entityid = fs.id
@@ -1973,7 +2002,7 @@ export default {
         }
         if (action === 'CONTINUE' && !fs.preparation && fs.state === 'Allocated' && fs.creationstage !== 'INSPECTED' && fs.creationjobid) {
           this.closeModal()
-          await this.runInitialStorageServiceSetup(fs.creationjobid, pending.setup, 'storage-service-setup-' + fs.creationjobid)
+          await this.runInitialStorageServiceSetup(fs.creationjobid, resumed, 'storage-service-setup-' + fs.creationjobid)
           return
         }
         if (action === 'CANCEL_PREPARATION') {
@@ -1990,13 +2019,7 @@ export default {
               return
             }
           }
-          const setup = {
-            ...pending.setup,
-            filesystem: fs.observedfilesystem || fs.filesystem,
-            smblocalpassword: this.form.smblocalpassword,
-            smblocalpasswordconfirm: this.form.smblocalpasswordconfirm,
-            smbadpassword: this.form.smbadpassword
-          }
+          const setup = { ...resumed, filesystem: fs.observedfilesystem || fs.filesystem }
           await this.configureInitialStorageServices({ sharedfs: fs }, setup, 'storage-service-setup-' + pending.request.requestid)
           this.savePendingCreation(null)
           this.closeModal()
@@ -2006,12 +2029,7 @@ export default {
         const jobid = reply.resumesharedfilesystemcreationresponse?.jobid
         if (!jobid) throw new Error(this.$t('message.create.sharedfs.failed'))
         this.closeModal()
-        await this.runInitialStorageServiceSetup(jobid, {
-          ...pending.setup,
-          smblocalpassword: this.form.smblocalpassword,
-          smblocalpasswordconfirm: this.form.smblocalpasswordconfirm,
-          smbadpassword: this.form.smbadpassword
-        }, 'storage-service-setup-' + jobid)
+        await this.runInitialStorageServiceSetup(jobid, resumed, 'storage-service-setup-' + jobid)
       } catch (e) { this.$notifyError(e) } finally { this.loading = false }
     },
     async observeInitialFileShare (api, listApi, objectName, params) {
@@ -2374,6 +2392,7 @@ export default {
         await this.enableSelectedProtocols(instance, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resources.running', setup.name, 0)
         const fileSetup = await this.createInitialFileServices(instance, sharedfs, setup)
+        if (fileSetup.smbShareId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, smbApplied: true })
         const blockSetup = await this.createInitialBlockServices(instance, sharedfs, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.verify.running', setup.name, 0)
         await this.verifyInitialStorageServiceSetup(instance, { ...fileSetup, ...blockSetup }, setup)
@@ -2667,6 +2686,7 @@ export default {
           })
         }
       }
+      if (setup.iscsiTargetId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, iscsiApplied: true })
       if (this.isSetupServiceSelected(snapshot, 'NVME_OF')) {
         await this.runStorageServiceSetup('prepareStorageServiceNvmeOfVm', {
           instanceid: instance.id,
@@ -2709,6 +2729,7 @@ export default {
           }
         }
       }
+      if (setup.nvmeSubsystemId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, nvmeApplied: true })
       this.form.iscsichapsecret = ''
       this.form.iscsimutualchapsecret = ''
       this.form.nvmedhchapkey = ''
