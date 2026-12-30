@@ -13175,7 +13175,7 @@
   "message.storage.preflight.cancel.unsupported": "지원하지 않음 · 닫기는 서버 요청 취소가 아닙니다.",
   "message.storage.preflight.acknowledge": "현재 영향 범위의 일시 중단을 확인했습니다.",
   "label.storage.preflight.revision": "설정 revision",
-  "message.storage.preflight.not.cancel": "drain 필수 조건은 이 확인으로 우회할 수 없습니다. 화면을 닫아도 실행 중인 작업은 취소되지 않습니다.",
+  "message.storage.preflight.not.cancel": "화면을 닫아도 실행 중인 작업은 취소되지 않습니다. 연결 종료가 필요한 경우 적용 전에 다시 점검하세요.",
   "label.storage.preflight.ONLINE": "기존 연결 유지 경로",
   "label.storage.preflight.check": "사전 점검",
   "label.storage.preflight.apply": "변경 적용",
