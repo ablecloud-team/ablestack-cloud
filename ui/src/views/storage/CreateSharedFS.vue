@@ -2337,7 +2337,7 @@ export default {
           this.runInitialStorageServiceSetup(jobId, setupSnapshot, notificationKey)
         }).catch(error => {
           const response = error?.response?.data || error?.data || {}
-          if (Object.values(response).some(x => Number(x?.errorcode) === 431) || Number(error?.errorcode) === 431) this.savePendingCreation(null)
+          if (Object.values(response).some(x => [431, 532].includes(Number(x?.errorcode))) || [431, 532].includes(Number(error?.errorcode))) this.savePendingCreation(null)
           const reason = offeringFailureText(this.$t, error)
           if (reason) {
             this.$notification.error({ message: this.$t('message.sharedfs.offering.selection.required'), description: reason })
@@ -2677,7 +2677,16 @@ export default {
           diskofferingid: snapshot.blockOffering,
           storageid: snapshot.blockPool,
           size: snapshot.customBlockSize ? row.size : undefined
-        }))
+        })).catch(error => {
+          // Definite quota rejection is retryable. Never replay an ambiguous POST.
+          const data = error?.response?.data || error?.data || error
+          const reply = data?.createvolumeresponse || data?.errorresponse || data
+          if (Number(reply?.errorcode) === 532 && !reply.jobid && !reply.id && !reply.volume) {
+            delete pending.devices[protocol]
+            this.savePendingCreation({ ...pending })
+          }
+          throw error
+        })
         const result = json.createvolumeresponse || {}
         device = { name, jobid: result.jobid, id: result.id || result.volume?.id }
         save(device)
