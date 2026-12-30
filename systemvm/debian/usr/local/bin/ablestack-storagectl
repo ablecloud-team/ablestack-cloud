@@ -5568,7 +5568,22 @@ from configuration_transaction import Rejected
 # Keep runner diagnostics structured. Never forward targetcli arguments or output.
 if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
     def report_iscsi_failure(kind, error, traceback):
-        code = error.code if isinstance(error, Rejected) else "ISCSI_RUNTIME_FAILED"
+        # Report only the fixed exception class and our own call site, never
+        # exception text, locals, module paths or subprocess output.
+        code = "ISCSI_RUNTIME_FAILED"
+        if isinstance(error, Rejected):
+            code = error.code
+        else:
+            line = 0
+            while traceback:
+                if traceback.tb_frame.f_code.co_filename == "<stdin>":
+                    line = traceback.tb_lineno
+                traceback = traceback.tb_next
+            category = kind.__name__.upper() if kind in (
+                AttributeError, NameError, UnboundLocalError, KeyError, ValueError,
+                IndexError, TypeError, OSError, RuntimeError, subprocess.TimeoutExpired
+            ) else "OTHER"
+            code = f"ISCSI_RUNTIME_{category}_L{line}"
         print(json.dumps({"success": False, "code": code}), flush=True)
     sys.excepthook = report_iscsi_failure
 
