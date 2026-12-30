@@ -1,4 +1,5 @@
 {
+  "label.sharedfs.boot.access": "Check endpoints and allowed clients",
   "label.setupstatus": "Initial setup history",
   "label.sharedfs.setup.unknown": "Check configuration",
   "label.sharedfs.setup.protocol": "Enabling protocols",

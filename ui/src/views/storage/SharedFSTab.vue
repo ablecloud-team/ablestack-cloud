@@ -1385,6 +1385,10 @@ key="configurationoperations">
       </a-tab-pane>
 
       <a-tab-pane v-if="storageService.instance" :tab="$t('label.storage.boot.tab')" key="bootrecovery">
+        <a-space v-if="hasStorageServiceApi && currentTab === 'bootrecovery'" wrap>
+          <strong>{{ $t('label.sharedfs.boot.access') }}</strong>
+          <a-button v-for="(name, key) in { nfs: 'NFS', smb: 'SMB', iscsi: 'iSCSI · LUN', nvmeof: 'NVMe · NSID' }" :key="key" @click="handleChangeTab(key)">{{ name }}</a-button>
+        </a-space>
         <SharedFSBootRecoveryTab
           v-if="currentTab === 'bootrecovery'"
 :instance="storageService.instance"
