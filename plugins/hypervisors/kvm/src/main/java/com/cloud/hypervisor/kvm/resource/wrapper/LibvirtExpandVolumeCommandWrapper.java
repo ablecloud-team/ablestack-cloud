@@ -111,6 +111,10 @@ public final class LibvirtExpandVolumeCommandWrapper extends CommandWrapper<Expa
             if (driver == null || !ExpandVolumeCommand.CAPABILITY.equals(driver.capabilities(pool, cmd.format).get(key))) {
                 return new Answer(cmd, false, "RESIZE_CAPABILITY_UNAVAILABLE");
             }
+            if (cmd.online && "GFS2".equals(cmd.backend)
+                    && !FileExpansionAdapter.liveVersions(resource.getHypervisorLibvirtVersion(), resource.getHypervisorQemuVersion())) {
+                return new Answer(cmd, false, "OFFLINE_RESIZE_REQUIRED");
+            }
             stage = "DOMAIN";
             if (cmd.vmName != null) {
                 try {

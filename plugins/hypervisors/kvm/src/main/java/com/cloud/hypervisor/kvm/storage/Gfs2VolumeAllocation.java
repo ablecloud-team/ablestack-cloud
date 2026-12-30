@@ -220,6 +220,18 @@ public class Gfs2VolumeAllocation {
         }
     }
 
+    public FileObservation inspectLiveRaw(KVMStoragePool pool, String name) throws IOException {
+        Path image = expansionFile(pool, name);
+        Context context = new Context(15000);
+        String uuid = java.util.UUID.fromString(context.run("findmnt", "-n", "-o", "UUID", "--target", image.toString()).strip()).toString();
+        long inode = (long) Files.getAttribute(image, "unix:ino");
+        long allocated = Math.multiplyExact(512L, Long.parseLong(context.run("stat", "-c", "%b", image.toString()).strip()));
+        if (!Long.valueOf(inode).equals(Files.getAttribute(image, "unix:ino"))) {
+            throw new IOException("Live image changed");
+        }
+        return new FileObservation(backend().toLowerCase(Locale.ROOT) + ":" + uuid + ":" + inode, Files.size(image), allocated);
+    }
+
     public FileObservation inspectExpansion(KVMStoragePool pool, String name, String format) throws IOException {
         Path image = expansionFile(pool, name);
         requireUnused(image, Path.of("/proc"));

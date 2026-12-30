@@ -163,7 +163,10 @@ final class VolumeExpansion {
             throw new InvalidParameterValueException("RESIZE_PREFLIGHT_FAILED");
         }
         String image = ((ExpandVolumeAnswer) response).imageId;
-        verifyPeers(probe, pool.getId(), image);
+        // Peers must prove the same inode is idle locally. Only the owner inspects the active domain.
+        var peerProbe = online && "GFS2".equals(plan.backend)
+                ? new ExpandVolumeCommand(plan, pool.getUuid(), host, volume.getPath(), null, false, job.toString(), 0, null) : probe;
+        verifyPeers(peerProbe, pool.getId(), image);
         var reserved = journal.reserve(job, plan, image, request);
         if (!job.equals(reserved.id) || reserved.phase != VolumeResizeJournal.Phase.RESERVED) {
             throw new InvalidParameterValueException("RESIZE_ALREADY_REQUESTED: " + reserved.id);

@@ -122,4 +122,10 @@ public class LibvirtExpandVolumeCommandWrapperTest {
         assertEquals("RESIZE_RESULT_MISMATCH", wrapper.execute(cmd, resource).getDetails());
         verify(driver).expand(pool, cmd, null);
     }
+    @Test
+    public void onlineFileResizeRequiresQualifiedHypervisorAndLibrary() {
+        assertFalse(FileExpansionAdapter.liveVersions(11009000L, 11001004L));
+        assertFalse(FileExpansionAdapter.liveVersions(11010000L, 11001003L));
+        assertTrue(FileExpansionAdapter.liveVersions(11010000L, 11001004L));
+    }
 }
