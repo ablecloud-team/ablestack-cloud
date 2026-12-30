@@ -13,7 +13,18 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
       </a-descriptions>
       <SmbClientAccessFields class="spaced" v-model:value="form" :require-confirmation="baseline.length>0" :disabled="guarded || busy || checking" />
       <a-alert v-if="validationError" class="spaced" type="error" show-icon :message="reason(validationError)" />
-      <a-descriptions v-if="report?.clientaccesspreview" bordered size="small" :column="1" class="spaced">
+      <StorageConfigurationPreflightPanel
+class="spaced"
+:report="report"
+:loading="checking"
+:acknowledged="ack"
+@refresh="check"
+@acknowledge="ack=$event"
+v-if="report && !busy"
+:can-apply="!guarded && dirty && applicable"
+@back="returnToFields"
+@apply="apply">
+        <a-descriptions v-if="report?.clientaccesspreview" bordered size="small" :column="1" class="spaced">
         <a-descriptions-item :label="$t('label.storage.client.after')">{{ previewAfter.length ? previewAfter.join(', ') : $t('label.storage.client.any') }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.client.observation')">{{ report.clientaccesspreview.current?.status || '-' }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.client.scope')">{{ $t('message.storage.client.sessions') }}</a-descriptions-item>
@@ -21,12 +32,12 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
       <a-descriptions v-if="profileRows.length" bordered size="small" :column="1" class="spaced">
         <a-descriptions-item v-for="profile in profileRows" :key="profile.port" :label="$t('label.storage.client.observation') + ' · ' + profile.port">{{ $t('label.storage.client.' + profile.status) }}</a-descriptions-item>
       </a-descriptions>
-      <StorageConfigurationPreflightPanel v-if="report" class="spaced" :report="report" :loading="checking" :acknowledged="ack" @refresh="check" @acknowledge="ack=$event" />
+      </StorageConfigurationPreflightPanel>
       <a-alert v-if="error" class="spaced" type="error" show-icon :message="error" />
     </a-form>
     <MoldDialogActions :busy="busy">
       <a-button :disabled="busy" @click="close">{{ $t('label.cancel') }}</a-button>
-      <a-button type="primary" :loading="busy || checking" :disabled="guarded || !dirty || !!validationError || (report && !applicable)" @click="report ? apply() : check()">{{ $t(report ? 'label.storage.preflight.apply' : 'label.storage.preflight.check') }}</a-button>
+      <a-button ref="checkTrigger" type="primary" :loading="busy || checking" :disabled="guarded || !dirty || !!validationError || (report && !applicable)" @click="check">{{ $t('label.storage.preflight.check') }}</a-button>
     </MoldDialogActions>
   </MoldDialog>
 </template>
@@ -59,6 +70,10 @@ export default {
   watch: { form: { deep: true, handler () { if (!this.busy) { this.generation++; this.checking = false; this.error = ''; this.invalidate() } } } },
   beforeUnmount () { this.disposed = true; this.generation++; clearTimeout(this.expiry) },
   methods: {
+    returnToFields () {
+      this.invalidate()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     reason (code) { return code?.startsWith('SMB_CLIENT_ACCESS_') ? this.$t('message.storage.client.' + code) : code },
     invalidate () { clearTimeout(this.expiry); this.report = null; this.ack = false },
     close () { if (!this.busy) this.$emit('close') },

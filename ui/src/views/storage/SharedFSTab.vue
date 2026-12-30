@@ -55,7 +55,8 @@
             :message="$t('message.storage.service.no.mirror')"
             :description="$t('message.storage.service.no.mirror.description')" />
           <template v-if="storageService.instance">
-            <a-descriptions v-if="!storageService.loading" bordered size="small" :column="1">
+            <a-spin v-if="storageService.loading" size="small" /> <span v-if="storageService.loading">{{ $t('sharedfs.check.updating') }}</span>
+            <a-descriptions v-if="storageService.loaded" bordered size="small" :column="1">
               <a-descriptions-item v-for="service in serviceOverview" :key="service.key" :label="service.name">
                 <a-button type="link" size="small" @click="handleChangeTab(service.key)">{{ $t('label.details') }}</a-button>
                 <span v-if="service.unknown">{{ $t('label.unknown') }}</span>
@@ -1486,7 +1487,12 @@ wrapClassName="storage-service-action-modal"
 @ok="submitActionModal"
 @cancel="closeActionModal">
       <StorageConfigurationPreflightPanel
-        v-if="configurationPreflight && !configurationProtected"
+        v-if="actionModal.visible && configurationPreflight && !configurationProtected && !actionModal.loading"
+        :context="actionModalTitle"
+        :target="actionModal.context?.name || actionModal.context?.targetName || actionModal.context?.principal"
+        :can-apply="!actionModalOkButtonProps.disabled"
+        @back="returnToFields"
+        @apply="submitActionModal"
         :report="configurationPreflight"
 :loading="configurationPreflightLoading"
         :acknowledged="configurationImpactAcknowledged"
@@ -2515,7 +2521,7 @@ class="storage-action-alert"
       </fieldset>
       <MoldDialogActions :busy="adProgress.busy || (actionModal.loading && !configurationOperation?.requestid)">
         <a-button @click="closeActionModal">{{ $t(configurationProtected ? 'label.close' : 'label.cancel') }}</a-button>
-        <a-button type="primary" :loading="actionModal.loading" v-bind="actionModalOkButtonProps" @click="submitActionModal">{{ actionModalOkText }}</a-button>
+        <a-button ref="checkTrigger" type="primary" :loading="actionModal.loading" v-bind="actionModalOkButtonProps" @click="submitActionModal">{{ configurationIntent && configurationPreflight ? $t('label.storage.preflight.check') : actionModalOkText }}</a-button>
       </MoldDialogActions>
     </MoldDialog>
     <MoldDialog
@@ -5249,6 +5255,10 @@ export default {
     this.$emit('wide-layout-change', false)
   },
   methods: {
+    returnToFields () {
+      this.invalidateConfigurationPreflight()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     storageLabel (key, fallback) {
       const value = this.$t(key)
       return value && value !== key ? value : fallback
@@ -6956,6 +6966,7 @@ export default {
       }) || null
     },
     accessSummary (service, row) {
+      if (this.storageService.loading) return this.$t('sharedfs.check.updating')
       let count
       if (service.key === 'nfs') count = this.nfsAclsForShare(row.raw).length
       else if (service.key === 'smb') {
@@ -8515,6 +8526,7 @@ export default {
       if (this.adProgress?.busy) return
       if (this.actionModal.loading && !this.configurationOperation?.requestid) return
       if (!this.configurationProtected) this.configurationGeneration++
+      this.invalidateConfigurationPreflight()
       this.actionModal.visible = false
       this.actionModal.type = ''
       this.actionModal.context = null

@@ -17,13 +17,23 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
         <a-descriptions-item :label="$t('label.storage.directory.after')">{{ parent.owneruid }}:{{ parent.ownergid }} / {{ afterMode }} · inode {{ parent.inode }}</a-descriptions-item>
       </a-descriptions>
       <a-alert class="spaced" type="info" show-icon :message="$t('message.storage.inheritance.setgid.only')" :description="$t('message.storage.inheritance.children')" />
-      <SmbPublicationNotice :report="report" />
-      <StorageConfigurationPreflightPanel v-if="report" :report="report" :loading="checking" :acknowledged="ack" @refresh="check" @acknowledge="ack=$event" />
+      <StorageConfigurationPreflightPanel
+:report="report"
+:loading="checking"
+:acknowledged="ack"
+@refresh="check"
+@acknowledge="ack=$event"
+v-if="report && !busy"
+:can-apply="!guarded && dirty && applicable"
+@back="returnToFields"
+@apply="apply">
+        <SmbPublicationNotice :report="report" />
+      </StorageConfigurationPreflightPanel>
       <a-alert v-if="error" type="error" show-icon :message="error" />
     </a-form>
     <MoldDialogActions :busy="busy">
       <a-button :disabled="busy" @click="close">{{ $t('label.cancel') }}</a-button>
-      <a-button type="primary" :loading="checking || busy" :disabled="guarded || !dirty || (report && !applicable)" @click="report ? apply() : check()">{{ $t(report ? 'label.storage.preflight.apply' : 'label.storage.preflight.check') }}</a-button>
+      <a-button ref="checkTrigger" type="primary" :loading="checking || busy" :disabled="guarded || !dirty || (report && !applicable)" @click="check">{{ $t('label.storage.preflight.check') }}</a-button>
     </MoldDialogActions>
   </MoldDialog>
 </template>
@@ -50,6 +60,10 @@ export default {
   watch: { enabled () { if (!this.busy) { this.generation++; this.checking = false; this.invalidate() } } },
   beforeUnmount () { this.disposed = true; this.generation++; clearTimeout(this.expiry) },
   methods: {
+    returnToFields () {
+      this.invalidate()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     invalidate () { clearTimeout(this.expiry); this.report = null; this.ack = false },
     close () { if (!this.busy) this.$emit('close') },
     async check () {

@@ -104,7 +104,18 @@ focus-guard
         <div class="section-heading">{{ $t('label.storage.directory.references') }}</div>
         <a-table :columns="referenceColumns" :data-source="selected.references || []" row-key="uuid"  size="small" />
         <template v-if="report">
-          <a-alert v-if="blockingMessage" class="spaced" type="error" show-icon :message="blockingMessage" />
+          <StorageConfigurationPreflightPanel
+class="spaced"
+:report="report"
+:loading="checking"
+:acknowledged="ack"
+@refresh="check"
+@acknowledge="ack=$event"
+v-if="report && !busy"
+:can-apply="!guarded && dirty && applicable"
+@back="returnToFields"
+@apply="apply">
+        <a-alert v-if="blockingMessage" class="spaced" type="error" show-icon :message="blockingMessage" />
           <a-descriptions v-if="report.directorypreview" :column="1" bordered size="small" class="spaced">
             <a-descriptions-item :label="$t('label.storage.directory.after')">{{ afterSummary }}</a-descriptions-item>
             <a-descriptions-item :label="$t('label.storage.directory.entries')">{{ report.directorypreview.entrycount }}</a-descriptions-item>
@@ -120,7 +131,7 @@ focus-guard
           <a-table v-if="report.directorypreview?.after?.principalBindings?.length" class="spaced" :columns="principalColumns" :data-source="report.directorypreview.after.principalBindings" :row-key="r=>r.principalType+':'+r.principal"  size="small" />
           <a-table v-if="aclPreviewRows.length" class="spaced" :columns="aclPreviewColumns" :data-source="aclPreviewRows" :row-key="r=>r.scope+':'+r.principal"  size="small" />
           <SmbPublicationNotice :report="report" />
-          <StorageConfigurationPreflightPanel class="spaced" :report="report" :loading="checking" :acknowledged="ack" @refresh="check" @acknowledge="ack=$event" />
+          </StorageConfigurationPreflightPanel>
         </template>
         <a-alert v-if="modalError" class="spaced" type="error" show-icon :message="modalError" />
         <a-alert class="spaced" type="info" show-icon :message="$t('message.storage.directory.rollback')" />
@@ -128,7 +139,7 @@ focus-guard
       <MoldDialogActions :busy="busy">
         <a-button :disabled="busy" @click="close">{{ $t('label.cancel') }}</a-button>
         <a-button v-if="report" :disabled="busy || checking" @click="invalidate">{{ $t('label.storage.directory.recheck') }}</a-button>
-        <a-button type="primary" :loading="busy || checking" :disabled="guarded || !dirty || (report && !applicable)" @click="report ? apply() : check()">{{ $t(report ? 'label.storage.preflight.apply':'label.storage.preflight.check') }}</a-button>
+        <a-button ref="checkTrigger" type="primary" :loading="busy || checking" :disabled="guarded || !dirty || (report && !applicable)" @click="check">{{ $t('label.storage.preflight.check') }}</a-button>
       </MoldDialogActions>
     </MoldDialog>
   </div>
@@ -218,6 +229,10 @@ export default {
   },
   beforeUnmount () { this.disposed = true; this.read++; this.generation++; clearTimeout(this.expiry) },
   methods: {
+    returnToFields () {
+      this.invalidate()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     setgidEnabled,
     nfsAclStatus (support) {
       if (support?.status === 'NOT_APPLICABLE') return this.$t('label.storage.directory.nfs.acl.not.applicable')

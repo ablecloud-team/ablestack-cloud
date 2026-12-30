@@ -24,7 +24,18 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
       <a-alert v-if="validationError" type="error" show-icon :message="reason(validationError)" />
       <a-alert v-if="executable" class="spaced" type="warning" show-icon :message="$t('message.storage.creation.execute')" />
       <a-alert class="spaced" type="info" show-icon :message="$t('message.storage.creation.acl')" />
-      <a-descriptions v-if="preview" bordered size="small" :column="2" class="spaced">
+      <StorageConfigurationPreflightPanel
+class="spaced"
+:report="report"
+:loading="checking"
+:acknowledged="ack"
+@refresh="check"
+@acknowledge="ack=$event"
+v-if="report && !busy"
+:can-apply="!guarded && dirty && applicable"
+@back="returnToFields"
+@apply="apply">
+        <a-descriptions v-if="preview" bordered size="small" :column="2" class="spaced">
         <a-descriptions-item :label="$t('label.storage.inheritance.parent')">{{ preview.parent?.owneruid }}:{{ preview.parent?.ownergid }} / {{ preview.parent?.mode }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.inheritance.new.uid')">{{ $t((preview.after?.inheritOwner ?? preview.after?.inheritowner) ? 'label.storage.inheritance.parent.uid' : 'label.storage.inheritance.creator.uid') }}</a-descriptions-item>
         <a-descriptions-item v-for="key in fieldKeys" :key="key" :label="$t('label.storage.creation.' + key)">{{ preview.before?.[key] ?? preview.before?.[key.toLowerCase()] }} → {{ preview.after?.[key] ?? preview.after?.[key.toLowerCase()] }}</a-descriptions-item>
@@ -32,12 +43,12 @@ http://www.apache.org/licenses/LICENSE-2.0 -->
       <a-descriptions v-if="preview?.runtime?.length" bordered size="small" :column="1" class="spaced">
         <a-descriptions-item v-for="runtime in preview.runtime" :key="runtime.config" :label="$t('label.storage.creation.effective') + ' · ' + (runtime.ports || '-')">{{ runtime.createMask ?? runtime.createmask }} / {{ runtime.directoryMask ?? runtime.directorymask }} · {{ runtime.forceCreateMode ?? runtime.forcecreatemode }} / {{ runtime.forceDirectoryMode ?? runtime.forcedirectorymode }}</a-descriptions-item>
       </a-descriptions>
-      <StorageConfigurationPreflightPanel v-if="report" class="spaced" :report="report" :loading="checking" :acknowledged="ack" @refresh="check" @acknowledge="ack=$event" />
+      </StorageConfigurationPreflightPanel>
       <a-alert v-if="error" class="spaced" type="error" show-icon :message="error" />
     </a-form>
     <MoldDialogActions :busy="busy">
       <a-button :disabled="busy" @click="close">{{ $t('label.cancel') }}</a-button>
-      <a-button type="primary" :loading="busy || checking" :disabled="guarded || !dirty || !!validationError || (report && !applicable)" @click="report ? apply() : check()">{{ $t(report ? 'label.storage.preflight.apply' : 'label.storage.preflight.check') }}</a-button>
+      <a-button ref="checkTrigger" type="primary" :loading="busy || checking" :disabled="guarded || !dirty || !!validationError || (report && !applicable)" @click="check">{{ $t('label.storage.preflight.check') }}</a-button>
     </MoldDialogActions>
   </MoldDialog>
 </template>
@@ -75,6 +86,10 @@ export default {
   watch: { identityForm: { deep: true, handler () { if (!this.busy) { this.generation++; this.checking = false; this.invalidate() } } }, form: { deep: true, handler () { if (!this.busy) { this.generation++; this.checking = false; this.invalidate() } } } },
   beforeUnmount () { this.disposed = true; this.generation++; clearTimeout(this.expiry) },
   methods: {
+    returnToFields () {
+      this.invalidate()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     reason (code) {
       if (code === 'SMB_PARENT_IDENTITY_CONFLICT' || code?.startsWith('SMB_FIXED_IDENTITY_')) return this.$t('message.storage.file.identity.' + code)
       const known = ['SMB_CREATION_MODE_INVALID', 'SMB_FORCE_MODE_OUTSIDE_MASK', 'SMB_CREATION_POLICY_INHERIT_CONFLICT', 'SMB_CREATION_POLICY_PROTECTION_REQUIRED', 'SMB_CREATION_POLICY_CAPABILITY_REQUIRED', 'SMB_CREATION_POLICY_DRIFT']
