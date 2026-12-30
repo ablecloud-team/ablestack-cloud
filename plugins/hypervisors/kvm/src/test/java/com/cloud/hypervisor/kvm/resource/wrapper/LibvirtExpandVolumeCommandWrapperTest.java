@@ -128,4 +128,30 @@ public class LibvirtExpandVolumeCommandWrapperTest {
         assertFalse(FileExpansionAdapter.liveVersions(11010000L, 11001003L));
         assertTrue(FileExpansionAdapter.liveVersions(11010000L, 11001004L));
     }
+
+    private com.google.gson.JsonArray inventory(String format, String device) {
+        var image = Map.of("filename", "/pool/disk", "format", format, "virtual-size", 1024L);
+        return new Gson().toJsonTree(java.util.List.of(Map.of("qdev", device,
+                "inserted", Map.of("image", image, "ro", false)))).getAsJsonArray();
+    }
+
+    @Test
+    public void liveBackendAcceptsRawProtocolAndQcow2OnlyOnExactPath() throws Exception {
+        String virtio = "/machine/peripheral/virtio-disk0/virtio-backend";
+        assertNotNull(LiveFileResize.find(inventory("file", virtio), "/pool/disk", "raw"));
+        assertNotNull(LiveFileResize.find(inventory("qcow2", "scsi0-0-0"), "/pool/disk", "qcow2"));
+        assertThrows(java.io.IOException.class, () -> LiveFileResize.find(inventory("file", virtio), "/pool/disk", "qcow2"));
+        assertThrows(java.io.IOException.class, () -> LiveFileResize.find(inventory("file", virtio), "/pool/other", "raw"));
+    }
+
+    @Test
+    public void ambiguousOrLayeredLiveBackendCannotGrow() {
+        var duplicate = inventory("qcow2", "scsi0-0-0");
+        duplicate.add(duplicate.get(0));
+        assertThrows(java.io.IOException.class, () -> LiveFileResize.find(duplicate, "/pool/disk", "qcow2"));
+        var backing = inventory("qcow2", "scsi0-0-0");
+        backing.get(0).getAsJsonObject().getAsJsonObject("inserted").addProperty("backing_file_depth", 1);
+        assertThrows(java.io.IOException.class, () -> LiveFileResize.find(backing, "/pool/disk", "qcow2"));
+        assertThrows(java.io.IOException.class, () -> LiveFileResize.find(inventory("raw", "invalid id"), "/pool/disk", "raw"));
+    }
 }

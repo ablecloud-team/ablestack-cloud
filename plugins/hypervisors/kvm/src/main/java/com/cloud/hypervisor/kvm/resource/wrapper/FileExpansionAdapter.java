@@ -38,7 +38,7 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
     }
 
     private String liveLabel(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain, long size) throws Exception {
-        if (!"raw".equals(cmd.format) || !"off".equals(cmd.policy) || domain == null || !cmd.vmName.equals(domain.getName())
+        if (domain == null || !cmd.vmName.equals(domain.getName())
                 || domain.getInfo().state != org.libvirt.DomainInfo.DomainState.VIR_DOMAIN_RUNNING) {
             throw new IOException("Live allocation policy unavailable");
         }
@@ -50,8 +50,8 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
         var path = Path.of(pool.getLocalPath(), cmd.path).toRealPath();
         for (var disk : parser.getDisks()) {
             if (path.toString().equals(disk.getDiskPath())) {
-                if (label != null || !"RAW".equalsIgnoreCase(String.valueOf(disk.getDiskFormatType()))) {
-                    throw new IOException("Ambiguous or non-RAW disk");
+                if (label != null || !cmd.format.equalsIgnoreCase(String.valueOf(disk.getDiskFormatType()))) {
+                    throw new IOException("Ambiguous or unexpected disk");
                 }
                 label = disk.getDiskLabel();
             }
@@ -69,8 +69,10 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
     @Override
     public Map<String, String> capabilities(KVMStoragePool pool, String format) {
         var methods = new java.util.HashMap<>(storage.expansionCapabilities(pool, format));
-        if (methods.containsKey("GFS2/raw/off/OFFLINE")) {
-            methods.put("GFS2/raw/off/ONLINE", ExpandVolumeCommand.CAPABILITY);
+        for (String key : java.util.List.copyOf(methods.keySet())) {
+            if (key.endsWith("/OFFLINE")) {
+                methods.put(key.replace("/OFFLINE", "/ONLINE"), ExpandVolumeCommand.CAPABILITY);
+            }
         }
         return methods;
     }
@@ -79,8 +81,13 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
     public Observation inspect(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain) throws Exception {
         if (cmd.online) {
             var live = storage.inspectLiveRaw(pool, cmd.path);
-            liveLabel(pool, cmd, domain, live.bytes);
-            return new Observation(live.identity, live.bytes, live.allocated, "libvirt-raw-sparse", true);
+            var backend = new LiveFileResize(domain, Path.of(pool.getLocalPath(), cmd.path).toRealPath().toString(), cmd.format);
+            liveLabel(pool, cmd, domain, backend.size);
+            if ("raw".equals(cmd.format) && live.bytes != backend.size) {
+                throw new IOException("RAW file size mismatch");
+            }
+            String method = "off".equals(cmd.policy) ? "libvirt-raw-sparse" : "qemu-live-" + cmd.policy;
+            return new Observation(live.identity, backend.size, live.allocated, method, true);
         }
         var snapshot = storage.inspectExpansion(pool, cmd.path, cmd.format);
         return new Observation(snapshot.identity, snapshot.bytes, snapshot.allocated, "qemu-preallocation-" + cmd.policy, false);
@@ -93,17 +100,31 @@ final class FileExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ad
             return;
         }
         try (var guard = com.cloud.hypervisor.kvm.resource.KvmVmOperationGuard.begin(domain, "volume-resize")) {
-            var before = storage.inspectLiveRaw(pool, cmd.path);
+            var before = inspect(pool, cmd, domain);
             if (cmd.probe || !before.identity.equals(cmd.imageId) || before.bytes != cmd.currentBytes
                     || cmd.targetBytes <= before.bytes || cmd.targetBytes % 1024 != 0) {
                 throw new IOException("Stale live disk");
             }
             String label = liveLabel(pool, cmd, domain, before.bytes);
-            domain.blockResize(label, cmd.targetBytes >>> 10, 0);
-            var after = storage.inspectLiveRaw(pool, cmd.path);
-            if (!before.identity.equals(after.identity) || after.bytes != cmd.targetBytes
-                    || !label.equals(liveLabel(pool, cmd, domain, after.bytes))) {
-                throw new IOException("Live volume result unverified");
+            Path image = Path.of(pool.getLocalPath(), cmd.path).toRealPath();
+            long delta = cmd.targetBytes - before.bytes;
+            boolean thick = "full".equals(cmd.policy) || "falloc".equals(cmd.policy);
+            try (var space = storage.reserveLive(pool, delta, thick)) {
+                if ("off".equals(cmd.policy)) {
+                    domain.blockResize(label, cmd.targetBytes >>> 10, 0);
+                } else {
+                    var backend = new LiveFileResize(domain, image.toString(), cmd.format);
+                    if (backend.size != before.bytes) {
+                        throw new IOException("Live device changed");
+                    }
+                    backend.grow(cmd.policy, cmd.targetBytes, label);
+                }
+                var after = inspect(pool, cmd, domain);
+                if (!before.identity.equals(after.identity) || after.bytes != cmd.targetBytes
+                        || thick && after.allocated - before.allocated < delta
+                        || !label.equals(liveLabel(pool, cmd, domain, after.bytes))) {
+                    throw new IOException("Live volume result unverified");
+                }
             }
         }
     }

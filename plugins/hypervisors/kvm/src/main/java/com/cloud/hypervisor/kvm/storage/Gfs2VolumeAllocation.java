@@ -220,6 +220,13 @@ public class Gfs2VolumeAllocation {
         }
     }
 
+    public AutoCloseable reserveLive(KVMStoragePool pool, long bytes, boolean thick) throws IOException {
+        if (thick && Files.getFileStore(root(pool)).getUsableSpace() < bytes) {
+            throw new IOException("Insufficient expansion capacity");
+        }
+        return () -> { };
+    }
+
     public FileObservation inspectLiveRaw(KVMStoragePool pool, String name) throws IOException {
         Path image = expansionFile(pool, name);
         Context context = new Context(15000);

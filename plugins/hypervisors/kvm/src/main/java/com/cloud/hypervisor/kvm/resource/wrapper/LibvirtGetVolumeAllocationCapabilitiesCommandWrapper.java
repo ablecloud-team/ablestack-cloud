@@ -43,7 +43,7 @@ public final class LibvirtGetVolumeAllocationCapabilitiesCommandWrapper extends
                 Map<String, String> supported = LibvirtExpandVolumeCommandWrapper.capabilities(pool, command.getFormat());
                 if ("GFS2".equals(backend) && !FileExpansionAdapter.liveVersions(resource.getHypervisorLibvirtVersion(), resource.getHypervisorQemuVersion())) {
                     supported = new java.util.HashMap<>(supported);
-                    supported.remove("GFS2/raw/off/ONLINE");
+                    supported.keySet().removeIf(key -> key.endsWith("/ONLINE"));
                 }
                 if (command.getContractVersion() != 1 || !command.getPoolUuid().equals(pool.getUuid()) || supported.isEmpty()) {
                     return new Answer(command, false, "RESIZE_CAPABILITY_UNAVAILABLE");
