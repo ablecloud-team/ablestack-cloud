@@ -1,4 +1,5 @@
 {
+  "sharedfs.plan.runtime": "템플릿은 VM 생성에 사용한 이미지입니다. 교체해도 기존 VM은 갱신되지 않습니다. 인증 지원 여부는 실행 중인 VM의 관측 결과를 따릅니다. NQN 제한은 암호 인증을 대신할 수 없습니다.",
   "label.sharedfs.setup.rules": "접근 규칙 수",
   "sharedfs.step.title": "생성 단계",
   "sharedfs.step.services": "서비스 선택",

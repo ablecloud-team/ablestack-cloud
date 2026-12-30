@@ -1068,6 +1068,7 @@
                 <div class="storage-panel__title">{{ $t('label.storage.service.connection.info') }}</div>
                 <p class="storage-panel__description">{{ $t('message.storage.service.nvme.connection.generic') }}</p>
                 <p class="storage-panel__description">{{ $t('sharedfs.plan.nvmeclient') }}</p>
+                <p class="storage-panel__description">{{ $t('sharedfs.plan.runtime') }}</p>
                 <div v-for="command in nvmeConnectionCommands" :key="command" class="command-line command-line--copyable">
                   {{ command }}
                 </div>
@@ -1081,8 +1082,10 @@
                   <dd><a-tag :color="monitorCacheColor">{{ monitorCacheLabel }}</a-tag></dd>
                   <dt>{{ $t('label.storage.service.last.refresh') }}</dt>
                   <dd><ellipsis-text :value="monitorCacheTimestamp" /></dd>
+                  <dt>{{ $t('label.template') }}</dt>
+                  <dd><ellipsis-text :value="vm.templatename || vm.templatedisplaytext || vm.templateid || $t('label.unknown')" /></dd>
                   <dt>{{ $t('label.storage.service.dhchap.support') }}</dt>
-                  <dd><a-tag :color="nvmeDhChapSupported ? 'green' : 'orange'">{{ nvmeDhChapSupported ? $t('label.supported') : $t('label.unsupported') }}</a-tag></dd>
+                  <dd><a-tag :color="nvmeDhChapSupported ? 'green' : 'orange'">{{ nvmeCapability.dhChapSupported == null ? $t('label.unknown') : nvmeDhChapSupported ? $t('label.supported') : $t('label.unsupported') }}</a-tag></dd>
                 </dl>
               </section>
             </div>
