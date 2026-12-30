@@ -95,7 +95,8 @@ export default {
       if (check.code === 'DIRECTORY_POLICY_REQUIRED') return this.$t('sharedfs.plan.aclhelp')
       if (check.code?.startsWith('SMB_CLIENT_ACCESS_')) {
         const key = 'message.storage.client.' + check.code
-        if (this.$te(key)) return this.$t(key)
+        const message = this.$t(key)
+        if (message !== key) return message
       }
       const parentMessages = {
         SMB_PARENT_TRAVERSAL_DENIED: 'denied',

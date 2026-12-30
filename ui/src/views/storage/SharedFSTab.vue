@@ -9392,6 +9392,7 @@ export default {
     }
 
     :deep(.ant-tabs-content-holder) {
+      scroll-padding-block: 48px;
       min-width: 0;
     }
   }
