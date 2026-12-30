@@ -2239,7 +2239,12 @@ export default {
       if (data.volumeid) {
         const result = await getAPI('listVolumes', { id: data.volumeid, listall: true })
         const volume = result.listvolumesresponse?.volume?.find(v => v.id === data.volumeid)
-        if (!availableBacking(volume, data, data.zoneid)) throw new Error(this.$t('sharedfs.plan.busy'))
+        const selected = this.selectedExistingVolume
+        if (!availableBacking(volume, data, data.zoneid) || !selected || volume.id !== selected.id ||
+            volume.storageid !== selected.storageid || volume.diskofferingid !== selected.diskofferingid ||
+            Number(volume.size) !== Number(selected.size)) {
+          throw new Error(this.$t('sharedfs.plan.busy'))
+        }
       }
       if (!plan.additional) return
       const poolId = data.storageid || this.selectedExistingVolume?.storageid
@@ -2332,7 +2337,8 @@ export default {
           await this.validateVolumePlan(data, plan)
         } catch (error) {
           this.loading = false
-          this.$notifyError(error)
+          if (error.response || !error.message) this.$notifyError(error)
+          else this.$notification.error({ message: this.$t('sharedfs.plan.title'), description: error.message })
           return
         }
         setupSnapshot.volumePlan = plan.rows

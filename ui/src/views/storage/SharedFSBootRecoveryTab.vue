@@ -8,7 +8,7 @@
     </div>
     <a-alert show-icon :type="unknown ? 'info' : state === 'READY' ? 'success' : state === 'BLOCKED' ? 'error' : 'warning'" :message="stateLabel(state)" :description="$t('message.storage.boot.preserve')" />
     <a-alert v-if="unknown || attempts >= 12" type="info" show-icon :message="$t('message.sharedfs.boot.wait')" />
-    <a-alert v-if="protocols.some(row => ['ISCSI', 'NVME_OF'].includes(row.protocol))" type="info" show-icon :message="$t('message.sharedfs.boot.block')" />
+    <a-alert v-if="protocols.some(row => ['ISCSI', 'NVME_OF', 'NVMEOF'].includes(row.protocol))" type="info" show-icon :message="$t('message.sharedfs.boot.block')" />
     <a-alert v-if="!unknown && exportsRequireClient" type="info" show-icon :message="$t('message.sharedfs.boot.client')" />
     <a-descriptions class="boot-section" bordered :column="1" size="small">
       <a-descriptions-item :label="$t('label.storage.boot.phase')">{{ value?.phase || '—' }}</a-descriptions-item>
