@@ -39,6 +39,7 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
                 methods.put("RBD/raw/off/ONLINE", ExpandVolumeCommand.CAPABILITY);
                 if (rbd.supportsFullExpansion(pool)) {
                     methods.put("RBD/raw/full/OFFLINE", ExpandVolumeCommand.CAPABILITY);
+                    methods.put("RBD/raw/full/ONLINE", ExpandVolumeCommand.CAPABILITY);
                 }
                 return methods;
             }
@@ -51,10 +52,11 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
     private static final class Mapping {
         final String label;
         final Path sys;
+        final Path device;
         final String watcher;
 
         Mapping(KVMStoragePool pool, String path, String identity, Domain domain) throws Exception {
-            Path device = Path.of("/dev/rbd", pool.getSourceDir(), path).toRealPath();
+            device = Path.of("/dev/rbd", pool.getSourceDir(), path).toRealPath();
             if (!device.toString().matches("/dev/rbd[0-9]+")) {
                 throw new IOException("Not a kernel RBD device");
             }
@@ -111,15 +113,33 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
 
     @Override
     public void expand(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain) throws Exception {
-        if ("full".equals(cmd.policy) && !cmd.online) {
+        if (cmd.online) {
+            try (var guard = com.cloud.hypervisor.kvm.resource.KvmVmOperationGuard.begin(domain, "volume-resize")) {
+                resize(pool, cmd, domain);
+            }
+        } else {
+            resize(pool, cmd, domain);
+        }
+    }
+
+    private void resize(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain) throws Exception {
+        Mapping mapping = cmd.online ? new Mapping(pool, cmd.path, cmd.imageId, domain) : null;
+        if (mapping != null && (mapping.bytes() != cmd.currentBytes
+                || domain.blockInfo(mapping.label).getCapacity() != cmd.currentBytes)) {
+            throw new IOException("Stale live RBD disk");
+        }
+        String watcher = mapping == null ? null : mapping.watcher;
+        boolean full = "full".equals(cmd.policy);
+        if (full && mapping == null) {
             rbd.expandFull(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes);
             return;
         }
-        if (!"off".equals(cmd.policy)) {
+        if (full) {
+            rbd.requireLiveCapacity(pool, cmd.targetBytes - cmd.currentBytes);
+        } else if (!"off".equals(cmd.policy)) {
             throw new IOException("Unsupported RBD expansion");
         }
-        Mapping mapping = cmd.online ? new Mapping(pool, cmd.path, cmd.imageId, domain) : null;
-        rbd.expandThin(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes, mapping == null ? null : mapping.watcher);
+        rbd.expandThin(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes, watcher);
         if (mapping != null) {
             for (int i = 0; i < 100 && mapping.bytes() != cmd.targetBytes; i++) {
                 Thread.sleep(100);
@@ -128,7 +148,38 @@ final class RbdExpansionAdapter implements LibvirtExpandVolumeCommandWrapper.Ada
             if (fresh.bytes() != cmd.targetBytes || !mapping.label.equals(fresh.label) || !mapping.sys.equals(fresh.sys)) {
                 throw new IOException("RBD device did not converge");
             }
+            if (full) {
+                // A second exclusive librbd client can cause guest EROFS. Keep the
+                // sole KRBD mapping and populate only the not-yet-published range.
+                populate(pool, cmd, domain, fresh);
+                rbd.proveLiveRange(pool, cmd.path, cmd.imageId, cmd.currentBytes, cmd.targetBytes);
+            }
             domain.blockResize(fresh.label, cmd.targetBytes >>> 10, 0);
+        }
+    }
+
+    private void populate(KVMStoragePool pool, ExpandVolumeCommand cmd, Domain domain, Mapping mapping) throws Exception {
+        try (var device = java.nio.channels.FileChannel.open(mapping.device, java.nio.file.StandardOpenOption.WRITE,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            var zeros = java.nio.ByteBuffer.allocateDirect(4 << 20);
+            long offset = cmd.currentBytes;
+            while (offset < cmd.targetBytes) {
+                var now = new Mapping(pool, cmd.path, cmd.imageId, domain);
+                if (!mapping.device.equals(now.device) || !mapping.watcher.equals(now.watcher) || !mapping.label.equals(now.label)
+                        || now.bytes() != cmd.targetBytes || domain.blockInfo(now.label).getCapacity() != cmd.currentBytes) {
+                    throw new IOException("Live RBD binding changed before allocation");
+                }
+                long end = offset + Math.min(64L << 20, cmd.targetBytes - offset);
+                while (offset < end) {
+                    zeros.clear().limit((int) Math.min(end - offset, zeros.capacity()));
+                    int written = device.write(zeros, offset);
+                    if (written <= 0) {
+                        throw new IOException("Incomplete RBD write");
+                    }
+                    offset += written;
+                }
+                device.force(false);
+            }
         }
     }
 }

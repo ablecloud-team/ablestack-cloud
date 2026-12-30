@@ -437,6 +437,38 @@ public class RbdVolumeAllocation {
         }
     }
 
+    public void requireLiveCapacity(KVMStoragePool pool, long increase) throws IOException {
+        try (Context context = new Context(pool, 60_000)) {
+            if (increase <= 0 || context.poolAvailable(pool.getSourceDir()) < increase) {
+                throw new IOException("RBD_RESIZE_CAPACITY");
+            }
+        }
+    }
+
+    private static final String PROVE_RANGE = String.join("\n",
+            "import sys,rados,rbd",
+            "config,user,pool,name,identity,start,end = sys.argv[1:]",
+            "pos,end = int(start),int(end)",
+            "with rados.Rados(conffile=config, rados_id=user) as cluster, cluster.open_ioctx(pool) as io, rbd.Image(io,name,read_only=True) as image:",
+            "    if 'rbd:'+cluster.get_fsid()+':'+pool+':default:'+image.id() != identity or image.size()!=end:",
+            "        raise RuntimeError('RBD image changed')",
+            "    def extent(offset,count,exists):",
+            "        global pos",
+            "        if not exists or offset!=pos or count<=0: raise RuntimeError('Missing RBD extent')",
+            "        pos += count",
+            "    image.diff_iterate(pos,end-pos,None,extent,whole_object=False)",
+            "    if pos==end: print('verified')");
+
+    public void proveLiveRange(KVMStoragePool pool, String name, String identity, long start, long end) throws IOException {
+        try (Context context = new Context(pool, 3600000)) {
+            String result = context.run("python3", "-c", PROVE_RANGE, context.config.toString(), context.user,
+                    pool.getSourceDir(), name, identity, Long.toString(start), Long.toString(end));
+            if (!"verified".equals(result.strip())) {
+                throw new IOException("RBD_RESIZE_ALLOCATION_UNVERIFIED");
+            }
+        }
+    }
+
     public void expandThin(KVMStoragePool pool, String name, String expectedKey, long current, long target,
                            String watcher) throws IOException {
         if (target <= current || target % (1L << 20) != 0) {
