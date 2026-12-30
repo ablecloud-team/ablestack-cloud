@@ -65,7 +65,9 @@
                   <div v-for="row in service.rows" :key="row.key">
                     <a-typography-text v-if="row.clientPath && row.clientPath !== '-'" copyable>{{ row.clientPath }}</a-typography-text>
                     <template v-else-if="row.targetName">
-                      <a-typography-text copyable>{{ row.endpoint }}</a-typography-text>
+                      <div v-for="address in clientBlockEndpoints(row)" :key="address">
+                        <a-typography-text copyable>{{ address }}</a-typography-text>
+                      </div>
                       <a-typography-text copyable>{{ row.targetName }}</a-typography-text>
                       {{ service.key === 'iscsi' ? 'LUN ' + row.lun : 'NSID ' + row.namespace }}
                     </template>
@@ -7299,6 +7301,19 @@ export default {
           })
       })
       return values
+    },
+    clientBlockEndpoints (row) {
+      const addresses = new Set()
+      for (const endpoint of String(row.endpoint || '').split(',')) {
+        const { ip, port } = this.splitEndpointValue(endpoint)
+        if (!ip || !/^\d+$/.test(port)) continue
+        if (this.isWildcardListenIp(ip)) {
+          this.serviceEndpoints.filter(value => !this.isWildcardListenIp(value)).forEach(value => addresses.add(value + ':' + port))
+        } else {
+          addresses.add(endpoint.trim())
+        }
+      }
+      return [...addresses]
     },
     splitEndpointValue (endpoint) {
       const value = String(endpoint || '').trim()

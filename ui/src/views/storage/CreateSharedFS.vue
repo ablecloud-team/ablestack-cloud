@@ -105,7 +105,7 @@
               </a-tag>
               <span v-if="selectedServices.length === 0" class="summary-panel__empty">{{ $t('label.none') }}</span>
             </div>
-            <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+            <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
               <a-descriptions-item :label="$t('label.storage.service.sharedfs.name')">{{ form.name || '-' }}</a-descriptions-item>
               <a-descriptions-item :label="$t('label.zoneid')">{{ selectedZoneName }}</a-descriptions-item>
               <a-descriptions-item :label="$t('label.networkid')">{{ selectedNetworkName }}</a-descriptions-item>
@@ -120,7 +120,7 @@
             </a-descriptions>
             <div v-if="volumePlan.rows.length" class="review-service">
               <strong>{{ $t('sharedfs.plan.title') }}</strong>
-              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <template v-for="row in volumePlan.rows" :key="row.protocol">
                   <a-descriptions-item :label="row.protocol === 'ISCSI' ? 'iSCSI' : row.protocol === 'NVME_OF' ? 'NVMe/TCP' : row.protocol">{{ row.size > 0 ? row.size + ' GiB' : '—' }} · {{ $t(row.existing ? 'label.storage.service.existing.volume' : 'sharedfs.plan.new') }}</a-descriptions-item>
                 </template>
@@ -131,7 +131,7 @@
             </div>
             <div v-if="isServiceSelected('NFS')" class="review-service">
               <div class="review-service__title">NFS</div>
-              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <a-descriptions-item :label="$t('label.storage.service.nfs.export.name')">{{ effectiveNfsName }}</a-descriptions-item>
                   <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.nfspath || '-' }}</a-descriptions-item>
                   <a-descriptions-item :label="$t('label.storage.service.nfs.protocol.mode')">{{ nfsProtocolModeLabel(form.nfsprotocolmode) }}</a-descriptions-item>
@@ -142,7 +142,7 @@
             </div>
             <div v-if="isServiceSelected('SMB')" class="review-service">
               <div class="review-service__title">SMB</div>
-              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <a-descriptions-item :label="$t('label.storage.service.smb.share.name')">{{ effectiveSmbName }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.smbpath || '-' }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.smb.identity.mode')">{{ smbIdentityModeLabel }}</a-descriptions-item>
@@ -156,7 +156,7 @@
             </div>
             <div v-if="isServiceSelected('ISCSI')" class="review-service">
               <div class="review-service__title">iSCSI</div>
-              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <a-descriptions-item :label="$t('label.storage.service.target.iqn')">{{ form.iscsitargetname || '-' }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.lun')">{{ form.iscsilun || '0' }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.allowed.initiator.iqn')">{{ form.iscsiinitiator || '-' }}</a-descriptions-item>
@@ -168,7 +168,7 @@
             </div>
             <div v-if="isServiceSelected('NVME_OF')" class="review-service">
               <div class="review-service__title">NVMe-oF</div>
-              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <a-descriptions-item :label="$t('label.storage.service.engine')">{{ nvmeEngineLabel }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.transport')">{{ nvmeTransportLabel }}</a-descriptions-item>
                 <a-descriptions-item :label="$t('label.storage.service.protocol.port')">{{ form.nvmeport || 4420 }}</a-descriptions-item>
