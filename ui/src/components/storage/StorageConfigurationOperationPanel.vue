@@ -65,8 +65,9 @@
       </a-descriptions>
       <a-alert v-if="operation.observation?.execution?.overdue" type="warning" show-icon :message="$t('message.storage.preflight.overdue')" />
       <a-alert v-if="operation.observationwarning || operation.observation?.observationAvailable === false" type="warning" show-icon :message="$t('message.storage.configuration.observation.unavailable')" />
+      <a-alert v-if="interruptedPreparation" type="warning" show-icon :message="$t('sharedfs.preparation.interrupted')" />
       <div class="detail-tab-toolbar storage-configuration-operation__toolbar">
-        <a-button v-if="operation.canresume" type="primary" @click="$emit('resume', operation)">{{ $t('label.storage.configuration.resume') }}</a-button>
+        <a-button v-if="operation.canresume" type="primary" @click="$emit('resume', operation)">{{ $t(interruptedPreparation ? 'sharedfs.preparation.verify' : 'label.storage.configuration.resume') }}</a-button>
         <a-button :loading="refreshing" @click="$emit('refresh')"><template #icon><ReloadOutlined /></template>{{ $t('label.refresh') }}</a-button>
       </div>
     </template>
@@ -88,6 +89,9 @@ export default {
   computed: {
     rollbackLabel () {
       return this.$t('label.storage.configuration.rollback.' + sharedfsRollbackKey(this.operation))
+    },
+    interruptedPreparation () {
+      return this.operation?.canresume && this.operation.state === 'PENDING' && this.operation.observation?.state === 'NOT_FOUND'
     },
     resultContext () {
       return this.$t(['COMMITTED', 'ROLLED_BACK'].includes(this.operation?.state)

@@ -61,6 +61,8 @@
   "sharedfs.operation.READ_RESULT": "The previous operation completed. Review its result in the operation history.",
   "sharedfs.operation.RECHECK": "The request was rejected before any change. Correct the cause and run preflight again.",
   "sharedfs.operation.INSPECT": "Check the previous operation in the operation history for recovery instructions.",
+  "sharedfs.preparation.interrupted": "Preparation stopped before a server restart. Check again that no execution or configuration change took place and close only this request. Run a new preflight afterwards.",
+  "sharedfs.preparation.verify": "Verify and close unstarted request",
   "sharedfs.check.diagnostics": "Diagnostic checks",
   "sharedfs.check.updating": "Refreshing status",
   "sharedfs.plan.rejected": "I verified that allocation was rejected (532 or 535) without a job or volume. Leave unchecked if the connection failed or the outcome is uncertain.",
