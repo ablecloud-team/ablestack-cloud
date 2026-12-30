@@ -95,6 +95,10 @@ public class VolumeExpansionTest {
         when(vm.getHostId()).thenReturn(3L);
         assertEquals("OFFLINE_RESIZE_REQUIRED", assertThrows(InvalidParameterValueException.class,
                 () -> expansion.select(plan, pool, volume, vm)).getMessage());
+        when(volume.getVolumeType()).thenReturn(com.cloud.storage.Volume.Type.ROOT);
+        when(agents.easySend(eq(3L), any(GetVolumeAllocationCapabilitiesCommand.class))).thenAnswer(inv ->
+                new GetVolumeAllocationCapabilitiesAnswer(inv.getArgument(1), "RBD", Map.of("RBD/raw/off/ONLINE", "expand-v1")));
+        assertEquals(3L, expansion.select(plan, pool, volume, vm));
         when(vm.getHostId()).thenReturn(4L);
         assertThrows(InvalidParameterValueException.class, () -> expansion.select(plan, pool, volume, vm));
         verifyNoInteractions(storage, journal);

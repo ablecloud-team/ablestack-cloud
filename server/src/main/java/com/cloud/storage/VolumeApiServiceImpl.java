@@ -1502,7 +1502,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             var plan = new VolumeAllocationResizePlan(volume, details, null, target, result.backend);
             var expansion = expansion();
             var modes = expansion.modes(plan, pool, volume, vm);
-            result.online = modes.contains(VolumeAllocationResizePlan.Mode.ONLINE) && !root;
+            result.online = modes.contains(VolumeAllocationResizePlan.Mode.ONLINE);
             result.offline = modes.contains(VolumeAllocationResizePlan.Mode.OFFLINE);
             boolean running = vm != null && vm.getState() == State.Running;
             result.requiresstop = running && !result.online && result.offline;
@@ -1589,9 +1589,6 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                     pool == null ? null : VolumeAllocationPolicy.executionBackend(pool.getPoolType()));
             if (plan.action == VolumeAllocationResizePlan.Action.EXPAND) {
                 var attached = current.getInstanceId() == null ? null : _userVmDao.findById(current.getInstanceId());
-                if (current.getVolumeType() == Volume.Type.ROOT && attached != null && attached.getState() == State.Running) {
-                    throw new InvalidParameterValueException("OFFLINE_RESIZE_REQUIRED");
-                }
                 expansion().select(plan, pool, current, attached);
             }
             return plan;
@@ -1986,7 +1983,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
     }
 
     private void checkIfVolumeIsRootAndVmIsRunning(Long newSize, VolumeVO volume, VMInstanceVO vmInstanceVO) {
-        if (!volume.getSize().equals(newSize) && volume.getVolumeType().equals(Volume.Type.ROOT) && !State.Stopped.equals(vmInstanceVO.getState())) {
+        if (!volume.getSize().equals(newSize) && volume.getVolumeType().equals(Volume.Type.ROOT) && !State.Stopped.equals(vmInstanceVO.getState())
+                && !(State.Running.equals(vmInstanceVO.getState()) && vmInstanceVO.getHypervisorType() == HypervisorType.KVM
+                && explicit(volume.getId()))) {
             throw new InvalidParameterValueException(String.format("Cannot resize ROOT volume [%s] when VM is not on Stopped State. VM %s is in state %s", volume.getName(), vmInstanceVO
                     .getInstanceName(), vmInstanceVO.getState()));
         }
