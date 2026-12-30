@@ -2220,6 +2220,7 @@ export default {
       return this.cleanParams(data)
     },
     async validateVolumePlan (data, plan) {
+      if (plan.rows.length > 1 && !this.planOffering) throw new Error(this.$t('sharedfs.plan.missing'))
       if (plan.issue) throw new Error(this.$t('sharedfs.plan.' + plan.issue))
       if (data.volumeid) {
         const result = await getAPI('listVolumes', { id: data.volumeid, listall: true })
@@ -2583,10 +2584,64 @@ export default {
       }
       return setup
     },
+    async initialBlockVolume (sharedfs, snapshot, protocol) {
+      const primary = this.initialBackingVolumeId(sharedfs, snapshot)
+      const row = snapshot.volumePlan?.find(item => item.protocol === protocol)
+      if (!row) throw new Error(this.$t('sharedfs.plan.missing'))
+      if (!row.dedicated) return primary
+
+      const pending = this.pendingCreation || this.readPendingCreation()
+      if (!pending?.request?.requestid || !snapshot.blockPool || !snapshot.blockOffering ||
+          (pending.entityid && pending.entityid !== sharedfs.id)) {
+        throw new Error(this.$t('sharedfs.plan.missing'))
+      }
+      const { zoneid, account, domainid, projectid, requestid, miniops, maxiops } = pending.request
+      const name = 'sf-' + requestid + (protocol === 'ISCSI' ? '-iscsi' : '-nvme')
+      const save = state => {
+        pending.devices = { ...pending.devices, [protocol]: state }
+        this.savePendingCreation({ ...pending })
+      }
+      let device = pending.devices?.[protocol]
+      // Do not repeat an unconfirmed POST or adopt an unrelated volume by name.
+      if (!device) {
+        save({ name, submitting: true })
+        const json = await postAPI('createVolume', this.cleanParams({
+          name,
+          zoneid,
+          account,
+          domainid,
+          projectid,
+          miniops,
+          maxiops,
+          diskofferingid: snapshot.blockOffering,
+          storageid: snapshot.blockPool,
+          size: snapshot.customBlockSize ? row.size : undefined
+        }))
+        const result = json.createvolumeresponse || {}
+        device = { name, jobid: result.jobid, id: result.id || result.volume?.id }
+        save(device)
+      }
+      if (device.jobid && !device.confirmed) {
+        const result = await this.pollStorageServiceSetupJob(device.jobid, 'createVolume', 180)
+        device = { name, id: result?.volume?.id || device.id, confirmed: true }
+        save(device)
+      }
+      if (!device.id || device.id === primary || Object.entries(pending.devices).some(([key, other]) =>
+        key !== protocol && other.id === device.id)) {
+        throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+      }
+      const result = await getAPI('listVolumes', { id: device.id, listall: true })
+      const volume = result.listvolumesresponse?.volume?.find(item => item.id === device.id)
+      if (!volume || volume.name !== name || volume.zoneid !== zoneid || volume.diskofferingid !== snapshot.blockOffering ||
+          !['Allocated', 'Ready'].includes(volume.state) || Number(volume.size) < row.size * 1024 ** 3) {
+        throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+      }
+      return device.id
+    },
     async createInitialBlockServices (instance, sharedfs, snapshot = this.form) {
-      const backingVolumeId = this.initialBackingVolumeId(sharedfs, snapshot)
       const setup = {}
       if (this.isSetupServiceSelected(snapshot, 'ISCSI') && snapshot.iscsitargetname) {
+        const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'ISCSI')
         const targetResponse = await this.runStorageServiceSetup('createStorageIscsiTarget', {
           instanceid: instance.id,
           targetname: snapshot.iscsitargetname,
@@ -2627,7 +2682,9 @@ export default {
           })
           const subsystemId = this.extractCreatedId(subsystemResponse, 'storagenvmeofsubsystem')
           setup.nvmeSubsystemId = subsystemId
-          if (subsystemId && backingVolumeId) {
+          if (!subsystemId) throw new Error(this.$t('message.storage.service.setup.verify.nvme.missing'))
+          const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'NVME_OF')
+          if (backingVolumeId) {
             await this.runStorageServiceSetup('createStorageNvmeOfNamespace', {
               subsystemid: subsystemId,
               namespaceid: snapshot.nvmenamespaceid || '1',
@@ -2775,6 +2832,10 @@ export default {
     },
     missingStorageServiceSetupApis (setup = this.form) {
       const required = new Set(['listSharedFileSystems', 'listStorageServiceInstances', 'enableStorageServiceProtocol', 'preflightStorageServiceConfiguration'])
+      if ((setup.volumePlan || this.volumePlan.rows).length > 1) {
+        required.add('createVolume')
+        required.add('listVolumes')
+      }
       if (this.isSetupServiceSelected(setup, 'NFS')) {
         required.add('createStorageNfsExport')
         required.add('listStorageNfsExports')

@@ -31,7 +31,7 @@ export function availableBacking (volume, owner, zoneId) {
   return volume?.type === 'DATADISK' && volume.state === 'Ready' &&
     !volume.virtualmachineid && !volume.vmname && !volume.attached &&
     volume.zoneid === zoneId && (owner.projectid
-      ? volume.projectid === owner.projectid
-      : !volume.projectid && (!owner.account || volume.account === owner.account) &&
+    ? volume.projectid === owner.projectid
+    : !volume.projectid && (!owner.account || volume.account === owner.account) &&
         (!owner.domainid || volume.domainid === owner.domainid))
 }

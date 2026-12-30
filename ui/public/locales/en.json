@@ -1,4 +1,6 @@
 {
+  "sharedfs.plan.unconfirmed": "Verify the dedicated volume. Creation stopped to prevent duplicates.",
+  "sharedfs.plan.missing": "Cannot verify the dedicated volume settings. The existing volume will not be reused.",
   "sharedfs.plan.free": "Insufficient free space. Reduce the size or choose another pool.",
   "sharedfs.plan.pool": "Select an available compatible primary storage pool.",
   "sharedfs.plan.busy": "The volume is in use or belongs to another owner or zone. Select a detached volume.",
