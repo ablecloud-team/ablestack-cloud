@@ -2918,14 +2918,18 @@ public class VolumeServiceImpl implements VolumeService {
             throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
         }
         String backend = VolumeAllocationPolicy.executionBackend(((StoragePool) volume.getDataStore()).getPoolType());
-        VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current,
-                _volumeDetailsDao.listDetailsKeyPairs(volume.getId()), null, cmd.targetBytes, backend);
+        var intent = _volumeDetailsDao.listDetailsKeyPairs(volume.getId());
+        String flatten = intent.get("clone.fast.flatten.status");
+        if ("running".equalsIgnoreCase(flatten) || "pending".equalsIgnoreCase(flatten)) {
+            throw new InvalidParameterValueException("VOLUME_PROTECTED_OR_BUSY");
+        }
+        VolumeAllocationResizePlan plan = new VolumeAllocationResizePlan(current, intent, null, cmd.targetBytes, backend);
         if (plan.action != VolumeAllocationResizePlan.Action.EXPAND || !plan.backend.equals(cmd.backend)
                 || !plan.format.equals(cmd.format) || !plan.policy.equals(cmd.policy)) {
             throw new InvalidParameterValueException("ALLOCATION_CONTRACT_INVALID");
         }
         VirtualMachine vm = volume.getAttachedVM();
-        if (current.getInstanceId() != null && (vm == null || vm.getId() != current.getInstanceId())
+        if (!java.util.Objects.equals(current.getInstanceId(), vm == null ? null : vm.getId())
                 || vm == null && cmd.online || vm != null && (!vm.getInstanceName().equals(cmd.vmName)
                 || (cmd.online ? vm.getState() != VirtualMachine.State.Running || !java.util.Objects.equals(vm.getHostId(), cmd.hostId)
                     : vm.getState() != VirtualMachine.State.Stopped))) {

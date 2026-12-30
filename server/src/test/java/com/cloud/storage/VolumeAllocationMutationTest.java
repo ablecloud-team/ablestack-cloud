@@ -130,4 +130,19 @@ public class VolumeAllocationMutationTest {
                     () -> VolumeApiServiceImpl.checkExplicitOffering(source, target, false));
         }
     }
+
+    @Test
+    public void flattenAfterLookupBlocksSizeAndOffering() {
+        when(details.listDetailsKeyPairs(1L)).thenReturn(verified());
+        size(null, 1024L, 1024L);
+        for (String state : new String[]{"pending", "RUNNING"}) {
+            var busy = new java.util.HashMap<>(verified());
+            busy.put("clone.fast.flatten.status", state);
+            when(details.listDetailsKeyPairs(1L)).thenReturn(busy);
+            org.junit.Assert.assertThrows(InvalidParameterValueException.class, () -> validate(2L));
+            org.junit.Assert.assertThrows(InvalidParameterValueException.class, () -> size(null, 1024L, 2048L));
+        }
+        verifyNoInteractions(offerings);
+        verify(volumes, never()).update(anyLong(), any());
+    }
 }

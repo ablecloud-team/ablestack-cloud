@@ -268,4 +268,21 @@ public class VolumeResizeJournalTest {
             assertEquals(200L, usage());
         }
     }
+
+    @Test
+    public void conflictingTargetCannotTakeOverActiveOperation() throws Exception {
+        var existing = journal.dispatch(start());
+        Volume other = mock(Volume.class);
+        when(other.getId()).thenReturn(2L);
+        when(other.getPoolId()).thenReturn(3L);
+        when(other.getSize()).thenReturn(100L);
+        when(other.getFormat()).thenReturn(Storage.ImageFormat.RAW);
+        var different = new VolumeAllocationResizePlan(other, VolumeAllocationPolicy.evidence(
+                VolumeAllocationPolicy.request("off", "raw", null), "RBD", "create", "rbd-thin",
+                0L, Instant.now(), "test"), 4L, 300L, "RBD");
+        assertThrows(SQLException.class, () -> journal.reserve(UUID.randomUUID(), different, "image", "{}"));
+        assertEquals(existing.id, journal.active(2).id);
+        assertEquals(200L, journal.active(2).target);
+        assertEquals(100L, usage());
+    }
 }

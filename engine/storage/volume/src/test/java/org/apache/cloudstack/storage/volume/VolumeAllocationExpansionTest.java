@@ -124,4 +124,17 @@ public class VolumeAllocationExpansionTest {
         assertThrows(InvalidParameterValueException.class, () -> service.resize(volume));
         verifyNoInteractions(agentMgr);
     }
+
+    @Test
+    public void staleAttachmentAndFlattenCannotRaceTheWrite() throws Exception {
+        when(volume.getAttachedVM()).thenReturn(mock(VirtualMachine.class));
+        assertThrows(InvalidParameterValueException.class, () -> service.resize(volume));
+        when(volume.getAttachedVM()).thenReturn(null);
+        var active = new java.util.HashMap<>(details.listDetailsKeyPairs(1L));
+        active.put("clone.fast.flatten.status", "pending");
+        when(details.listDetailsKeyPairs(1L)).thenReturn(active);
+        assertThrows(InvalidParameterValueException.class, () -> service.resize(volume));
+        verify(volume, never()).processEvent(Event.ResizeRequested);
+        verifyNoInteractions(agentMgr);
+    }
 }

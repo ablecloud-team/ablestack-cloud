@@ -1206,9 +1206,12 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         return isMeasuredStorageMode() && storageCapacityAdmission.supports(pool);
     }
 
-    private boolean checkPoolForResize(StoragePool pool, long oldSize, long newSize) {
+    private String resizeCapacityFailure(StoragePool pool, long oldSize, long newSize) {
         try (StorageAdmissionScope scope = StorageAdmissionScope.enter(isMeasuredStorageMode())) {
-            return storageMgr.storagePoolHasEnoughSpaceForResize(pool, oldSize, newSize);
+            if (storageMgr.storagePoolHasEnoughSpaceForResize(pool, oldSize, newSize)) {
+                return null;
+            }
+            return scope.failure() == null ? "INSUFFICIENT_CAPACITY" : scope.failure();
         }
     }
 
@@ -1454,6 +1457,7 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             VolumeAllocationLifecycle.requireMetadataOnly(details, volume.getSize(), volume.getSize(),
                     volume.getFormat() == null ? null : volume.getFormat().toString());
             try {
+                requireResizeIdle(details);
                 ftctlLifecyclePolicy.checkVolumeOperation(volumeId, null, "resize");
                 DrVolumeOperationGuard.check(volumeId, null, Operation.RESIZE);
                 ablestackBackupOperationGuard.checkVolumeOperation(volume, "resize the volume");
@@ -1506,11 +1510,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                 result.reason = result.requiresstop ? "OFFLINE_RESIZE_REQUIRED" : "ALLOCATION_OPERATION_UNSUPPORTED";
             } else if (vm != null && !_vmSnapshotDao.findByVm(vm.getId()).isEmpty()) {
                 result.reason = "VM_SNAPSHOT_EXISTS";
-            } else if (!checkPoolForResize(pool, volume.getSize(), target)) {
-                result.reason = "INSUFFICIENT_CAPACITY";
             } else {
-                result.reason = null;
-                result.canresize = true;
+                result.reason = resizeCapacityFailure(pool, volume.getSize(), target);
+                result.canresize = result.reason == null;
             }
         } catch (java.sql.SQLException unavailable) {
             result.reason = "RESIZE_JOURNAL_UNAVAILABLE";
@@ -1547,7 +1549,15 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         }
     }
 
+    private static void requireResizeIdle(Map<String, String> details) {
+        String state = details == null ? null : details.get("clone.fast.flatten.status");
+        if ("pending".equalsIgnoreCase(state) || "running".equalsIgnoreCase(state)) {
+            throw new InvalidParameterValueException("VOLUME_PROTECTED_OR_BUSY");
+        }
+    }
+
     private void validateAllocationMutation(Long volumeId, Long newDiskOfferingId, String operation) {
+        requireResizeIdle(_volsDetailsDao.listDetailsKeyPairs(volumeId));
         VolumeVO volume = _volsDao.findById(volumeId);
         if (volume != null && newDiskOfferingId != null) {
             DiskOfferingVO target = _diskOfferingDao.findById(newDiskOfferingId);
@@ -1826,7 +1836,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         boolean volumeMigrateRequired = false;
         List<? extends StoragePool> suitableStoragePoolsWithEnoughSpace = null;
         StoragePoolVO storagePool = _storagePoolDao.findById(volume.getPoolId());
-        if (!checkPoolForResize(storagePool, currentSize, newSize)) {
+        String capacityFailure = resizeCapacityFailure(storagePool, currentSize, newSize);
+        if (capacityFailure != null) {
+            if (explicit(volume.getId())) {
+                throw new InvalidParameterValueException(capacityFailure);
+            }
             if (!autoMigrateVolume) {
                 throw new CloudRuntimeException(String.format("Failed to resize volume %s since the storage pool does not have enough space to accommodate new size for the volume %s, try with automigrate set to true in order to check in the other suitable pools for the new size and then migrate & resize volume there.", volume.getUuid(), volume.getName()));
             }
@@ -2027,7 +2041,11 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         Long currentDiskOfferingId = volume.getDiskOfferingId();
         boolean isManaged = storagePool.isManaged();
 
-        if ((plan == null || newSize != currentSize) && !checkPoolForResize(storagePool, currentSize, newSize)) {
+        String capacityFailure = plan == null || newSize != currentSize ? resizeCapacityFailure(storagePool, currentSize, newSize) : null;
+        if (capacityFailure != null) {
+            if (plan != null) {
+                throw new InvalidParameterValueException(capacityFailure);
+            }
             throw new CloudRuntimeException("Storage pool " + storagePool.getName() + " does not have enough space to resize volume " + volume.getName());
         }
 
@@ -2139,6 +2157,9 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                     || fresh.getState() != Volume.State.Ready || pool.isManaged() || vol.getKvdoEnable()) {
                 throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
             }
+            requireResizeIdle(_volsDetailsDao.listDetailsKeyPairs(plan.volumeId));
+            ablestackBackupOperationGuard.checkVolumeOperation(fresh, "resize the volume");
+            validateVolumeReadyStateAndHypervisorChecks(fresh, plan.currentBytes, plan.targetBytes);
             var pending = resizeJournal.active(plan.volumeId);
             String request = new Gson().toJson(new Long[]{plan.currentOfferingId, plan.targetOfferingId,
                     payload.newMinIops, payload.newMaxIops});
@@ -2225,7 +2246,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             VolumeResizeJournal.Accounting apply = (connection, record) -> {
                 VolumeVO current = _volsDao.findById(plan.volumeId);
                 if (current.getSize() != plan.targetBytes || !Objects.equals(current.getDiskOfferingId(), plan.currentOfferingId)
-                        || !Objects.equals(current.getPoolId(), plan.poolId) || !Objects.equals(current.getPath(), volume.getPath())) {
+                        || !Objects.equals(current.getPoolId(), plan.poolId) || !Objects.equals(current.getPath(), volume.getPath())
+                        || !Objects.equals(current.getInstanceId(), volume.getInstanceId())) {
                     throw new InvalidParameterValueException("ALLOCATION_STALE_VOLUME");
                 }
                 if (plan.offeringChanged()) {
@@ -2241,7 +2263,8 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
                 if (plan.offeringChanged() || payload.newMaxIops != null) {
                     current.setMaxIops(payload.newMaxIops);
                 }
-                if (!_volsDao.update(plan.volumeId, current)) {
+                if ((plan.offeringChanged() || payload.newMinIops != null || payload.newMaxIops != null)
+                        && !_volsDao.update(plan.volumeId, current)) {
                     throw new CloudRuntimeException("VOLUME_OFFERING_UPDATE_FAILED");
                 }
             };
