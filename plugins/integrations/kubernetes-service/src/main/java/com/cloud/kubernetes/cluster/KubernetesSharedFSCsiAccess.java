@@ -318,7 +318,12 @@ public class KubernetesSharedFSCsiAccess implements SharedFSCsiAccess {
         StorageBlockTargetVO target = targets.findByUuid(id);
         if (command.endsWith("Acl")) {
             StorageAccessRuleVO rule = rules.findByUuid(id);
-            if (rule == null) return false;
+            if (rule == null || rule.getPrincipal() == null) return false;
+            if (command.contains("Nfs")) {
+                if (!allowedIPs(cluster, rule.getPrincipal())) return false;
+            } else if (!clusterInitiator(cluster, command.contains("Iscsi"), rule.getPrincipal())) {
+                return false;
+            }
             if (rule.getResourceType() == org.apache.cloudstack.storage.dataservice.StorageServiceInstance.AccessResourceType.FILE_SHARE) {
                 share = shares.findById(rule.getResourceId());
             } else {
@@ -335,6 +340,11 @@ public class KubernetesSharedFSCsiAccess implements SharedFSCsiAccess {
         if (data == null) return false;
         var volume = volumes.findById(data);
         if (volume == null) return false;
+        if (target != null) {
+            String prefix = command.contains("Iscsi") ? "iqn" : "nqn";
+            String suffix = owned(cluster, fs) && Objects.equals(data, fs.getVolumeId()) ? fs.getUuid() : volume.getUuid();
+            if (!(prefix + ".2026-01.com.ablecloud:csi." + suffix).equals(target.getTargetName())) return false;
+        }
         if (share != null && !safeShareName(fs, share.getName(), volume.getUuid())) return false;
         return (owned(cluster, fs) && Objects.equals(data, fs.getVolumeId())) || reuseData(cluster, fs, volume.getUuid());
     }
@@ -415,8 +425,11 @@ public class KubernetesSharedFSCsiAccess implements SharedFSCsiAccess {
 
     private boolean allowedInitiator(KubernetesClusterVO cluster, String command, Map<String, Object[]> args) {
         boolean iscsi = command.contains("Iscsi");
+        return clusterInitiator(cluster, iscsi, arg(args, iscsi ? "initiatoriqn" : "hostnqn"));
+    }
+
+    private boolean clusterInitiator(KubernetesClusterVO cluster, boolean iscsi, String principal) {
         String prefix = iscsi ? "iqn.2026-01.com.ablecloud:cks." : "nqn.2014-08.org.nvmexpress:uuid:";
-        String principal = arg(args, iscsi ? "initiatoriqn" : "hostnqn");
         return clusterNodes.listByClusterId(cluster.getId()).stream()
                 .map(node -> vms.findById(node.getVmId())).filter(Objects::nonNull).map(UserVmVO::getUuid)
                 .anyMatch(uuid -> principal.equals(prefix + uuid));
