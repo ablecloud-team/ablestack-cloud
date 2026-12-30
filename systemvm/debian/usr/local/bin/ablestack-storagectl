@@ -5563,6 +5563,15 @@ with open(payload_path, "r", encoding="utf-8") as payload_fp:
 
 sys.path.insert(0, os.environ["ABLESTACK_STORAGE_HELPER_ROOT"])
 from configuration_transaction import iscsi_acl_permission_plan, iscsi_mapped_lun_permissions, IscsiBackstoreIdentityStore
+from configuration_transaction import Rejected
+
+# Keep runner diagnostics structured. Never forward targetcli arguments or output.
+if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+    def report_iscsi_failure(kind, error, traceback):
+        code = error.code if isinstance(error, Rejected) else "ISCSI_RUNTIME_FAILED"
+        print(json.dumps({"success": False, "code": code}), flush=True)
+    sys.excepthook = report_iscsi_failure
+
 iscsi_acl_permission_plan(payload)
 
 state_dir = "/etc/ablestack-storage"
@@ -5657,6 +5666,11 @@ def ok_or_exists(result):
 def require_targetcli(*args):
     result = run_targetcli(*args)
     if not ok_or_exists(result):
+        if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+            path = args[0]
+            stage = ("BACKSTORE" if path.startswith("/backstores/") else
+                     "ACL" if "/acls" in path else "LUN" if "/luns" in path else "TARGET")
+            raise Rejected("ISCSI_" + stage + "_APPLY_FAILED")
         raise SystemExit((result.stderr or result.stdout or f"targetcli failed: {' '.join(args)}").strip())
     return result
 
@@ -6036,6 +6050,8 @@ def create_iscsi_portal(iqn, listen_ip, port):
         return
     if iscsi_portal_exists(iqn, listen_ip, port):
         return
+    if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+        raise Rejected("ISCSI_PORTAL_APPLY_FAILED")
     raise SystemExit((result.stderr or result.stdout or f"targetcli failed to create portal {listen_ip}:{port}").strip())
 
 def iscsi_acl_chap_signature(acl):
