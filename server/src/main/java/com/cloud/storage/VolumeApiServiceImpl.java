@@ -6190,6 +6190,33 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
         return deviceId;
     }
 
+    @Inject
+    private org.apache.cloudstack.framework.jobs.dao.AsyncJobDao resizeJobs;
+    @Inject
+    private com.cloud.storage.dao.StoragePoolHostDao resizePoolHosts;
+    private final VolumeResizeJournal resizeJournal = new VolumeResizeJournal();
+    private java.util.concurrent.ScheduledExecutorService resizeRecovery;
+
+    @Override
+    public synchronized boolean start() {
+        if (resizeRecovery == null) {
+            resizeRecovery = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                    new com.cloud.utils.concurrency.NamedThreadFactory("VolumeResizeRecovery"));
+            resizeRecovery.scheduleWithFixedDelay(new VolumeResizeRecovery(resizeJournal, resizeJobs, _volsDao,
+                    _storagePoolDao, resizePoolHosts, _agentMgr), 60, 300, java.util.concurrent.TimeUnit.SECONDS);
+        }
+        return true;
+    }
+
+    @Override
+    public synchronized boolean stop() {
+        if (resizeRecovery != null) {
+            resizeRecovery.shutdownNow();
+            resizeRecovery = null;
+        }
+        return true;
+    }
+
     @Override
     public boolean configure(String name, Map<String, Object> params) {
         supportingDefaultHV = _hypervisorCapabilitiesDao.getHypervisorsWithDefaultEntries();

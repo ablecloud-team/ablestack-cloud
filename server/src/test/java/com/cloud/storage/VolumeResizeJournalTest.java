@@ -185,4 +185,43 @@ public class VolumeResizeJournalTest {
             Files.deleteIfExists(file);
         }
     }
+
+    @Test
+    public void recoverySkipsLiveOwnersAndOnlyProbesTheOriginalImage() throws Exception {
+        Entry sent = journal.dispatch(start());
+        var jobs = mock(org.apache.cloudstack.framework.jobs.dao.AsyncJobDao.class);
+        var job = mock(org.apache.cloudstack.framework.jobs.impl.AsyncJobVO.class);
+        when(jobs.findByUuid(sent.id.toString())).thenReturn(job);
+        when(job.getStatus()).thenReturn(org.apache.cloudstack.jobs.JobInfo.Status.IN_PROGRESS,
+                org.apache.cloudstack.jobs.JobInfo.Status.FAILED);
+        var volumes = mock(com.cloud.storage.dao.VolumeDao.class);
+        var volume = mock(VolumeVO.class);
+        when(volumes.findById(2L)).thenReturn(volume);
+        when(volume.getPoolId()).thenReturn(3L);
+        when(volume.getPath()).thenReturn("disk");
+        var pools = mock(org.apache.cloudstack.storage.datastore.db.PrimaryDataStoreDao.class);
+        var pool = mock(org.apache.cloudstack.storage.datastore.db.StoragePoolVO.class);
+        when(pools.findById(3L)).thenReturn(pool);
+        when(pool.getPoolType()).thenReturn(Storage.StoragePoolType.RBD);
+        var links = mock(com.cloud.storage.dao.StoragePoolHostDao.class);
+        var link = mock(StoragePoolHostVO.class);
+        when(link.getHostId()).thenReturn(7L);
+        when(links.listByPoolId(3L)).thenReturn(java.util.List.of(link));
+        var agents = mock(com.cloud.agent.AgentManager.class);
+        when(agents.easySend(eq(7L), any(com.cloud.agent.api.CheckVolumeCommand.class))).thenAnswer(inv ->
+                new com.cloud.agent.api.CheckVolumeAnswer(inv.getArgument(1), "disk", 200L, java.util.Map.of(
+                        org.apache.cloudstack.storage.volume.VolumeOnStorageTO.Detail.RBD_SOURCE_KEY, "image",
+                        org.apache.cloudstack.storage.volume.VolumeOnStorageTO.Detail.FILE_FORMAT, "RAW")));
+        var scanner = new VolumeResizeRecovery(new VolumeResizeJournal(this::open), jobs, volumes, pools, links, agents);
+        scanner.run();
+        assertEquals(Phase.DISPATCHED, journal.active(2).phase);
+        verifyNoInteractions(agents);
+        scanner.run();
+        scanner.run();
+        verify(agents).easySend(eq(7L), any(com.cloud.agent.api.CheckVolumeCommand.class));
+        verifyNoMoreInteractions(agents);
+        assertEquals("RESIZE_VERIFY_ONLY", journal.active(2).reason);
+        assertEquals(Long.valueOf(200), journal.active(2).observed);
+        assertEquals(100, usage());
+    }
 }
