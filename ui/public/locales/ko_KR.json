@@ -40,6 +40,8 @@
   "sharedfs.plan.aclpolicy": "이 하위 경로의 권한 변경에는 디렉터리 정책이 필요합니다.",
   "sharedfs.plan.credentials": "인증 정보는 저장되지 않습니다. 이어서 구성할 서비스의 암호 또는 키를 다시 입력하세요.",
   "sharedfs.plan.namespace": "요청한 NVMe 네임스페이스와 전용 볼륨 연결이 확인되지 않았습니다.",
+  "sharedfs.plan.rejected": "이전 요청이 할당 거절(532 또는 535)로 끝났고 생성 작업과 볼륨이 없음을 확인했습니다. 통신 오류이거나 결과가 불명확하면 선택하지 마세요.",
+  "sharedfs.plan.allocation": "전용 볼륨 할당 거절({code}) · 볼륨 수와 스토리지 한도를 확인한 뒤 생성 화면에서 이어가세요. 기존 공유는 유지됩니다.",
   "sharedfs.plan.unconfirmed": "전용 볼륨의 준비 상태를 확인하세요. 중복 생성을 방지하기 위해 중단했습니다.",
   "sharedfs.plan.missing": "전용 볼륨 설정을 확인할 수 없습니다. 기존 볼륨을 재사용하지 않고 중단합니다.",
   "sharedfs.plan.free": "사용 가능한 공간이 부족합니다. 용량을 줄이거나 다른 스토리지를 선택하세요.",

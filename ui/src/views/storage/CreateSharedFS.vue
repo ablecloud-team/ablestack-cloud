@@ -67,6 +67,12 @@
         <template #description>
           <div>{{ pendingCreation.request.name }} · {{ pendingCreation.request.requestid }}</div>
           <div>{{ pendingCreationLabel }} · {{ $t('label.filesystem') }}: {{ pendingCreation.observedfilesystem || $t('label.sharedfs.initial.unobserved') }}</div>
+          <a-alert v-if="legacySubmission" type="warning" show-icon :message="$t('sharedfs.plan.unconfirmed')">
+            <template #description>
+              <div>{{ legacySubmission }}</div>
+              <a-checkbox v-model:checked="confirmedRejection">{{ $t('sharedfs.plan.rejected') }}</a-checkbox>
+            </template>
+          </a-alert>
           <div v-if="resumeSecrets.length">
             <a-alert type="info" show-icon :message="$t('sharedfs.plan.credentials')" />
             <label v-for="entry in resumeSecrets" :key="entry.key">
@@ -1123,6 +1129,7 @@ export default {
       wizardStep: 0,
       creationRequestId: creationRequestId(),
       pendingCreation: null,
+      confirmedRejection: false,
       preparationObservation: {},
       preparationObserving: false,
       preparationGeneration: 0,
@@ -1184,6 +1191,9 @@ export default {
     preparationResumable () {
       return canResumePreparation(this.preparationObservation) &&
         (this.resource.state !== 'Ready' || !!this.pendingCreation?.setup?.services?.length)
+    },
+    legacySubmission () {
+      return Object.values(this.pendingCreation?.devices || {}).find(d => d?.submitting && !d.version && !d.id && !d.jobid)?.name
     },
     resumeSecrets () {
       const setup = this.pendingCreation?.setup
@@ -2016,7 +2026,15 @@ export default {
             }
           }
           const setup = { ...resumed, filesystem: fs.observedfilesystem || fs.filesystem }
-          await this.configureInitialStorageServices({ sharedfs: fs }, setup, 'storage-service-setup-' + pending.request.requestid)
+          const key = 'storage-service-setup-' + pending.request.requestid
+          try {
+            await this.configureInitialStorageServices({ sharedfs: fs }, setup, key)
+          } catch (error) {
+            this.notifyStorageServiceSetup(key, 'error', 'message.storage.service.setup.partial.failed',
+              error?.allocationMessage || offeringFailureText(this.$t, error) || setup.name, 0)
+            if (!error?.allocationMessage) this.$notifyError(error)
+            return
+          }
           this.savePendingCreation(null)
           this.closeModal()
           return
@@ -2687,9 +2705,18 @@ export default {
         this.savePendingCreation({ ...pending })
       }
       let device = pending.devices?.[protocol]
+      if (device?.submitting && this.confirmedRejection && this.legacySubmission === name && device.name === name) {
+        this.confirmedRejection = false
+        const inventory = await getAPI('listVolumes', this.cleanParams({ name, zoneid, account, domainid, projectid, listall: true }))
+        const result = inventory?.listvolumesresponse
+        if (!result || result.volume?.length || Number(result.count || 0) !== 0) {
+          throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+        }
+        device = null
+      }
       // Do not repeat an unconfirmed POST or adopt an unrelated volume by name.
       if (!device) {
-        save({ name, submitting: true })
+        save({ name, submitting: true, version: 2 })
         const json = await postAPI('createVolume', this.cleanParams({
           name,
           zoneid,
@@ -2705,9 +2732,11 @@ export default {
           // Definite quota rejection is retryable. Never replay an ambiguous POST.
           const data = error?.response?.data || error?.data || error
           const reply = data?.createvolumeresponse || data?.errorresponse || data
-          if (Number(reply?.errorcode) === 532 && !reply.jobid && !reply.id && !reply.volume) {
+          if ([532, 535].includes(Number(reply?.errorcode)) && !reply.jobid && !reply.id && !reply.volume) {
             delete pending.devices[protocol]
             this.savePendingCreation({ ...pending })
+            const allocationMessage = this.$t('sharedfs.plan.allocation', { code: reply.errorcode }) + ' ' + name
+            throw Object.assign(new Error(allocationMessage), { allocationMessage })
           }
           throw error
         })

@@ -40,6 +40,8 @@
   "sharedfs.plan.aclpolicy": "Changing access on this nested path requires a directory policy.",
   "sharedfs.plan.credentials": "Credentials are not saved. Re-enter passwords or keys for unfinished services.",
   "sharedfs.plan.namespace": "The requested NVMe namespace and its volume mapping could not be confirmed.",
+  "sharedfs.plan.rejected": "I verified that allocation was rejected (532 or 535) without a job or volume. Leave unchecked if the connection failed or the outcome is uncertain.",
+  "sharedfs.plan.allocation": "Dedicated volume allocation rejected ({code}). Check volume and storage limits, then resume from the creation dialog. Existing shares are preserved.",
   "sharedfs.plan.unconfirmed": "Verify the dedicated volume. Creation stopped to prevent duplicates.",
   "sharedfs.plan.missing": "Cannot verify the dedicated volume settings. The existing volume will not be reused.",
   "sharedfs.plan.free": "Insufficient free space. Reduce the size or choose another pool.",
