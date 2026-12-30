@@ -3403,10 +3403,6 @@ export default {
       const config = this.parseStorageConfig(target.config)
       return this.iscsiClientAddress(target, config)
     },
-    iscsiClientAddress (target, config) {
-      const endpoint = target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
-      return this.clientBlockEndpoints({ endpoint }).join(', ') || '-'
-    },
     selectedNvmeHostAclSubsystem () {
       const selected = String(this.forms.nvmeHostAcl.subsystemid || '')
       if (!selected) {
@@ -7326,6 +7322,10 @@ export default {
           })
       })
       return values
+    },
+    iscsiClientAddress (target, config) {
+      const endpoint = target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
+      return this.clientBlockEndpoints({ endpoint }).join(', ') || '-'
     },
     clientBlockEndpoints (row) {
       const addresses = new Set()
