@@ -81,7 +81,16 @@
           </a-space>
         </template>
       </a-alert>
-      <div class="sharedfs-create-layout">
+      <nav v-if="!pendingCreation" class="setup-steps" :aria-label="$t('sharedfs.step.title')">
+        <a-button
+          v-for="(key, index) in ['services', 'space', 'access', 'review']"
+          :key="key"
+          :type="wizardStep === index ? 'primary' : 'default'"
+          :aria-current="wizardStep === index ? 'step' : undefined"
+          :disabled="index > wizardStep"
+          @click="goToStep(index)">{{ index + 1 }}. {{ $t('sharedfs.step.' + key) }}</a-button>
+      </nav>
+      <div v-show="!pendingCreation" class="sharedfs-create-layout" :class="{ 'is-review': wizardStep === 3 }">
         <aside class="sharedfs-create-summary">
           <section class="summary-panel">
             <div class="summary-panel__title">{{ $t('label.storage.service.section.review') }}</div>
@@ -115,7 +124,7 @@
               <dt>{{ $t('label.storage.service.data.disk.resize.allowed') }}</dt>
               <dd>{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</dd>
             </dl>
-            <div v-if="volumePlan.rows.length > 1" class="review-service">
+            <div v-if="volumePlan.rows.length" class="review-service">
               <strong>{{ $t('sharedfs.plan.title') }}</strong>
               <dl>
                 <template v-for="row in volumePlan.rows" :key="row.protocol">
@@ -211,11 +220,28 @@
           </section>
         </aside>
 
-        <main class="sharedfs-create-config">
-      <a-collapse
-        class="sharedfs-create-sections"
-        :defaultActiveKey="['basic', 'volume', 'services']">
-        <a-collapse-panel key="basic" :header="$t('label.storage.service.section.basic')">
+        <main v-show="wizardStep < 3" ref="setupSection" class="sharedfs-create-config">
+      <a-collapse v-show="wizardStep === 0" class="sharedfs-create-sections" :defaultActiveKey="['services', 'basic']">
+        <a-collapse-panel forceRender key="services" :header="$t('label.storage.service.section.services')">
+          <a-form-item name="services" required>
+            <template #label>
+              <tooltip-label :title="$t('label.storage.service.initial.services')" :tooltip="$t('message.storage.service.initial.services.help')" />
+            </template>
+            <a-checkbox-group v-model:value="form.services" class="service-selector">
+              <a-checkbox v-for="service in serviceOptions" :key="service.value" :value="service.value">
+                <span class="service-selector__title">{{ service.label }}</span>
+                <span class="service-selector__description">{{ service.description }}</span>
+              </a-checkbox>
+            </a-checkbox-group>
+          </a-form-item>
+          <a-alert
+            v-if="!hasStorageServiceApi"
+            type="warning"
+            show-icon
+            :message="$t('message.storage.service.api.unavailable')" />
+        </a-collapse-panel>
+
+        <a-collapse-panel forceRender key="basic" :header="$t('label.storage.service.section.basic')">
           <a-row :gutter="16">
             <a-col :xs="24" :md="12">
               <a-form-item name="name" ref="name" required>
@@ -391,7 +417,9 @@ show-icon
           </a-row>
         </a-collapse-panel>
 
-        <a-collapse-panel key="volume" :header="$t('label.storage.service.section.volume.backing')">
+      </a-collapse>
+      <a-collapse v-show="wizardStep === 1" class="sharedfs-create-sections" :defaultActiveKey="['volume']">
+        <a-collapse-panel forceRender key="volume" :header="$t('label.storage.service.section.volume.backing')">
           <a-row :gutter="16">
             <a-col :xs="24" :lg="12">
               <a-form-item name="useexistingvolume">
@@ -537,26 +565,9 @@ show-icon
           </a-row>
         </a-collapse-panel>
 
-        <a-collapse-panel key="services" :header="$t('label.storage.service.section.services')">
-          <a-form-item name="services" required>
-            <template #label>
-              <tooltip-label :title="$t('label.storage.service.initial.services')" :tooltip="$t('message.storage.service.initial.services.help')" />
-            </template>
-            <a-checkbox-group v-model:value="form.services" class="service-selector">
-              <a-checkbox v-for="service in serviceOptions" :key="service.value" :value="service.value">
-                <span class="service-selector__title">{{ service.label }}</span>
-                <span class="service-selector__description">{{ service.description }}</span>
-              </a-checkbox>
-            </a-checkbox-group>
-          </a-form-item>
-          <a-alert
-            v-if="!hasStorageServiceApi"
-            type="warning"
-            show-icon
-            :message="$t('message.storage.service.api.unavailable')" />
-        </a-collapse-panel>
-
-        <a-collapse-panel v-if="isServiceSelected('NFS')" key="nfs" header="NFS">
+      </a-collapse>
+      <a-collapse v-show="wizardStep === 2" class="sharedfs-create-sections" :defaultActiveKey="['nfs', 'smb', 'iscsi', 'nvme-of']">
+        <a-collapse-panel forceRender v-if="isServiceSelected('NFS')" key="nfs" header="NFS">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.nfs.initial.export') }}</h4>
             <a-form-item name="nfsname">
@@ -641,7 +652,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('SMB')" key="smb" header="SMB">
+        <a-collapse-panel forceRender v-if="isServiceSelected('SMB')" key="smb" header="SMB">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.smb.initial.share') }}</h4>
             <a-form-item name="smbname">
@@ -818,7 +829,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('ISCSI')" key="iscsi" header="iSCSI">
+        <a-collapse-panel forceRender v-if="isServiceSelected('ISCSI')" key="iscsi" header="iSCSI">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.iscsi.initial.target') }}</h4>
             <a-form-item name="iscsitargetname" required>
@@ -935,7 +946,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('NVME_OF')" key="nvme-of" header="NVMe-oF">
+        <a-collapse-panel forceRender v-if="isServiceSelected('NVME_OF')" key="nvme-of" header="NVMe-oF">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.nvme.initial.subsystem') }}</h4>
             <a-alert
@@ -1076,12 +1087,15 @@ show-icon
         </a-collapse-panel>
 
       </a-collapse>
+
         </main>
       </div>
 
       <MoldDialogActions>
         <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
-        <a-button type="primary" ref="submit" :loading="loading" :disabled="loading || !!pendingCreation || serviceofferingLoading || !!serviceofferingError || !computeOfferingReady" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep" :disabled="loading" @click="goToStep(wizardStep - 1)">{{ $t('sharedfs.step.back') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep < 3" type="primary" :disabled="loading || !selectedServices.length" @click="advanceStep">{{ $t('sharedfs.step.next') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep === 3" type="primary" ref="submit" :loading="loading" :disabled="loading || !!volumePlan.issue || !selectedServices.length || serviceofferingLoading || !!serviceofferingError || !computeOfferingReady" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
       </MoldDialogActions>
     </a-form>
     </div>
@@ -1144,6 +1158,7 @@ export default {
         projectid: store.getters.project?.id,
         projectName: store.getters.project?.name
       },
+      wizardStep: 0,
       creationRequestId: creationRequestId(),
       pendingCreation: null,
       preparationObservation: {},
@@ -2265,11 +2280,49 @@ export default {
         throw new Error(this.$t('sharedfs.plan.free'))
       }
     },
+    goToStep (step) {
+      this.wizardStep = step
+      this.$nextTick(() => {
+        if (this.$refs.setupSection) this.$refs.setupSection.scrollTop = 0
+      })
+    },
+    async advanceStep () {
+      if (this.pendingCreation || !this.selectedServices.length || this.wizardStep >= 3) return
+      if (this.wizardStep === 2) {
+        this.syncInitialNfsPath()
+        try {
+          await this.formRef.value.validate()
+        } catch (error) {
+          return this.focusSetupError(error)
+        }
+      }
+      this.goToStep(this.wizardStep + 1)
+    },
+    focusSetupError (error) {
+      const name = error?.errorFields?.[0]?.name
+      if (!name) return
+      this.$nextTick(() => {
+        const container = this.$refs.setupSection
+        const field = container?.querySelector('.ant-form-item-has-error')
+        const section = field?.closest('.sharedfs-create-sections')
+        if (section) this.goToStep([...container.querySelectorAll('.sharedfs-create-sections')].indexOf(section))
+        const collapsed = field?.closest('.ant-collapse-item:not(.ant-collapse-item-active)')
+        const header = collapsed?.querySelector('.ant-collapse-header')
+        if (header) header.click()
+        this.$nextTick(() => {
+          this.formRef.value.scrollToField(name)
+          const input = field?.querySelector('input,textarea,button')
+          if (input) input.focus()
+        })
+      })
+    },
     handleSubmit (e) {
       if (e && e.preventDefault) {
         e.preventDefault()
       }
-      if (this.loading || this.serviceofferingLoading || this.serviceofferingError || !this.computeOfferingReady) return
+      if (this.loading || this.pendingCreation) return
+      if (this.wizardStep < 3) return this.advanceStep()
+      if (this.volumePlan.issue || !this.selectedServices.length || this.serviceofferingLoading || this.serviceofferingError || !this.computeOfferingReady) return
       if (!('resumeSharedFileSystemCreation' in this.$store.getters.apis)) {
         this.$notifyError(new Error(this.$t('message.sharedfs.initial.api.required')))
         return
@@ -2329,9 +2382,7 @@ export default {
           this.loading = false
         })
       }).catch((error) => {
-        if (error?.errorFields?.[0]?.name) {
-          this.formRef.value.scrollToField(error.errorFields[0].name)
-        }
+        this.focusSetupError(error)
       })
     },
     async runInitialStorageServiceSetup (jobId, setup, notificationKey) {
@@ -3230,6 +3281,19 @@ export default {
   color: #faad14;
 }
 
+.setup-steps {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+}
+.sharedfs-create-layout.is-review {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sharedfs-create-layout.is-review .summary-panel {
+  position: static;
+  overflow-wrap: anywhere;
+}
 .sharedfs-create-layout {
   flex: 1 1 auto;
   display: grid;

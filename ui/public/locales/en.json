@@ -1,4 +1,11 @@
 {
+  "sharedfs.step.title": "Creation steps",
+  "sharedfs.step.services": "Services",
+  "sharedfs.step.space": "Storage",
+  "sharedfs.step.access": "Access",
+  "sharedfs.step.review": "Review",
+  "sharedfs.step.back": "Back",
+  "sharedfs.step.next": "Next",
   "label.sharedfs.boot.access": "Check endpoints and allowed clients",
   "label.setupstatus": "Initial setup history",
   "label.sharedfs.setup.unknown": "Check configuration",
