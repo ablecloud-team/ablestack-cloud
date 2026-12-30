@@ -93,9 +93,12 @@ final class StorageServiceConfigurationPreflight {
             throw new InvalidParameterValueException("Public preflight intent exceeds its bound");
         try {
             JsonObject value=JsonParser.parseString(raw).getAsJsonObject();
-            Set<String> allowed=new HashSet<>(Arrays.asList("api","resourceid","protocol","recursive","volumeid","volumemode","newvolume","endpointid","listenip","port","posixchanges","name","path","idmappingmode","expectedpolicyrevision","smbinheritance","smbcreation","smboptions","smbfullapply","relativepath","createdirectory","directorypolicyid","smbfileidentity","guestok","publicationrequired","shareid","smbclientaccess","exportid","nfsclientpolicy","smbprincipal","smbprincipaltype","aclchanges","fqdn","kind","id"));
+            Set<String> allowed=new HashSet<>(Arrays.asList("api","previousrequestid","resourceid","protocol","recursive","volumeid","volumemode","newvolume","endpointid","listenip","port","posixchanges","name","path","idmappingmode","expectedpolicyrevision","smbinheritance","smbcreation","smboptions","smbfullapply","relativepath","createdirectory","directorypolicyid","smbfileidentity","guestok","publicationrequired","shareid","smbclientaccess","exportid","nfsclientpolicy","smbprincipal","smbprincipaltype","aclchanges","fqdn","kind","id"));
             if (!allowed.containsAll(value.keySet())) throw new IllegalArgumentException();
             api(value.get("api").getAsString());
+            if (value.has("previousrequestid") && (!value.get("previousrequestid").isJsonPrimitive()
+                    || !java.util.UUID.fromString(value.get("previousrequestid").getAsString()).toString()
+                            .equals(value.get("previousrequestid").getAsString()))) throw new IllegalArgumentException();
             if(StorageSmbServiceNames.api(value.get("api").getAsString())){
                 if(!new HashSet<>(Arrays.asList("api","id","endpointid","fqdn","kind")).containsAll(value.keySet()))throw new IllegalArgumentException();
                 if(value.has("fqdn"))value.addProperty("fqdn",StorageSmbServiceNames.canonicalFqdn(value.get("fqdn").getAsString()));

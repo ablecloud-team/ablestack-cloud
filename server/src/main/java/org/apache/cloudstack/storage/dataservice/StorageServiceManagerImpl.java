@@ -343,7 +343,23 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             org.apache.cloudstack.api.command.user.storage.dataservice.PreflightStorageServiceConfigurationCmd cmd) {
         StorageServiceInstanceVO instance = requireInstance(cmd.getInstanceId());
         configurationAccountManager.checkAccess(org.apache.cloudstack.context.CallContext.current().getCallingAccount(), null, true, instance);
-        JsonObject report = configurationPreflight().observe(instance, StorageServiceConfigurationPreflight.parseIntent(cmd.getIntent()), null);
+        JsonObject intent = StorageServiceConfigurationPreflight.parseIntent(cmd.getIntent());
+        // The CSI profile permits preflight, not unrestricted access to operation history.
+        // Keep lookup metadata out of the signed intent and expose only bounded status fields.
+        JsonElement previousId = intent.remove("previousrequestid");
+        JsonObject report = configurationPreflight().observe(instance, intent, null);
+        if (previousId != null) {
+            StorageServiceConfigurationOperationVO previous = configurationOperationDao.findByRequest(instance.getId(), previousId.getAsString());
+            if (previous != null && previous.getInstanceId() == instance.getId()
+                    && (intent.get("api").getAsString() + "Cmd").equalsIgnoreCase(previous.getResourceType())) {
+                JsonObject check = new JsonObject();
+                check.addProperty("code", "PREVIOUS_REQUEST");
+                check.addProperty("severity", "INFO");
+                check.addProperty("blocking", false);
+                check.add("operation", StorageServiceConfigurationCoordinator.operationStatus(previous, instance.getId()));
+                report.getAsJsonArray("checks").add(check);
+            }
+        }
         if (instance.getActiveConfigurationOperationId() != null) {
             StorageServiceConfigurationOperationVO active = configurationOperationDao.findById(instance.getActiveConfigurationOperationId());
             for (com.google.gson.JsonElement check : report.getAsJsonArray("checks")) {
