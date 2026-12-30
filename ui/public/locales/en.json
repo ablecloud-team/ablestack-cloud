@@ -1,4 +1,8 @@
 {
+  "sharedfs.plan.guestcheck": "I have checked effective guest access including any explicit ACLs.",
+  "sharedfs.plan.guestblocked": "Other users lack read or traversal mode bits on this root-owned path. Check effective guest access first.",
+  "sharedfs.plan.guesthelp": "Existing permissions are preserved. Verify guest traversal and file access, or retain authentication and use a separate path.",
+  "sharedfs.plan.guest": "Guest access and filesystem permissions are separate.",
   "sharedfs.plan.aclhelp": "Check the policy for this volume and path in Shared directories. File permissions will not change automatically. If the path cannot be managed, use a new share.",
   "sharedfs.plan.aclpolicy": "Changing access on this nested path requires a directory policy.",
   "sharedfs.plan.credentials": "Credentials are not saved. Re-enter passwords or keys for unfinished services.",

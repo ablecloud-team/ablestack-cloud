@@ -2058,13 +2058,34 @@ class="storage-service-inline-alert"
             <a-checkbox v-model:checked="forms.smbShare.browseable">{{ $t('label.storage.service.browseable') }}</a-checkbox> <!-- codespell:ignore browseable -->
             <a-checkbox v-model:checked="forms.smbShare.guestok">{{ $t('label.storage.service.guest.access') }}</a-checkbox>
           </a-space>
+          <a-alert
+v-if="forms.smbShare.guestok"
+type="warning"
+show-icon
+class="storage-action-alert"
+            :message="$t('sharedfs.plan.guest')"
+:description="$t('sharedfs.plan.guesthelp')" />
+          <a-alert
+v-if="guestModeConflict"
+type="error"
+show-icon
+class="storage-action-alert"
+            :message="$t('sharedfs.plan.guestblocked')" />
+          <a-checkbox
+v-if="actionModal.type === 'editSmbShare' && forms.smbShare.guestok && (guestModeConflict || guestAccessReviewed)"
+            v-model:checked="guestAccessReviewed">{{ $t('sharedfs.plan.guestcheck') }}</a-checkbox>
           <SmbClientAccessFields v-if="actionModal.type === 'smbShare'" v-model:value="forms.smbShare.clientaccess" :disabled="actionModal.loading || configurationProtected" />
           <SmbFileIdentityFields v-model:value="forms.smbShare.fileidentity" :disabled="actionModal.loading || configurationProtected" :inherit-owner="forms.smbShare.inheritowner" :guest-ok="forms.smbShare.guestok" :preview="configurationPreflight?.fileidentitypreview" />
         <SmbParentInheritanceFields v-model:value="forms.smbShare.inheritowner" :policy="selectedDirectoryPolicy('smbShare')" :report="configurationPreflight" :guarded="actionModal.loading || configurationProtected || configurationPreflightLoading" @manage="viewDirectoryPolicy" />
         </div>
         <div v-if="actionModal.type === 'smbAcl' || actionModal.type === 'editSmbAcl'" class="storage-action-form storage-action-form--vertical">
-          <a-alert v-if="aclPathNeedsPolicy" type="warning" show-icon class="storage-action-alert"
-            :message="$t('sharedfs.plan.aclpolicy')" :description="$t('sharedfs.plan.aclhelp')" />
+          <a-alert
+v-if="aclPathNeedsPolicy"
+type="warning"
+show-icon
+class="storage-action-alert"
+            :message="$t('sharedfs.plan.aclpolicy')"
+:description="$t('sharedfs.plan.aclhelp')" />
           <a-button v-if="aclPathNeedsPolicy && hasDirectoryPolicyApi" @click="viewDirectoryPolicy">
             {{ $t('label.storage.directory.tab') }}
           </a-button>
@@ -2836,6 +2857,7 @@ export default {
         loading: false
       },
       directoryPolicyRows: [],
+      guestAccessReviewed: false,
       configurationAcceptedPreflight: null,
       configurationFormStamp: '',
       nfsPosixEdit: false,
@@ -4894,6 +4916,18 @@ export default {
       }
       return operation
     },
+    guestModeConflict () {
+      if (this.actionModal.type !== 'editSmbShare' || !this.forms.smbShare.guestok) return false
+      const share = this.actionModal.context?.raw || this.actionModal.context || {}
+      const config = this.parseStorageConfig(share.config || share.configjson || share.configJson)
+      if (this.boolValue(share.guestok ?? share.guestOk ?? config.guestOk)) return false
+      const path = this.configurationPreflight?.pathpreview
+      if (!path?.exists || !/^0?[0-7]{3}$/.test(path.mode)) return false
+      // Do not infer effective ACL permissions from mode bits alone.
+      return Number(path.owneruid) === 0 && Number(path.ownergid) === 0 &&
+        (parseInt(path.mode, 8) & 5) !== 5 && !this.forms.smbShare.directorypolicyid &&
+        !this.guestAccessReviewed
+    },
     aclPathNeedsPolicy () {
       const type = this.actionModal.type
       if (!['smbAcl', 'editSmbAcl'].includes(type)) return false
@@ -4928,7 +4962,7 @@ export default {
       )
       return {
         danger: ['deleteConfirm', 'deleteEndpoint', 'detachBackingVolume', 'adLeave'].includes(this.actionModal.type),
-        disabled: this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
+        disabled: this.guestModeConflict || this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
           (this.configurationIntent && this.configurationPreflight && !preflightApplicable(this.configurationPreflight, this.configurationImpactAcknowledged)) || (this.actionModal.type === 'deleteConfirm' && !this.deleteConfirmationMatched) ||
           deleteEndpointBlocked ||
           (this.actionModal.type === 'detachBackingVolume' && !this.forms.detachBackingVolume.confirmation) ||
@@ -6068,6 +6102,7 @@ export default {
       this.configurationImpactAcknowledged = false
     },
     async checkConfigurationPreflight () {
+      this.guestAccessReviewed = false
       if (!this.configurationIntent || !this.storageService.instance || this.configurationProtected || this.configurationPreflightLoading) return
       this.invalidateConfigurationPreflight()
       const key = ({
@@ -7973,6 +8008,7 @@ export default {
       return `/export/${safeName}`
     },
     resetSmbShareForm () {
+      this.guestAccessReviewed = false
       delete this.forms.smbShare.baseline
       const name = this.nextSmbShareName()
       Object.assign(this.forms.smbShare, {
@@ -8377,7 +8413,7 @@ export default {
       this.actionModal.loading = false
     },
     async submitActionModal () {
-      if (this.aclPathNeedsPolicy) return
+      if (this.guestModeConflict || this.aclPathNeedsPolicy) return
       const actions = {
         nfsIdentity: this.updateNfsIdentity,
         enableProtocol: this.enableProtocol,
