@@ -2402,9 +2402,9 @@ export default {
       if (!id) return
       try {
         const key = 'sharedfs.setup.' + id
-        const previous = JSON.parse(sessionStorage.getItem(key))
+        const previous = JSON.parse(localStorage.getItem(key))
         const at = Date.now()
-        sessionStorage.setItem(key, JSON.stringify({ stage, at, last: stage === 'verified' ? at : previous?.last }))
+        localStorage.setItem(key, JSON.stringify({ stage, at, last: stage === 'verified' ? at : previous?.last }))
         window.dispatchEvent(new Event('sharedfs-setup'))
       } catch (_) { /* Optional display history cannot block provisioning. */ }
     },

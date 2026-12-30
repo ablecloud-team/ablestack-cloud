@@ -697,6 +697,7 @@
           <a-tag v-if="record.vmStorageOperation">{{ storageOperationLabel(record.vmStorageOperation, $t) }}</a-tag>
           <clone-flatten-control :record="record" @refresh="$emit('refresh')" />
         </span>
+        <SharedFSSetupStatus v-if="$route.name === 'sharedfs' && !columnKeys.includes('setupstatus')" :resource="record" />
       </template>
       <template v-if="$route.meta?.name === 'account' && column.key === 'roletype' && text">
         {{ $t('label.account.role.' + text.toLowerCase()) }}

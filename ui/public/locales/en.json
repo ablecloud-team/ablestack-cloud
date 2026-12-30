@@ -1,4 +1,5 @@
 {
+  "label.sharedfs.setup.rules": "Access rules",
   "sharedfs.step.title": "Creation steps",
   "sharedfs.step.services": "Services",
   "sharedfs.step.space": "Storage",

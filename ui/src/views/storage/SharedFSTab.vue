@@ -55,6 +55,25 @@
             :message="$t('message.storage.service.no.mirror')"
             :description="$t('message.storage.service.no.mirror.description')" />
           <template v-if="storageService.instance">
+            <a-descriptions v-if="!storageService.loading" bordered size="small" :column="1">
+              <a-descriptions-item v-for="service in serviceOverview" :key="service.key" :label="service.name">
+                <a-button type="link" size="small" @click="handleChangeTab(service.key)">{{ $t('label.details') }}</a-button>
+                <span v-if="service.unknown">{{ $t('label.unknown') }}</span>
+                <span v-else-if="!service.rows.length">{{ $t('label.sharedfs.setup.unknown') }}</span>
+                <template v-else>
+                  <span>{{ $t('label.sharedfs.setup.rules') }} · {{ service.rules }}</span>
+                  <div v-for="row in service.rows" :key="row.key">
+                    <a-typography-text v-if="row.clientPath && row.clientPath !== '-'" copyable>{{ row.clientPath }}</a-typography-text>
+                    <template v-else-if="row.targetName">
+                      <a-typography-text copyable>{{ row.endpoint }}</a-typography-text>
+                      <a-typography-text copyable>{{ row.targetName }}</a-typography-text>
+                      {{ service.key === 'iscsi' ? 'LUN ' + row.lun : 'NSID ' + row.namespace }}
+                    </template>
+                    <span> · {{ row.state }}</span>
+                  </div>
+                </template>
+              </a-descriptions-item>
+            </a-descriptions>
             <dl class="storage-detail-list">
               <div class="storage-detail-list__row">
                 <dt>{{ $t('label.storage.service.active.services') }}</dt>
@@ -3745,6 +3764,16 @@ export default {
       return this.$t('message.storage.service.iscsi.sessions.incomplete', {
         count: observed
       })
+    },
+    serviceOverview () {
+      return [
+        ['nfs', 'NFS', this.nfsExportRows, this.nfsAclRows, 'nfsExports', 'nfsAcls'],
+        ['smb', 'SMB', this.smbShareRows, this.smbAclRows, 'smbShares', 'smbAcls'],
+        ['iscsi', 'iSCSI', this.iscsiTargetRows, this.iscsiAclRows, 'iscsiTargets', 'iscsiAcls'],
+        ['nvmeof', 'NVMe-oF', this.nvmeNamespaceRows, this.nvmeAclRows, 'nvme', 'nvme']
+      ].filter(([, name]) => this.activeServiceTypes.includes(name)).map(([key, name, rows, rules, resources, acl]) => ({
+        key, name, rows, rules: rules.length, unknown: this.storageReadErrors[resources] || this.storageReadErrors[acl]
+      }))
     },
     activeServiceTypes () {
       const protocols = []

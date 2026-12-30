@@ -14,21 +14,32 @@ export default {
   computed: {
     stage () {
       if (!this.info || this.resource.state !== 'Ready') return 'unknown'
+      if (Date.now() - this.info.at > 300000 && ['files', 'block', 'checking', 'protocol'].includes(this.info.stage)) return 'unknown'
       return this.info.stage
     }
   },
   watch: { 'resource.id': { immediate: true, handler () { this.read() } } },
-  mounted () { window.addEventListener('sharedfs-setup', this.read) },
-  beforeUnmount () { window.removeEventListener('sharedfs-setup', this.read) },
+  mounted () {
+    window.addEventListener('sharedfs-setup', this.read)
+    window.addEventListener('storage', this.read)
+  },
+  beforeUnmount () {
+    window.removeEventListener('sharedfs-setup', this.read)
+    window.removeEventListener('storage', this.read)
+  },
   methods: {
-    read () {
+    read (event) {
+      const key = 'sharedfs.setup.' + this.resource.id
+      if (event?.key && event.key !== key) return
       try {
-        this.info = JSON.parse(sessionStorage.getItem('sharedfs.setup.' + this.resource.id))
+        const info = JSON.parse(localStorage.getItem(key))
+        this.info = info?.at && Date.now() - info.at < 86400000 ? info : null
+        if (info && !this.info) localStorage.removeItem(key)
       } catch (_) { this.info = null }
     }
   }
 }
 </script>
 <style scoped>
-.setup-status { line-height: 1.5; white-space: normal; min-width: 10em; }
+.setup-status { line-height: 1.5; white-space: normal; overflow-wrap: anywhere; color: var(--ui-text-secondary); }
 </style>

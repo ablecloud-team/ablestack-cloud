@@ -25,12 +25,12 @@ Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 -->
       <p class="storage-configuration-operation__context">{{ resultContext }}<span v-if="operation.protocol"> · {{ operation.protocol }}</span><span v-if="operation.resourcetype"> · {{ operation.resourcetype }}</span><span v-if="operation.updated || operation.created"> · {{ operationDate(operation.updated || operation.created) }}</span></p>
       <a-alert :type="alertType" show-icon :message="alertMessage" :description="$t('message.storage.configuration.' + descriptionKey)" />
       <a-descriptions bordered size="small" :column="1" class="storage-configuration-operation__summary">
-        <a-descriptions-item :label="$t('label.storage.configuration.request')"><code>{{ operation.requestid || '-' }}</code></a-descriptions-item>
+        <a-descriptions-item :label="$t('label.storage.configuration.request')"><a-typography-text v-if="operation.requestid" copyable>{{ operation.requestid }}</a-typography-text><span v-else>—</span></a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.configuration.phase')">{{ phaseLabel(operation.phase) }}</a-descriptions-item>
         <a-descriptions-item v-if="!['COMMITTED', 'ROLLED_BACK'].includes(operation.state)" :label="$t('label.storage.preflight.cancel')">{{ $t('message.storage.preflight.cancel.unsupported') }}</a-descriptions-item>
-        <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><code>{{ operation.id }}</code></a-descriptions-item>
+        <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><a-typography-text copyable>{{ operation.id }}</a-typography-text></a-descriptions-item>
         <a-descriptions-item v-if="operation.originalfailure?.code" :label="$t('label.storage.configuration.first.failure')">
-          <code>{{ operation.originalfailure.code }}</code> · {{ phaseLabel(operation.originalfailure.phase) }}
+          <a-typography-text copyable>{{ operation.originalfailure.code }}</a-typography-text> · {{ phaseLabel(operation.originalfailure.phase) }}
           <span v-if="preparationReason" class="storage-configuration-operation__reason">{{ preparationReason }}</span>
         </a-descriptions-item>
         <a-descriptions-item v-if="blockedProtocol" :label="$t('label.protocol')">{{ blockedProtocol }}</a-descriptions-item>
