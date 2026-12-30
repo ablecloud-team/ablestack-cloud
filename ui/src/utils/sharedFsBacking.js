@@ -21,7 +21,13 @@ export function backingRequest (form = {}, requestid) {
   }
   return { diskofferingid: form.diskofferingid, storageid: form.storageid, size: form.size, filesystem: form.filesystem, requestid }
 }
-const setupFields = ['name', 'services', 'useexistingvolume', 'existingvolumeid', 'filesystem', 'importmode',
+const setupFields = ['volumePlan', 'blockPool', 'blockOffering', 'customBlockSize',
+  'smblocalpermission', 'smbquotaamount', 'smbquotaunit', 'smbadprincipaltype', 'smbadprincipal', 'smbadpermission',
+  'iscsitargetname', 'iscsilun', 'iscsilunsizeamount', 'iscsilunsizeunit', 'iscsiinitiator', 'iscsipermission',
+  'iscsichapenabled', 'iscsichapusername', 'iscsimutualchapenabled', 'iscsimutualchapusername',
+  'nvmeengine', 'nvmetransport', 'nvmeport', 'nvmesubsystemnqn', 'nvmenamespaceid', 'nvmenamespacesizeamount',
+  'nvmenamespacesizeunit', 'nvmehostnqn', 'nvmedhchapenabled', 'nvmedhchapctrlenabled',
+  'name', 'services', 'useexistingvolume', 'existingvolumeid', 'filesystem', 'importmode',
   'nfsname', 'nfspath', 'nfsquotaamount', 'nfsquotaunit', 'nfsprotocolmode', 'nfsport', 'nfsprincipal', 'nfspermission',
   'nfsrootsquash', 'nfssync', 'nfssecure', 'smbidentitymode', 'smblocalusername', 'smbaddomain', 'smbadusername', 'smbaddns', 'smbadou', 'smbadworkgroup', 'smbname', 'smbpath', 'smbreadonly', 'smbbrowseable', 'smbguestok', 'resizeallowed']
 export function publicCreationSetup (form) {

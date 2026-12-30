@@ -43,6 +43,7 @@
       <a-tab-pane :tab="$t('label.details')" key="details">
         <DetailsTab :resource="dataResource" :loading="loading && !resource.id" />
         <SharedFSCapacitySummary :resource="resource" class="storage-service" />
+        <SharedFSSetupStatus :resource="resource" />
         <SharedFSBootRecoverySummary :resource="resource" />
         <div v-if="hasStorageServiceApi" class="storage-service storage-service--overview">
           <h3 class="storage-service__section-title">{{ $t('label.storage.service.overview') }}</h3>
@@ -54,6 +55,28 @@
             :message="$t('message.storage.service.no.mirror')"
             :description="$t('message.storage.service.no.mirror.description')" />
           <template v-if="storageService.instance">
+            <a-spin v-if="storageService.loading" size="small" /> <span v-if="storageService.loading">{{ $t('sharedfs.check.updating') }}</span>
+            <a-descriptions v-if="storageService.loaded" bordered size="small" :column="1">
+              <a-descriptions-item v-for="service in serviceOverview" :key="service.key" :label="service.name">
+                <a-button type="link" size="small" @click="handleChangeTab(service.key)">{{ $t('label.details') }}</a-button>
+                <span v-if="service.unknown">{{ $t('label.unknown') }}</span>
+                <span v-else-if="!service.rows.length">{{ $t('label.sharedfs.setup.unknown') }}</span>
+                <template v-else>
+                  <div v-for="row in service.rows" :key="row.key">
+                    <a-typography-text v-if="row.clientPath && row.clientPath !== '-'" copyable>{{ row.clientPath }}</a-typography-text>
+                    <template v-else-if="row.targetName">
+                      <div v-for="address in clientBlockEndpoints(row)" :key="address">
+                        <a-typography-text copyable>{{ address }}</a-typography-text>
+                      </div>
+                      <a-typography-text copyable>{{ row.targetName }}</a-typography-text>
+                      {{ service.key === 'iscsi' ? 'LUN ' + row.lun : 'NSID ' + row.namespace }}
+                    </template>
+                    <span> · {{ resource.state === 'Ready' ? row.state : $t('sharedfs.summary.offline') }}</span>
+                    <div>{{ accessSummary(service, row) }}</div>
+                  </div>
+                </template>
+              </a-descriptions-item>
+            </a-descriptions>
             <dl class="storage-detail-list">
               <div class="storage-detail-list__row">
                 <dt>{{ $t('label.storage.service.active.services') }}</dt>
@@ -191,7 +214,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNfsExport', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -262,7 +285,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space v-if="!record.implicit" class="storage-table-actions__space">
+                      <a-space v-if="!record.implicit" class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNfsAcl', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -305,7 +328,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" :disabled="!record.resizeAllowed" :title="record.resizeDisabledReason || ''" @click="openActionModal('resizeBackingVolume', record)">
                           <template #icon><ExpandAltOutlined /></template>
                           {{ $t('label.storage.service.resize.volume') }}
@@ -511,7 +534,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editSmbShare', record)">
                         <template #icon><EditOutlined /></template>
                         {{ $t('label.edit') }}
@@ -570,7 +593,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editSmbAcl', record)">
                         <template #icon><EditOutlined /></template>
                         {{ $t('label.edit') }}
@@ -1045,6 +1068,8 @@
               <section class="storage-panel storage-panel--connection">
                 <div class="storage-panel__title">{{ $t('label.storage.service.connection.info') }}</div>
                 <p class="storage-panel__description">{{ $t('message.storage.service.nvme.connection.generic') }}</p>
+                <p class="storage-panel__description">{{ $t('sharedfs.plan.nvmeclient') }}</p>
+                <p class="storage-panel__description">{{ $t('sharedfs.plan.runtime') }}</p>
                 <div v-for="command in nvmeConnectionCommands" :key="command" class="command-line command-line--copyable">
                   {{ command }}
                 </div>
@@ -1058,8 +1083,10 @@
                   <dd><a-tag :color="monitorCacheColor">{{ monitorCacheLabel }}</a-tag></dd>
                   <dt>{{ $t('label.storage.service.last.refresh') }}</dt>
                   <dd><ellipsis-text :value="monitorCacheTimestamp" /></dd>
+                  <dt>{{ $t('label.template') }}</dt>
+                  <dd><ellipsis-text :value="vm.templatename || vm.templatedisplaytext || vm.templateid || $t('label.unknown')" /></dd>
                   <dt>{{ $t('label.storage.service.dhchap.support') }}</dt>
-                  <dd><a-tag :color="nvmeDhChapSupported ? 'green' : 'orange'">{{ nvmeDhChapSupported ? $t('label.supported') : $t('label.unsupported') }}</a-tag></dd>
+                  <dd><a-tag :color="nvmeDhChapSupported ? 'green' : 'orange'">{{ nvmeCapability.dhChapSupported == null ? $t('label.unknown') : nvmeDhChapSupported ? $t('label.supported') : $t('label.unsupported') }}</a-tag></dd>
                 </dl>
               </section>
             </div>
@@ -1123,7 +1150,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNvmeSubsystem', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -1173,7 +1200,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNvmeNamespace', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -1214,7 +1241,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" :disabled="!record.resizeAllowed" :title="record.resizeDisabledReason || ''" @click="openActionModal('resizeBackingVolume', record)">
                           <template #icon><ExpandAltOutlined /></template>
                           {{ $t('label.storage.service.resize.volume') }}
@@ -1383,6 +1410,10 @@ key="configurationoperations">
       </a-tab-pane>
 
       <a-tab-pane v-if="storageService.instance" :tab="$t('label.storage.boot.tab')" key="bootrecovery">
+        <a-space v-if="hasStorageServiceApi && currentTab === 'bootrecovery'" wrap>
+          <strong>{{ $t('label.sharedfs.boot.access') }}</strong>
+          <a-button v-for="(name, key) in { nfs: 'NFS', smb: 'SMB', iscsi: 'iSCSI · LUN', nvmeof: 'NVMe · NSID' }" :key="key" @click="handleChangeTab(key)">{{ name }}</a-button>
+        </a-space>
         <SharedFSBootRecoveryTab
           v-if="currentTab === 'bootrecovery'"
 :instance="storageService.instance"
@@ -1456,7 +1487,12 @@ wrapClassName="storage-service-action-modal"
 @ok="submitActionModal"
 @cancel="closeActionModal">
       <StorageConfigurationPreflightPanel
-        v-if="configurationPreflight && !configurationProtected"
+        v-if="actionModal.visible && configurationPreflight && !configurationProtected && !actionModal.loading"
+        :context="actionModalTitle"
+        :target="actionModal.context?.name || actionModal.context?.targetName || actionModal.context?.principal"
+        :can-apply="!actionModalOkButtonProps.disabled"
+        @back="returnToFields"
+        @apply="submitActionModal"
         :report="configurationPreflight"
 :loading="configurationPreflightLoading"
         :acknowledged="configurationImpactAcknowledged"
@@ -1474,6 +1510,12 @@ v-if="configurationDisplayOperation"
         :refreshing="configurationProtectionLoading"
       @refresh="refreshConfigurationOperation"
 @resume="resumeConfigurationOperation" />
+      <a-alert
+        v-if="configurationDisplayOperation?.state === 'ROLLED_BACK' && ['iscsiTarget', 'nvmeNamespace'].includes(actionModal.type)"
+        class="storage-action-alert"
+        type="warning"
+        show-icon
+        :message="$t('sharedfs.plan.retained')" />
       <fieldset
 class="configuration-fields"
 :disabled="actionModal.loading || configurationProtected || configurationPreflightLoading"
@@ -1616,8 +1658,9 @@ class="storage-service-inline-alert"
                 :loading="volumeLoading"
                 show-search
                 optionFilterProp="label">
-                <a-select-option v-for="volume in currentBackingVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
+                <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -1963,8 +2006,9 @@ class="storage-service-inline-alert"
                 :loading="volumeLoading"
                 show-search
                 optionFilterProp="label">
-                <a-select-option v-for="volume in currentBackingVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
+                <a-select-option v-for="volume in currentBackingVolumes" :disabled="!!blockVolumeOwner(volume)" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
               <div v-if="selectedSmbCurrentBackingVolume" class="storage-action-summary-box storage-action-summary-box--compact">
@@ -2058,14 +2102,41 @@ class="storage-service-inline-alert"
             <a-checkbox v-model:checked="forms.smbShare.browseable">{{ $t('label.storage.service.browseable') }}</a-checkbox> <!-- codespell:ignore browseable -->
             <a-checkbox v-model:checked="forms.smbShare.guestok">{{ $t('label.storage.service.guest.access') }}</a-checkbox>
           </a-space>
+          <a-alert
+v-if="forms.smbShare.guestok"
+type="warning"
+show-icon
+class="storage-action-alert"
+            :message="$t('sharedfs.plan.guest')"
+:description="$t('sharedfs.plan.guesthelp')" />
+          <a-alert
+v-if="guestModeConflict"
+type="error"
+show-icon
+class="storage-action-alert"
+            :message="guestModeWarning" />
+          <a-checkbox
+v-if="actionModal.type === 'editSmbShare' && forms.smbShare.guestok && (guestModeConflict || guestAccessReviewed)"
+            v-model:checked="guestAccessReviewed">{{ $t('sharedfs.plan.guestcheck') }}</a-checkbox>
           <SmbClientAccessFields v-if="actionModal.type === 'smbShare'" v-model:value="forms.smbShare.clientaccess" :disabled="actionModal.loading || configurationProtected" />
           <SmbFileIdentityFields v-model:value="forms.smbShare.fileidentity" :disabled="actionModal.loading || configurationProtected" :inherit-owner="forms.smbShare.inheritowner" :guest-ok="forms.smbShare.guestok" :preview="configurationPreflight?.fileidentitypreview" />
         <SmbParentInheritanceFields v-model:value="forms.smbShare.inheritowner" :policy="selectedDirectoryPolicy('smbShare')" :report="configurationPreflight" :guarded="actionModal.loading || configurationProtected || configurationPreflightLoading" @manage="viewDirectoryPolicy" />
         </div>
         <div v-if="actionModal.type === 'smbAcl' || actionModal.type === 'editSmbAcl'" class="storage-action-form storage-action-form--vertical">
+          <a-alert
+v-if="aclPathNeedsPolicy"
+type="warning"
+show-icon
+class="storage-action-alert"
+            :message="$t('sharedfs.plan.aclpolicy')"
+:description="$t('sharedfs.plan.aclhelp')" />
+          <a-button v-if="aclPathNeedsPolicy && hasDirectoryPolicyApi" @click="viewDirectoryPolicy">
+            {{ $t('label.storage.directory.tab') }}
+          </a-button>
           <a-row :gutter="16">
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.share')" :tooltip="$t('message.storage.service.share.help')" /></template><a-select v-model:value="forms.smbAcl.shareid" show-search optionFilterProp="label"><a-select-option v-for="share in storageService.smbShares" :key="share.id" :value="share.id" :label="shareLabel(share)">{{ shareLabel(share) }}</a-select-option></a-select></a-form-item></a-col>
-            <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal')" :tooltip="$t('message.storage.service.smb.principal.help')" /></template><a-input v-model:value="forms.smbAcl.principal" /></a-form-item></a-col>
+            <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal')" :tooltip="$t('message.storage.service.smb.principal.help')" /></template><a-input v-model:value="forms.smbAcl.principal" />
+              <div v-if="invalidLocalPrincipal" class="ant-form-item-explain-error">{{ $t('sharedfs.plan.localname') }}</div></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.principal.type')" :tooltip="$t('message.storage.service.principal.type.help')" /></template><a-select v-model:value="forms.smbAcl.principaltype"><a-select-option value="LOCAL_USER">{{ $t('label.storage.service.local.user') }}</a-select-option><a-select-option value="LOCAL_GROUP">{{ $t('label.storage.service.local.group') }}</a-select-option><a-select-option value="AD_USER">{{ $t('label.storage.service.ad.user') }}</a-select-option><a-select-option value="AD_GROUP">{{ $t('label.storage.service.ad.group') }}</a-select-option></a-select></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item required><template #label><tooltip-label :title="$t('label.storage.service.permission')" :tooltip="$t('message.storage.service.permission.help')" /></template><a-select v-model:value="forms.smbAcl.permission"><a-select-option value="READ_ONLY">{{ $t('label.storage.service.permission.readonly') }}</a-select-option><a-select-option value="READ_WRITE">{{ $t('label.storage.service.permission.readwrite') }}</a-select-option><a-select-option value="ADMIN">{{ $t('label.smb.admin.permission') }}</a-select-option></a-select></a-form-item></a-col>
             <a-col :xs="24" :md="24"><a-form-item><template #label><tooltip-label :title="$t('label.storage.service.local.user.password')" :tooltip="$t('message.storage.service.smb.local.password.help')" /></template><a-input-password v-model:value="forms.smbAcl.password" autocomplete="new-password" /></a-form-item></a-col>
@@ -2141,6 +2212,7 @@ class="storage-service-inline-alert"
               <a-select v-model:value="forms.iscsiTarget.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editIscsiTarget'">
                 <a-select-option v-for="volume in currentIscsiBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -2303,6 +2375,7 @@ class="storage-service-inline-alert"
               <a-select v-model:value="forms.nvmeNamespace.volumeid" :loading="volumeLoading" show-search optionFilterProp="label" :disabled="actionModal.type === 'editNvmeNamespace'">
                 <a-select-option v-for="volume in currentNvmeBlockVolumes" :key="volume.id" :value="volume.id" :label="formatCurrentBackingVolumeOption(volume)">
                   {{ formatCurrentBackingVolumeOption(volume) }}
+                  <span v-if="blockVolumeOwner(volume)"> · {{ backingUsageUnknown ? $t('label.sharedfs.check.usage') : $t('message.sharedfs.volume.block.owner', { owner: blockVolumeOwner(volume) }) }}</span>
                 </a-select-option>
               </a-select>
             </a-form-item>
@@ -2448,7 +2521,7 @@ class="storage-service-inline-alert"
       </fieldset>
       <MoldDialogActions :busy="adProgress.busy || (actionModal.loading && !configurationOperation?.requestid)">
         <a-button @click="closeActionModal">{{ $t(configurationProtected ? 'label.close' : 'label.cancel') }}</a-button>
-        <a-button type="primary" :loading="actionModal.loading" v-bind="actionModalOkButtonProps" @click="submitActionModal">{{ actionModalOkText }}</a-button>
+        <a-button ref="checkTrigger" type="primary" :loading="actionModal.loading" v-bind="actionModalOkButtonProps" @click="submitActionModal">{{ configurationIntent && configurationPreflight ? $t('label.storage.preflight.check') : actionModalOkText }}</a-button>
       </MoldDialogActions>
     </MoldDialog>
     <MoldDialog
@@ -2493,6 +2566,7 @@ import Status from '@/components/widgets/Status'
 import DetailsTab from '@/components/view/DetailsTab'
 import SharedFSCapacityTab from './SharedFSCapacityTab.vue'
 import SharedFSBootRecoveryTab from './SharedFSBootRecoveryTab.vue'
+import SharedFSSetupStatus from '@/views/storage/SharedFSSetupStatus.vue'
 import SharedFSBootRecoverySummary from './SharedFSBootRecoverySummary.vue'
 import SharedFSCapacitySummary from './SharedFSCapacitySummary.vue'
 import StatsTab from '@/components/view/StatsTab'
@@ -2522,6 +2596,7 @@ import { smbFileIdentity, validateIdentity } from '@/utils/smbFileIdentity'
 import SmbCreationPolicyDialog from '@/components/storage/SmbCreationPolicyDialog'
 import SmbClientAccessDialog from '@/components/storage/SmbClientAccessDialog'
 import SmbClientAccessFields from '@/components/storage/SmbClientAccessFields'
+import { validLocalSmbName } from '@/utils/sharedFsVolumePlan'
 import { smbClientSources } from '@/utils/smbClientAccess'
 import { smbCreationModes, smbSimpleOptionPatch } from '@/utils/smbCreationPolicy'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -2742,6 +2817,7 @@ export default {
     DetailsTab,
     SharedFSCapacityTab,
     SharedFSBootRecoveryTab,
+    SharedFSSetupStatus,
     SharedFSBootRecoverySummary,
     SharedFSCapacitySummary,
     StatsTab,
@@ -2831,6 +2907,7 @@ export default {
         loading: false
       },
       directoryPolicyRows: [],
+      guestAccessReviewed: false,
       configurationAcceptedPreflight: null,
       configurationFormStamp: '',
       nfsPosixEdit: false,
@@ -3224,7 +3301,12 @@ export default {
         return true
       })
     },
+    backingUsageUnknown () {
+      return this.storageService.loading || ['backingVolumes', 'iscsiTargets', 'nvme', 'nfsExports', 'smbShares']
+        .some(key => this.storageReadErrors[key])
+    },
     currentIscsiBlockVolumes () {
+      if (this.backingUsageUnknown) return []
       const used = new Set()
       const addUsed = value => {
         if (value) {
@@ -3263,14 +3345,14 @@ export default {
       if (!selected) {
         return null
       }
-      return this.currentBackingVolumes.find(volume => String(volume.id) === selected || String(volume.uuid) === selected) || null
+      return this.currentBackingVolumes.find(volume => !this.blockVolumeOwner(volume) && (String(volume.id) === selected || String(volume.uuid) === selected)) || null
     },
     selectedSmbCurrentBackingVolume () {
       const selected = String(this.forms.smbShare.volumeid || '')
       if (!selected) {
         return null
       }
-      return this.currentBackingVolumes.find(volume => String(volume.id) === selected || String(volume.uuid) === selected) || null
+      return this.currentBackingVolumes.find(volume => !this.blockVolumeOwner(volume) && (String(volume.id) === selected || String(volume.uuid) === selected)) || null
     },
     selectedIscsiCurrentBackingVolume () {
       const selected = String(this.forms.iscsiTarget.volumeid || '')
@@ -3325,7 +3407,7 @@ export default {
         return '-'
       }
       const config = this.parseStorageConfig(target.config)
-      return target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
+      return this.iscsiClientAddress(target, config)
     },
     selectedNvmeHostAclSubsystem () {
       const selected = String(this.forms.nvmeHostAcl.subsystemid || '')
@@ -3607,6 +3689,7 @@ export default {
       return this.boolValue(this.nvmeCapability.dhChapCtrlSupported)
     },
     nvmeDhChapUnsupportedMessage () {
+      if (this.nvmeCapability.dhChapSupported == null) return this.$t('sharedfs.plan.unknown')
       const reason = this.nvmeCapability.reason
       if (reason) {
         return this.$t('message.storage.service.nvme.dhchap.unsupported.with.reason', { reason })
@@ -3700,6 +3783,16 @@ export default {
       return this.$t('message.storage.service.iscsi.sessions.incomplete', {
         count: observed
       })
+    },
+    serviceOverview () {
+      return [
+        ['nfs', 'NFS', this.nfsExportRows, this.nfsAclRows, 'nfsExports', 'nfsAcls'],
+        ['smb', 'SMB', this.smbShareRows, this.smbAclRows, 'smbShares', 'smbAcls'],
+        ['iscsi', 'iSCSI', this.iscsiTargetRows, this.iscsiAclRows, 'iscsiTargets', 'iscsiAcls'],
+        ['nvmeof', 'NVMe-oF', this.nvmeNamespaceRows, this.nvmeAclRows, 'nvme', 'nvme']
+      ].filter(([, name]) => this.activeServiceTypes.includes(name)).map(([key, name, rows, rules, resources, acl]) => ({
+        key, name, rows, rules, unknown: this.storageReadErrors[resources] || this.storageReadErrors[acl]
+      }))
     },
     activeServiceTypes () {
       const protocols = []
@@ -4514,7 +4607,7 @@ export default {
           targetName: target.targetname || target.targetName || target.name || '-',
           lun: target.lunornamespace || target.lunOrNamespace || target.lun || '0',
           targetLuns: target.targetluns || target.targetLuns || runtime.targetLuns || runtime.targetluns || target.lunornamespace || target.lunOrNamespace || target.lun || '0',
-          endpoint: target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260)),
+          endpoint: this.iscsiClientAddress(target, config),
           volumeName: volume.name || volume.displayname || target.volumename || target.volumeName || target.volumeid || '-',
           lunSize: lunSizeBytes ? this.formatCapacityValue(lunSizeBytes) : this.$t('label.storage.service.entire.backing.volume'),
           effectiveSize: this.formatCapacityValue(effectiveSizeBytes),
@@ -4889,6 +4982,44 @@ export default {
       }
       return operation
     },
+    guestModeWarning () {
+      if (this.actionModal.type !== 'editSmbShare' || !this.forms.smbShare.guestok) return false
+      const share = this.actionModal.context?.raw || this.actionModal.context || {}
+      const config = this.parseStorageConfig(share.config || share.configjson || share.configJson)
+      if (this.boolValue(share.guestok ?? share.guestOk ?? config.guestOk)) return false
+      const preview = this.configurationPreflight?.pathpreview
+      const row = this.directoryPolicyRows.find(item => share.id && item.references?.some(ref => ref.uuid === share.id))
+      const path = preview?.exists ? preview : row?.observation
+      if (!path || !/^[0-7]{3,4}$/.test(path.mode) || String(path.owneruid) !== '0' || String(path.ownergid) !== '0') return ''
+      // Mode bits alone cannot establish effective ACL permissions.
+      const bits = parseInt(path.mode, 8)
+      if ((bits & 5) !== 5) return this.$t('sharedfs.plan.guestblocked', { mode: path.mode })
+      return !this.forms.smbShare.readonly && !(bits & 2) ? this.$t('sharedfs.plan.guestwrite', { mode: path.mode }) : ''
+    },
+    guestModeConflict () {
+      return !!this.guestModeWarning && !this.guestAccessReviewed
+    },
+    invalidLocalPrincipal () {
+      const { principal, principaltype } = this.forms.smbAcl
+      return ['smbAcl', 'editSmbAcl'].includes(this.actionModal.type) &&
+        ['LOCAL_USER', 'LOCAL_GROUP'].includes(principaltype) && !validLocalSmbName(principal)
+    },
+    aclPathNeedsPolicy () {
+      const type = this.actionModal.type
+      if (!['smbAcl', 'editSmbAcl'].includes(type)) return false
+      const form = this.forms.smbAcl
+      const share = this.storageService.smbShares.find(item => item.id === form.shareid)
+      if (!share) return false
+      const config = this.parseStorageConfig(share.config || share.configjson || share.configJson)
+      // Keep the same ACL on an identity-verified path for password-only updates.
+      if (type === 'editSmbAcl') {
+        const original = this.actionModal.context?.raw || this.actionModal.context || {}
+        if (original.principal === form.principal && original.permission === form.permission) return false
+      }
+      return config.pathBindingVersion === 1 && !config.directoryPolicyUuid &&
+        !this.directoryPolicyRows.some(row => row.volumeid === share.volumeid && row.path &&
+          row.path.replace(/^\/+/, '') === config.relativeSharePath)
+    },
     actionModalOkButtonProps () {
       if (['adJoin', 'adRejoin'].includes(this.actionModal.type) && (this.adProgress.busy || adDomainBusy(this.adApplyStatus))) return { disabled: true }
       let fileIdentityBlocked = false
@@ -4907,7 +5038,7 @@ export default {
       )
       return {
         danger: ['deleteConfirm', 'deleteEndpoint', 'detachBackingVolume', 'adLeave'].includes(this.actionModal.type),
-        disabled: !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
+        disabled: this.guestModeConflict || this.invalidLocalPrincipal || this.aclPathNeedsPolicy || !!fileIdentityBlocked || !!this.configurationProtected || this.configurationPreflightLoading ||
           (this.configurationIntent && this.configurationPreflight && !preflightApplicable(this.configurationPreflight, this.configurationImpactAcknowledged)) || (this.actionModal.type === 'deleteConfirm' && !this.deleteConfirmationMatched) ||
           deleteEndpointBlocked ||
           (this.actionModal.type === 'detachBackingVolume' && !this.forms.detachBackingVolume.confirmation) ||
@@ -5105,8 +5236,6 @@ export default {
     },
     nvmeDhChapSupported: function (supported) {
       if (!supported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
         this.forms.nvmeHostAcl.dhchapkey = ''
         this.forms.nvmeHostAcl.dhchapctrlkey = ''
       }
@@ -5126,6 +5255,10 @@ export default {
     this.$emit('wide-layout-change', false)
   },
   methods: {
+    returnToFields () {
+      this.invalidateConfigurationPreflight()
+      this.$nextTick(() => this.$refs.checkTrigger?.$el?.focus())
+    },
     storageLabel (key, fallback) {
       const value = this.$t(key)
       return value && value !== key ? value : fallback
@@ -5340,7 +5473,7 @@ export default {
         params.zoneid = this.resource.zoneid
       }
       getAPI('listDiskOfferings', params).then(json => {
-        this.diskOfferings = json.listdiskofferingsresponse.diskoffering || []
+        this.diskOfferings = (json.listdiskofferingsresponse.diskoffering || []).filter(item => String(item.displayoffering) !== 'false')
         this.reconcileNfsNewVolumeStorage()
         this.reconcileSmbNewVolumeStorage()
       }).finally(() => {
@@ -6047,6 +6180,7 @@ export default {
       this.configurationImpactAcknowledged = false
     },
     async checkConfigurationPreflight () {
+      this.guestAccessReviewed = false
       if (!this.configurationIntent || !this.storageService.instance || this.configurationProtected || this.configurationPreflightLoading) return
       this.invalidateConfigurationPreflight()
       const key = ({
@@ -6831,6 +6965,22 @@ export default {
         return shareIds.some(id => aclIds.includes(id))
       }) || null
     },
+    accessSummary (service, row) {
+      if (this.storageService.loading) return this.$t('sharedfs.check.updating')
+      let count
+      if (service.key === 'nfs') count = this.nfsAclsForShare(row.raw).length
+      else if (service.key === 'smb') {
+        const raw = row.raw
+        if (this.boolValue(raw.guestok ?? raw.guestOk ?? this.parseStorageConfig(raw.config).guestOk)) return this.$t('label.storage.service.guest.access')
+        count = this.smbAclsForShare(raw).length
+      } else {
+        if (!row.targetName || row.targetName === '-') return this.$t('label.unknown')
+        const matched = service.rules.filter(rule => rule.targetName === row.targetName)
+        if (matched.some(rule => rule.policyRow)) return this.$t('sharedfs.summary.allHosts')
+        count = matched.length
+      }
+      return count ? this.$t('label.sharedfs.setup.rules') + ' · ' + count : this.$t('sharedfs.summary.noAccess')
+    },
     smbAclsForShare (share) {
       const ids = [share.id, share.uuid, share.resourceid, share.resourceuuid].filter(Boolean).map(value => String(value))
       return this.storageService.smbAcls.filter(acl => {
@@ -7033,8 +7183,16 @@ export default {
         this.forms.nvmeNamespace.storageid = this.filteredNvmeNewVolumeStoragePools[0]?.id || ''
       }
     },
+    blockVolumeOwner (volume) {
+      if (this.backingUsageUnknown) return this.$t('label.sharedfs.check.usage')
+      const matches = row => [row.volumeid, row.volumeId, row.volumeuuid, row.volumeUuid]
+        .some(value => value && [volume.id, volume.uuid].filter(Boolean).some(id => String(id) === String(value)))
+      if (this.storageService.iscsiTargets.some(matches)) return 'iSCSI'
+      if (this.storageService.nvmeNamespaces.some(matches)) return 'NVMe'
+      return ''
+    },
     defaultCurrentBackingVolumeId () {
-      if (this.currentBackingVolumes.length === 1) {
+      if (this.currentBackingVolumes.length === 1 && !this.blockVolumeOwner(this.currentBackingVolumes[0])) {
         return this.currentBackingVolumes[0].id
       }
       return ''
@@ -7190,6 +7348,23 @@ export default {
           })
       })
       return values
+    },
+    iscsiClientAddress (target, config) {
+      const endpoint = target.endpoints || target.endpoint || this.formatIscsiListenerGroupEndpoints(this.normalizeListenerPorts(target.listenerports || target.listenerPorts || config.listenerGroupPorts || config.listenerports || 3260))
+      return this.clientBlockEndpoints({ endpoint }).join(', ') || '-'
+    },
+    clientBlockEndpoints (row) {
+      const addresses = new Set()
+      for (const endpoint of String(row.endpoint || '').split(',')) {
+        const { ip, port } = this.splitEndpointValue(endpoint)
+        if (!ip || !/^\d+$/.test(port)) continue
+        if (this.isWildcardListenIp(ip)) {
+          this.serviceEndpoints.filter(value => !this.isWildcardListenIp(value)).forEach(value => addresses.add(value + ':' + port))
+        } else {
+          addresses.add(endpoint.trim())
+        }
+      }
+      return [...addresses]
     },
     splitEndpointValue (endpoint) {
       const value = String(endpoint || '').trim()
@@ -7952,6 +8127,7 @@ export default {
       return `/export/${safeName}`
     },
     resetSmbShareForm () {
+      this.guestAccessReviewed = false
       delete this.forms.smbShare.baseline
       const name = this.nextSmbShareName()
       Object.assign(this.forms.smbShare, {
@@ -8350,12 +8526,14 @@ export default {
       if (this.adProgress?.busy) return
       if (this.actionModal.loading && !this.configurationOperation?.requestid) return
       if (!this.configurationProtected) this.configurationGeneration++
+      this.invalidateConfigurationPreflight()
       this.actionModal.visible = false
       this.actionModal.type = ''
       this.actionModal.context = null
       this.actionModal.loading = false
     },
     async submitActionModal () {
+      if (this.guestModeConflict || this.invalidLocalPrincipal || this.aclPathNeedsPolicy) return
       const actions = {
         nfsIdentity: this.updateNfsIdentity,
         enableProtocol: this.enableProtocol,
@@ -8480,7 +8658,7 @@ export default {
     },
     async prepareNfsExportVolume () {
       if (this.forms.nfsExport.volumemode === 'CURRENT') {
-        if (!this.forms.nfsExport.volumeid) {
+        if (!this.selectedCurrentBackingVolume) {
           this.$message.error(this.$t('message.storage.service.current.volume.required'))
           return false
         }
@@ -8614,7 +8792,7 @@ export default {
     },
     async prepareSmbShareVolume () {
       if (this.forms.smbShare.volumemode === 'CURRENT') {
-        if (!this.forms.smbShare.volumeid) {
+        if (!this.selectedSmbCurrentBackingVolume) {
           this.$message.error(this.$t('message.storage.service.current.volume.required'))
           return false
         }
@@ -8689,7 +8867,7 @@ export default {
       }, this.$t('label.storage.service.update.smb.share'))
     },
     createSmbAcl () {
-      const result = this.runStorageAction('smbAcl', 'createStorageSmbAcl', this.forms.smbAcl, this.$t('label.storage.service.create.smb.acl'))
+      const result = this.runStorageAction('smbAcl', 'createStorageSmbAcl', { ...this.forms.smbAcl }, this.$t('label.storage.service.create.smb.acl'))
       this.forms.smbAcl.password = ''
       return result
     },
@@ -9001,6 +9179,12 @@ export default {
       return result
     },
     validateNvmeHostAclForm () {
+      const form = this.forms.nvmeHostAcl
+      if ((form.dhchapenabled && !this.nvmeDhChapSupported) ||
+          (form.dhchapctrlenabled && (!form.dhchapenabled || !this.nvmeDhChapCtrlSupported))) {
+        this.$notification.error({ message: this.$t('sharedfs.plan.noDowngrade') })
+        return false
+      }
       if (!this.forms.nvmeHostAcl.subsystemid || !this.forms.nvmeHostAcl.hostnqn) {
         this.$notification.error({ message: this.$t('message.storage.service.nvme.host.acl.required') })
         return false
@@ -9037,12 +9221,6 @@ export default {
       if (!this.validateNvmeHostAclForm()) {
         return Promise.resolve()
       }
-      if (!this.nvmeDhChapSupported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
-        this.forms.nvmeHostAcl.dhchapkey = ''
-        this.forms.nvmeHostAcl.dhchapctrlkey = ''
-      }
       const result = this.runStorageAction('nvmeHostAcl', 'createStorageNvmeOfHostAcl', {
         subsystemid: this.forms.nvmeHostAcl.subsystemid,
         hostnqn: this.forms.nvmeHostAcl.hostnqn,
@@ -9058,12 +9236,6 @@ export default {
     updateNvmeHostAcl () {
       if (!this.validateNvmeHostAclForm()) {
         return Promise.resolve()
-      }
-      if (!this.nvmeDhChapSupported) {
-        this.forms.nvmeHostAcl.dhchapenabled = false
-        this.forms.nvmeHostAcl.dhchapctrlenabled = false
-        this.forms.nvmeHostAcl.dhchapkey = ''
-        this.forms.nvmeHostAcl.dhchapctrlkey = ''
       }
       const result = this.runStorageAction('editNvmeHostAcl', 'updateStorageNvmeOfHostAcl', {
         id: this.forms.nvmeHostAcl.id,
@@ -9595,6 +9767,8 @@ export default {
     white-space: nowrap;
   }
   .storage-table-actions__space {
+    flex-wrap: wrap;
+    row-gap: 8px;
     display: flex;
     justify-content: flex-end;
     width: 100%;

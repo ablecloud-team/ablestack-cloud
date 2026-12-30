@@ -553,6 +553,10 @@ def retain_runner_failure_detail(value, private):
         failure["detail"] = {k: detail[k] for k in ("code", "failures", "port", "stage") if k in detail}
     elif failure.get("code") == "PROTOCOL_APPLY_FAILED" and code.startswith("SMB_") and re.fullmatch(r"SMB_[A-Z0-9_]{1,120}", code):
         failure["detail"] = {"code": code, "stage": "SMB_LISTENER"}
+    elif (failure.get("code") == "PROTOCOL_APPLY_FAILED"
+          and original.get("operation") == "iscsi target apply"
+          and re.fullmatch(r"ISCSI_[A-Z0-9_]{1,120}", code)):
+        failure["detail"] = {"code": code, "stage": "ISCSI_APPLY"}
 
 
 class Transaction:

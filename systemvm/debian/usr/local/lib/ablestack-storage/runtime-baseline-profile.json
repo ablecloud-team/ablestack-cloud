@@ -1,5 +1,5 @@
 {
-  "baselineVersion": 36,
+  "baselineVersion": 39,
   "files": [
     {
       "path": "ablestack-storage-boot-reconcile",
@@ -14,7 +14,7 @@
     {
       "path": "ablestack-storagectl",
       "mode": 493,
-      "sha256": "0f81b14e489b78d57b1e9ea51ec08c6c74746eca7c0989659de12753e1c5f9fc"
+      "sha256": "8ad2f721264e7bc0ba7d4c4102b395a0024e36b57caa0188f576ba5d4966d34f"
     },
     {
       "path": "lib/ablestack-storage/boot_reconcile.py",
@@ -34,7 +34,7 @@
     {
       "path": "lib/ablestack-storage/configuration_transaction.py",
       "mode": 420,
-      "sha256": "32cca19562f27589465a6ba58eccf3c67ab247fa8927f9cab713fbe393294bf7"
+      "sha256": "721d59eded0fe4af9e23f79c2adaedcbab84de3039944cde600b13f24a2e1fc4"
     },
     {
       "path": "lib/ablestack-storage/ganesha_posix_acl.py",
@@ -99,5 +99,5 @@
       "sha256": "2c3cd14ad32b124dc3ea7d40b3554aebd53edc1472290fb7fbd513f61b6b4675"
     }
   },
-  "sourcePayloadSha256": "012b29d5cecbaec4e7eae02f666a2515c5b960e26fde25bddc32ac4e752f03f8"
+  "sourcePayloadSha256": "a09e66d1d082b69385ea27bba1576b207a67e05b733c324492d771c76e677ecc"
 }

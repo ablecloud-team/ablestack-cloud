@@ -1,4 +1,20 @@
-<!-- Licensed under the Apache License, Version 2.0. See NOTICE. -->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <div class="sharedfs-boot-recovery">
     <div class="detail-tab-toolbar boot-toolbar">
@@ -7,6 +23,9 @@
       <a-button :disabled="!value" @click="dialog = 'diagnostic'"><FileSearchOutlined />{{ $t('label.storage.boot.diagnostic') }}</a-button>
     </div>
     <a-alert show-icon :type="unknown ? 'info' : state === 'READY' ? 'success' : state === 'BLOCKED' ? 'error' : 'warning'" :message="stateLabel(state)" :description="$t('message.storage.boot.preserve')" />
+    <a-alert v-if="unknown || attempts >= 12" type="info" show-icon :message="$t('message.sharedfs.boot.wait')" />
+    <a-alert v-if="protocols.some(row => ['ISCSI', 'NVME_OF', 'NVMEOF'].includes(row.protocol))" type="info" show-icon :message="$t('message.sharedfs.boot.block')" />
+    <a-alert v-if="!unknown && exportsRequireClient" type="info" show-icon :message="$t('message.sharedfs.boot.client')" />
     <a-descriptions class="boot-section" bordered :column="1" size="small">
       <a-descriptions-item :label="$t('label.storage.boot.phase')">{{ value?.phase || '—' }}</a-descriptions-item>
       <a-descriptions-item :label="$t('label.storage.boot.identity')">{{ value?.bootId || '—' }}</a-descriptions-item>
@@ -59,13 +78,17 @@ export default {
     loading: { type: Boolean, default: false }
   },
   emits: ['refresh'],
-  data () { return { dialog: '', busy: false, error: '', search: '', lastValue: null, timer: null, epoch: 0 } },
+  data () { return { dialog: '', busy: false, error: '', search: '', lastValue: null, timer: null, attempts: 0, epoch: 0 } },
   computed: {
     observation () { return bootRecoveryObservation(this.inventory, this.unavailable) },
     value () { return this.observation.value || this.lastValue },
     unknown () { return this.observation.unknown },
     state () { return this.unknown ? 'UNKNOWN' : this.value?.state || 'UNKNOWN' },
     resumeRequest () { return bootResumeRequest(this.instance, this.observation.value) },
+    exportsRequireClient () {
+      return (this.value?.exports || []).some(row => row.code === 'LOCAL_ADDRESS_EXCLUDED_BY_ACL') ||
+        this.protocols.some(row => Number(row.externalClientRequired) > 0)
+    },
     protocols () { return Object.entries(this.value?.protocols || {}).map(([protocol, state]) => ({ protocol, ...state })) },
     exports () { return (this.value?.exports || []).filter(row => !this.search || JSON.stringify(row).toLowerCase().includes(this.search.toLowerCase())) },
     protocolColumns () {
@@ -78,6 +101,7 @@ export default {
     }
   },
   watch: {
+    loading (value) { if (!value) this.schedule() },
     observation: {
       immediate: true,
       handler (value) {
@@ -85,7 +109,7 @@ export default {
         this.schedule()
       }
     },
-    'instance.id' () { this.epoch++; this.lastValue = null; this.dialog = ''; this.error = ''; this.busy = false }
+    'instance.id' () { this.epoch++; this.attempts = 0; this.lastValue = null; this.dialog = ''; this.error = ''; this.busy = false }
   },
   beforeUnmount () { this.epoch++; clearTimeout(this.timer) },
   methods: {
@@ -94,7 +118,16 @@ export default {
     failure (value) { return value ? [value.phase, value.code, value.exportUuid, value.port, value.version, value.observedAt].filter(x => x !== null && x !== undefined).join(' · ') : '—' },
     schedule () {
       clearTimeout(this.timer)
-      if (!this.unknown && ['STARTING', 'RUNNING'].includes(this.value?.state)) this.timer = setTimeout(() => this.$emit('refresh'), 3000)
+      if (!this.unknown && !['STARTING', 'RUNNING'].includes(this.value?.state)) {
+        this.attempts = 0
+        return
+      }
+      if (this.attempts >= 12) return
+      this.timer = setTimeout(() => {
+        if (this.loading) return this.schedule()
+        this.attempts++
+        this.$emit('refresh')
+      }, 5000)
     },
     async resume () {
       const request = this.resumeRequest

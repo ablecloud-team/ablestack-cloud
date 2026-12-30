@@ -1,6 +1,20 @@
-<!-- Licensed to the Apache Software Foundation (ASF) under one or more
-contributor license agreements. See NOTICE. Licensed under the Apache License,
-Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 -->
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 <template>
   <section class="storage-configuration-operation" aria-live="polite">
     <template v-if="history">
@@ -13,7 +27,7 @@ Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 -->
       <a-table :columns="columns" :data-source="rows" row-key="id" :loading="loading && !historyReadComplete" :pagination="{ pageSize: 20 }" :scroll="{ x: 720 }">
         <template #bodyCell="{ column, record }">
           <template v-if="column.key === 'created'">{{ operationDate(record.created) }}</template>
-          <template v-else-if="column.key === 'state'">{{ stateLabel(record.state) }}</template>
+          <template v-else-if="column.key === 'state'">{{ rejected(record) ? $t('sharedfs.summary.rejected') : stateLabel(record.state) }}</template>
           <template v-else-if="column.key === 'details'"><a-button @click="selected = record">{{ $t('label.details') }}</a-button></template>
         </template>
       </a-table>
@@ -25,12 +39,12 @@ Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 -->
       <p class="storage-configuration-operation__context">{{ resultContext }}<span v-if="operation.protocol"> · {{ operation.protocol }}</span><span v-if="operation.resourcetype"> · {{ operation.resourcetype }}</span><span v-if="operation.updated || operation.created"> · {{ operationDate(operation.updated || operation.created) }}</span></p>
       <a-alert :type="alertType" show-icon :message="alertMessage" :description="$t('message.storage.configuration.' + descriptionKey)" />
       <a-descriptions bordered size="small" :column="1" class="storage-configuration-operation__summary">
-        <a-descriptions-item :label="$t('label.storage.configuration.request')"><code>{{ operation.requestid || '-' }}</code></a-descriptions-item>
+        <a-descriptions-item :label="$t('label.storage.configuration.request')"><a-typography-text v-if="operation.requestid" copyable>{{ operation.requestid }}</a-typography-text><span v-else>—</span></a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.configuration.phase')">{{ phaseLabel(operation.phase) }}</a-descriptions-item>
         <a-descriptions-item v-if="!['COMMITTED', 'ROLLED_BACK'].includes(operation.state)" :label="$t('label.storage.preflight.cancel')">{{ $t('message.storage.preflight.cancel.unsupported') }}</a-descriptions-item>
-        <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><code>{{ operation.id }}</code></a-descriptions-item>
+        <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><a-typography-text copyable>{{ operation.id }}</a-typography-text></a-descriptions-item>
         <a-descriptions-item v-if="operation.originalfailure?.code" :label="$t('label.storage.configuration.first.failure')">
-          <code>{{ operation.originalfailure.code }}</code> · {{ phaseLabel(operation.originalfailure.phase) }}
+          <a-typography-text copyable>{{ operation.originalfailure.code }}</a-typography-text> · {{ phaseLabel(operation.originalfailure.phase) }}
           <span v-if="preparationReason" class="storage-configuration-operation__reason">{{ preparationReason }}</span>
         </a-descriptions-item>
         <a-descriptions-item v-if="blockedProtocol" :label="$t('label.protocol')">{{ blockedProtocol }}</a-descriptions-item>
@@ -116,10 +130,12 @@ export default {
     },
     directoryPreparationFailed () { return this.operation?.originalfailure?.phase === 'VALIDATING' && this.operation.originalfailure.stage === 'DIRECTORY_POLICY_INSPECT' },
     alertMessage () {
+      if (this.rejected(this.operation)) return this.$t('sharedfs.summary.rejected')
       if (this.directoryPreparationFailed || this.listenerPreparationFailed) return this.$t('label.storage.configuration.preparation.failed')
       return this.operation?.originalfailure?.phase === 'PREFLIGHT' ? this.$t('label.storage.preflight.blocked') : this.stateLabel(this.operation?.state)
     },
     descriptionKey () {
+      if (this.rejected(this.operation)) return this.operation.protocol === 'ISCSI' ? 'rejected.iscsi' : 'rejected'
       if (this.listenerPreparationFailed) return 'listener.preparation.failed'
       if (this.directoryPreparationFailed) return 'preparation.failed'
       if (this.operation?.originalfailure?.phase === 'PREFLIGHT') return 'preflight.blocked'
@@ -138,6 +154,9 @@ export default {
       return input ? this.$toLocaleDate(input) : '—'
     },
     executionTime (value) { return value ? new Date(Number(value) * 1000).toLocaleString() : '-' },
+    rejected (item) {
+      return item?.state === 'ROLLED_BACK' && ['REJECTED_BEFORE_CHANGE', 'NOT_NEEDED'].includes(item.rollback?.state)
+    },
     stateLabel (state) { return this.$t('label.storage.configuration.state.' + String(state || 'QUEUED').toLowerCase()) },
     phaseLabel (phase) { return this.$t('label.storage.configuration.phase.' + String(phase || 'PREPARING').toLowerCase()) },
     async loadHistory () {

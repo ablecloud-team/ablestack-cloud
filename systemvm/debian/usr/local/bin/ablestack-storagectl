@@ -5563,6 +5563,30 @@ with open(payload_path, "r", encoding="utf-8") as payload_fp:
 
 sys.path.insert(0, os.environ["ABLESTACK_STORAGE_HELPER_ROOT"])
 from configuration_transaction import iscsi_acl_permission_plan, iscsi_mapped_lun_permissions, IscsiBackstoreIdentityStore
+from configuration_transaction import Rejected
+
+# Keep runner diagnostics structured. Never forward targetcli arguments or output.
+if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+    def report_iscsi_failure(kind, error, traceback):
+        # Report only the fixed exception class and our own call site, never
+        # exception text, locals, module paths or subprocess output.
+        code = "ISCSI_RUNTIME_FAILED"
+        if isinstance(error, Rejected):
+            code = error.code
+        else:
+            line = 0
+            while traceback:
+                if traceback.tb_frame.f_code.co_filename == "<stdin>":
+                    line = traceback.tb_lineno
+                traceback = traceback.tb_next
+            category = kind.__name__.upper() if kind in (
+                AttributeError, NameError, UnboundLocalError, KeyError, ValueError,
+                IndexError, TypeError, OSError, RuntimeError, subprocess.TimeoutExpired
+            ) else "OTHER"
+            code = f"ISCSI_RUNTIME_{category}_L{line}"
+        print(json.dumps({"success": False, "code": code}), flush=True)
+    sys.excepthook = report_iscsi_failure
+
 iscsi_acl_permission_plan(payload)
 
 state_dir = "/etc/ablestack-storage"
@@ -5657,6 +5681,11 @@ def ok_or_exists(result):
 def require_targetcli(*args):
     result = run_targetcli(*args)
     if not ok_or_exists(result):
+        if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+            path = args[0]
+            stage = ("BACKSTORE" if path.startswith("/backstores/") else
+                     "ACL" if "/acls" in path else "LUN" if "/luns" in path else "TARGET")
+            raise Rejected("ISCSI_" + stage + "_APPLY_FAILED")
         raise SystemExit((result.stderr or result.stdout or f"targetcli failed: {' '.join(args)}").strip())
     return result
 
@@ -5895,26 +5924,27 @@ def resolve_backstore(target, backstore_name):
             from rtslib_fb import RTSRoot
             if list(RTSRoot().sessions):
                 raise SystemExit("active iSCSI sessions prevent a backing change")
-            old_wwn = existing.wwn
             for attached in list(existing.attached_luns):
                 if attached.parent_tpg.parent_target.wwn != target.get("targetName"):
                     raise SystemExit("iSCSI backstore has an unexpected target owner")
             for attached in list(existing.attached_luns):
                 attached.delete()
             existing.delete()
-            require_targetcli("/backstores/block", "create", backstore_name, path)
-            BlockStorageObject(backstore_name).wwn = old_wwn
-    else:
-        require_targetcli("/backstores/block", "create", backstore_name, path)
+            existing = None
     selected = identity_plan[target["uuid"]]
-    native = BlockStorageObject(backstore_name)
-    if native.wwn != selected["wwn"]:
-        native.wwn = selected["wwn"]  # Verified and durable identity, before attaching a LUN.
+    # rtslib caches backstore indices in this process. A targetcli child
+    # creating the second disk cannot refresh that cache. Use the same
+    # rtslib session for creation, binding and subsequent verification.
+    native = existing
+    if native is None:
+        native = BlockStorageObject(backstore_name, dev=path, wwn=selected["wwn"])
+    if (os.path.realpath(native.udev_path) != os.path.realpath(path)
+            or native.wwn != selected["wwn"]):
+        raise Rejected("ISCSI_BACKSTORE_IDENTITY_VERIFY_FAILED")
     restore = target.get("configurationRestoreBackstore")
     if isinstance(restore, dict) and os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
         if restore.get("wwn") and restore["wwn"] != selected["wwn"]:
             raise SystemExit("ISCSI_BACKSTORE_RESTORE_IDENTITY_MISMATCH")
-        native = BlockStorageObject(backstore_name)
         if restore.get("name") != backstore_name or os.path.realpath(restore.get("dev", "")) != os.path.realpath(path):
             raise SystemExit("iSCSI restoration backstore identity differs")
         if restore.get("wwn") and native.wwn != restore["wwn"]:
@@ -6036,6 +6066,8 @@ def create_iscsi_portal(iqn, listen_ip, port):
         return
     if iscsi_portal_exists(iqn, listen_ip, port):
         return
+    if os.environ.get("ABLESTACK_STORAGE_CONFIGURATION_TRANSACTION") == "1":
+        raise Rejected("ISCSI_PORTAL_APPLY_FAILED")
     raise SystemExit((result.stderr or result.stdout or f"targetcli failed to create portal {listen_ip}:{port}").strip())
 
 def iscsi_acl_chap_signature(acl):

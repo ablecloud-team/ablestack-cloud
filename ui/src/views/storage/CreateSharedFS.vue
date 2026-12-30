@@ -18,11 +18,13 @@
 <template>
   <MoldDialog v-if="preparationMode" :title="$t('label.sharedfs.preparation.status')" size="md" form-actions @cancel="closeModal">
     <SharedFSPreparationPanel :state="preparationObservation" :resource="resource">
-      <a-form v-if="needsPreparationPassword" layout="vertical" style="margin-top: 16px">
-        <a-alert type="info" show-icon :message="$t('message.sharedfs.preparation.password')" />
-        <a-form-item :label="$t('label.storage.service.local.user')">{{ pendingCreation.setup.smblocalusername }}</a-form-item>
-        <a-form-item :label="$t('label.password')"><a-input-password v-model:value="form.smblocalpassword" autocomplete="new-password" /></a-form-item>
-      </a-form>
+      <div v-if="resumeSecrets.length">
+        <a-alert type="info" show-icon :message="$t('sharedfs.plan.credentials')" />
+        <label v-for="entry in resumeSecrets" :key="entry.key">
+          {{ entry.label }}
+          <a-input-password v-model:value="form[entry.key]" autocomplete="new-password" />
+        </label>
+      </div>
     </SharedFSPreparationPanel>
     <MoldDialogActions>
       <a-button @click="closeModal">{{ $t('label.close') }}</a-button>
@@ -65,6 +67,19 @@
         <template #description>
           <div>{{ pendingCreation.request.name }} · {{ pendingCreation.request.requestid }}</div>
           <div>{{ pendingCreationLabel }} · {{ $t('label.filesystem') }}: {{ pendingCreation.observedfilesystem || $t('label.sharedfs.initial.unobserved') }}</div>
+          <a-alert v-if="legacySubmission" type="warning" show-icon :message="$t('sharedfs.plan.unconfirmed')">
+            <template #description>
+              <div>{{ legacySubmission }}</div>
+              <a-checkbox v-model:checked="confirmedRejection">{{ $t('sharedfs.plan.rejected') }}</a-checkbox>
+            </template>
+          </a-alert>
+          <div v-if="resumeSecrets.length">
+            <a-alert type="info" show-icon :message="$t('sharedfs.plan.credentials')" />
+            <label v-for="entry in resumeSecrets" :key="entry.key">
+              {{ entry.label }}
+              <a-input-password v-model:value="form[entry.key]" autocomplete="new-password" />
+            </label>
+          </div>
           <a-space wrap style="margin-top: 8px">
             <a-button type="primary" :loading="loading" @click="continuePendingCreation('CONTINUE')">{{ $t('label.sharedfs.initial.observe') }}</a-button>
             <a-button :disabled="loading || pendingCreation.phase === 'CORRUPT'" @click="continuePendingCreation('MOUNT_EXISTING')">{{ $t('label.sharedfs.initial.mount') }}</a-button>
@@ -72,8 +87,22 @@
           </a-space>
         </template>
       </a-alert>
-      <div class="sharedfs-create-layout">
-        <aside class="sharedfs-create-summary">
+      <a-steps
+        v-if="!pendingCreation"
+        class="kubernetes-wizard-steps resource-create-wizard-steps"
+        size="small"
+        :responsive="false"
+        :current="wizardStep"
+        :aria-label="$t('sharedfs.step.title')"
+        @change="goToStep">
+        <a-step
+          v-for="(key, index) in ['services', 'space', 'access', 'review']"
+          :key="key"
+          :disabled="index > wizardStep || loading"
+          :title="$t('sharedfs.step.' + key)" />
+      </a-steps>
+      <div v-show="!pendingCreation" class="sharedfs-create-layout" :class="{ 'is-review': wizardStep === 3 }">
+        <aside ref="reviewSection" class="sharedfs-create-summary" :class="{ 'kubernetes-create-summary': wizardStep !== 3 }">
           <section class="summary-panel">
             <div class="summary-panel__title">{{ $t('label.storage.service.section.review') }}</div>
             <div class="summary-panel__services">
@@ -82,118 +111,105 @@
               </a-tag>
               <span v-if="selectedServices.length === 0" class="summary-panel__empty">{{ $t('label.none') }}</span>
             </div>
-            <dl class="review-list">
-              <dt>{{ $t('label.storage.service.sharedfs.name') }}</dt>
-              <dd>{{ form.name || '-' }}</dd>
-              <dt>{{ $t('label.zoneid') }}</dt>
-              <dd>{{ selectedZoneName }}</dd>
-              <dt>{{ $t('label.networkid') }}</dt>
-              <dd>{{ selectedNetworkName }}</dd>
-              <dt>{{ $t('label.filesystem') }}</dt>
-              <dd>{{ form.useexistingvolume ? $t('label.sharedfs.initial.unobserved') : (form.filesystem || '-') }}</dd>
-              <dt>{{ $t('label.storage.service.smb.identity.mode') }}</dt>
-              <dd>{{ isServiceSelected('SMB') ? smbIdentityModeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.existing.volume') }}</dt>
-              <dd>{{ form.useexistingvolume ? $t('label.yes') : $t('label.no') }}</dd>
-              <dt>{{ $t('label.storage.service.existing.volume.select') }}</dt>
-              <dd>{{ form.useexistingvolume ? selectedExistingVolumeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.primary.storage') }}</dt>
-              <dd>{{ form.useexistingvolume ? '-' : selectedStoragePoolLabel }}</dd>
-              <dt>{{ $t('label.storage.service.import.mode') }}</dt>
-              <dd>{{ form.useexistingvolume ? importModeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.backing.capacity') }}</dt>
-              <dd>{{ backingCapacityLabel }}</dd>
-              <dt>{{ $t('label.storage.service.data.disk.resize.allowed') }}</dt>
-              <dd>{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</dd>
-            </dl>
+            <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions-item :label="$t('label.storage.service.sharedfs.name')">{{ form.name || '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.zoneid')">{{ selectedZoneName }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.networkid')">{{ selectedNetworkName }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.filesystem')">{{ form.useexistingvolume ? $t('label.sharedfs.initial.unobserved') : (form.filesystem || '-') }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.smb.identity.mode')">{{ isServiceSelected('SMB') ? smbIdentityModeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.existing.volume')">{{ form.useexistingvolume ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.existing.volume.select')">{{ form.useexistingvolume ? selectedExistingVolumeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.primary.storage')">{{ form.useexistingvolume ? '-' : selectedStoragePoolLabel }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.import.mode')">{{ form.useexistingvolume ? importModeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.backing.capacity')">{{ backingCapacityLabel }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.data.disk.resize.allowed')">{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+            </a-descriptions>
+            <div v-if="volumePlan.rows.length" class="review-service">
+              <strong>{{ $t('sharedfs.plan.title') }}</strong>
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <template v-for="row in volumePlan.rows" :key="row.protocol">
+                  <a-descriptions-item :label="row.protocol === 'ISCSI' ? 'iSCSI' : row.protocol === 'NVME_OF' ? 'NVMe/TCP' : row.protocol">{{ row.size > 0 ? row.size + ' GiB' : '—' }} · {{ $t(row.existing ? 'label.storage.service.existing.volume' : 'sharedfs.plan.new') }}</a-descriptions-item>
+                </template>
+                <a-descriptions-item :label="$t('sharedfs.plan.total')">{{ volumePlan.bytes ? formatBytes(volumePlan.bytes) : '—' }}</a-descriptions-item>
+              </a-descriptions>
+              <p>{{ $t('sharedfs.plan.hint') }}</p>
+              <a-alert v-if="volumePlan.issue" type="warning" show-icon :message="$t('sharedfs.plan.' + volumePlan.issue)" />
+            </div>
             <div v-if="isServiceSelected('NFS')" class="review-service">
               <div class="review-service__title">NFS</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.nfs.export.name') }}</dt>
-                <dd>{{ effectiveNfsName }}</dd>
-                  <dt>{{ $t('label.storage.service.internal.path') }}</dt>
-                  <dd>{{ form.nfspath || '-' }}</dd>
-                  <dt>{{ $t('label.storage.service.nfs.protocol.mode') }}</dt>
-                  <dd>{{ nfsProtocolModeLabel(form.nfsprotocolmode) }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.cidr') }}</dt>
-                <dd>{{ form.nfsprincipal || $t('label.storage.service.nfs.acl.implicit.open') }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ storagePermissionLabel(form.nfspermission) }}</dd>
-                <dt>{{ $t('label.storage.service.nfs.export.capacity.limit') }}</dt>
-                <dd>{{ nfsQuotaLabel }}</dd>
-              </dl>
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.nfs.export.name')">{{ effectiveNfsName }}</a-descriptions-item>
+                  <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.nfspath || '-' }}</a-descriptions-item>
+                  <a-descriptions-item :label="$t('label.storage.service.nfs.protocol.mode')">{{ nfsProtocolModeLabel(form.nfsprotocolmode) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.cidr')">{{ form.nfsprincipal || $t('label.storage.service.nfs.acl.implicit.open') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ storagePermissionLabel(form.nfspermission) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.nfs.export.capacity.limit')">{{ nfsQuotaLabel }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('SMB')" class="review-service">
               <div class="review-service__title">SMB</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.smb.share.name') }}</dt>
-                <dd>{{ effectiveSmbName }}</dd>
-                <dt>{{ $t('label.storage.service.internal.path') }}</dt>
-                <dd>{{ form.smbpath || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.smb.identity.mode') }}</dt>
-                <dd>{{ smbIdentityModeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.local.user') }}</dt>
-                <dd>{{ form.smbidentitymode === 'LOCAL' ? (form.smblocalusername || '-') : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ form.smbidentitymode === 'LOCAL' ? storagePermissionLabel(form.smblocalpermission) : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.ad.domain') }}</dt>
-                <dd>{{ form.smbidentitymode === 'AD' ? (form.smbaddomain || '-') : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.initial.smb.acl.type') }}</dt>
-                <dd>{{ smbInitialAclTypeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.initial.smb.acl.principal') }}</dt>
-                <dd>{{ smbInitialAclPrincipalLabel }}</dd>
-                <dt>{{ $t('label.storage.service.smb.share.capacity.limit') }}</dt>
-                <dd>{{ smbQuotaLabel }}</dd>
-              </dl>
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.smb.share.name')">{{ effectiveSmbName }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.smbpath || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.smb.identity.mode')">{{ smbIdentityModeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.local.user')">{{ form.smbidentitymode === 'LOCAL' ? (form.smblocalusername || '-') : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ form.smbidentitymode === 'LOCAL' ? storagePermissionLabel(form.smblocalpermission) : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.ad.domain')">{{ form.smbidentitymode === 'AD' ? (form.smbaddomain || '-') : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.initial.smb.acl.type')">{{ smbInitialAclTypeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.initial.smb.acl.principal')">{{ smbInitialAclPrincipalLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.smb.share.capacity.limit')">{{ smbQuotaLabel }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('ISCSI')" class="review-service">
               <div class="review-service__title">iSCSI</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.target.iqn') }}</dt>
-                <dd>{{ form.iscsitargetname || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.lun') }}</dt>
-                <dd>{{ form.iscsilun || '0' }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.initiator.iqn') }}</dt>
-                <dd>{{ form.iscsiinitiator || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ storagePermissionLabel(form.iscsipermission) }}</dd>
-                <dt>{{ $t('label.storage.service.lun.size') }}</dt>
-                <dd>{{ iscsiLunSizeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.chap.enabled') }}</dt>
-                <dd>{{ form.iscsichapenabled ? $t('label.yes') : $t('label.no') }}</dd>
-                <dt>{{ $t('label.storage.service.mutual.chap.enabled') }}</dt>
-                <dd>{{ form.iscsichapenabled && form.iscsimutualchapenabled ? $t('label.yes') : $t('label.no') }}</dd>
-              </dl>
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.target.iqn')">{{ form.iscsitargetname || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.lun')">{{ form.iscsilun || '0' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.initiator.iqn')">{{ form.iscsiinitiator || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ storagePermissionLabel(form.iscsipermission) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.lun.size')">{{ iscsiLunSizeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.chap.enabled')">{{ form.iscsichapenabled ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.mutual.chap.enabled')">{{ form.iscsichapenabled && form.iscsimutualchapenabled ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('NVME_OF')" class="review-service">
               <div class="review-service__title">NVMe-oF</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.engine') }}</dt>
-                <dd>{{ nvmeEngineLabel }}</dd>
-                <dt>{{ $t('label.storage.service.transport') }}</dt>
-                <dd>{{ nvmeTransportLabel }}</dd>
-                <dt>{{ $t('label.storage.service.protocol.port') }}</dt>
-                <dd>{{ form.nvmeport || 4420 }}</dd>
-                <dt>{{ $t('label.storage.service.subsystem.nqn') }}</dt>
-                <dd>{{ form.nvmesubsystemnqn || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.namespace.size') }}</dt>
-                <dd>{{ nvmeNamespaceSizeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.host.nqn') }}</dt>
-                <dd>{{ form.nvmehostnqn || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.dhchap.enabled') }}</dt>
-                <dd>{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</dd>
-                <dt>{{ $t('label.storage.service.dhchap.controller.enabled') }}</dt>
-                <dd>{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled && form.nvmedhchapctrlenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</dd>
-              </dl>
+              <a-descriptions :class="{ 'kubernetes-create-review': wizardStep === 3 }" :colon="false" size="small" :bordered="wizardStep === 3" :column="1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.engine')">{{ nvmeEngineLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.transport')">{{ nvmeTransportLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.protocol.port')">{{ form.nvmeport || 4420 }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.subsystem.nqn')">{{ form.nvmesubsystemnqn || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.namespace.size')">{{ nvmeNamespaceSizeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.host.nqn')">{{ form.nvmehostnqn || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.dhchap.enabled')">{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.dhchap.controller.enabled')">{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled && form.nvmedhchapctrlenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</a-descriptions-item>
+              </a-descriptions>
             </div>
           </section>
         </aside>
 
-        <main class="sharedfs-create-config">
-      <a-collapse
-        class="sharedfs-create-sections"
-        :defaultActiveKey="['basic', 'volume', 'services']">
-        <a-collapse-panel key="basic" :header="$t('label.storage.service.section.basic')">
+        <main v-show="wizardStep < 3" ref="setupSection" class="sharedfs-create-config">
+      <a-collapse v-show="wizardStep === 0" class="sharedfs-create-sections" :defaultActiveKey="['services', 'basic']">
+        <a-collapse-panel forceRender key="services" :header="$t('label.storage.service.section.services')">
+          <a-form-item name="services" required>
+            <template #label>
+              <tooltip-label :title="$t('label.storage.service.initial.services')" :tooltip="$t('message.storage.service.initial.services.help')" />
+            </template>
+            <a-checkbox-group v-model:value="form.services" class="service-selector">
+              <a-checkbox v-for="service in serviceOptions" :key="service.value" :value="service.value">
+                <span class="service-selector__title">{{ service.label }}</span>
+                <span class="service-selector__description">{{ service.description }}</span>
+              </a-checkbox>
+            </a-checkbox-group>
+          </a-form-item>
+          <a-alert
+            v-if="!hasStorageServiceApi"
+            type="warning"
+            show-icon
+            :message="$t('message.storage.service.api.unavailable')" />
+        </a-collapse-panel>
+
+        <a-collapse-panel forceRender key="basic" :header="$t('label.storage.service.section.basic')">
           <a-row :gutter="16">
             <a-col :xs="24" :md="12">
               <a-form-item name="name" ref="name" required>
@@ -369,7 +385,9 @@ show-icon
           </a-row>
         </a-collapse-panel>
 
-        <a-collapse-panel key="volume" :header="$t('label.storage.service.section.volume.backing')">
+      </a-collapse>
+      <a-collapse v-show="wizardStep === 1" class="sharedfs-create-sections" :defaultActiveKey="['volume']">
+        <a-collapse-panel forceRender key="volume" :header="$t('label.storage.service.section.volume.backing')">
           <a-row :gutter="16">
             <a-col :xs="24" :lg="12">
               <a-form-item name="useexistingvolume">
@@ -394,6 +412,7 @@ show-icon
                     <a-select-option
                       v-for="volume in availableVolumes"
                       :key="volume.id"
+                      :disabled="!!volume.unavailable"
                       :value="volume.id"
                       :label="formatVolumeOption(volume)">
                       {{ formatVolumeOption(volume) }}
@@ -514,26 +533,9 @@ show-icon
           </a-row>
         </a-collapse-panel>
 
-        <a-collapse-panel key="services" :header="$t('label.storage.service.section.services')">
-          <a-form-item name="services" required>
-            <template #label>
-              <tooltip-label :title="$t('label.storage.service.initial.services')" :tooltip="$t('message.storage.service.initial.services.help')" />
-            </template>
-            <a-checkbox-group v-model:value="form.services" class="service-selector">
-              <a-checkbox v-for="service in serviceOptions" :key="service.value" :value="service.value">
-                <span class="service-selector__title">{{ service.label }}</span>
-                <span class="service-selector__description">{{ service.description }}</span>
-              </a-checkbox>
-            </a-checkbox-group>
-          </a-form-item>
-          <a-alert
-            v-if="!hasStorageServiceApi"
-            type="warning"
-            show-icon
-            :message="$t('message.storage.service.api.unavailable')" />
-        </a-collapse-panel>
-
-        <a-collapse-panel v-if="isServiceSelected('NFS')" key="nfs" header="NFS">
+      </a-collapse>
+      <a-collapse v-show="wizardStep === 2" class="sharedfs-create-sections" :defaultActiveKey="['nfs', 'smb', 'iscsi', 'nvme-of']">
+        <a-collapse-panel forceRender v-if="isServiceSelected('NFS')" key="nfs" header="NFS">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.nfs.initial.export') }}</h4>
             <a-form-item name="nfsname">
@@ -618,7 +620,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('SMB')" key="smb" header="SMB">
+        <a-collapse-panel forceRender v-if="isServiceSelected('SMB')" key="smb" header="SMB">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.smb.initial.share') }}</h4>
             <a-form-item name="smbname">
@@ -795,7 +797,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('ISCSI')" key="iscsi" header="iSCSI">
+        <a-collapse-panel forceRender v-if="isServiceSelected('ISCSI')" key="iscsi" header="iSCSI">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.iscsi.initial.target') }}</h4>
             <a-form-item name="iscsitargetname" required>
@@ -912,7 +914,7 @@ show-icon
           </section>
         </a-collapse-panel>
 
-        <a-collapse-panel v-if="isServiceSelected('NVME_OF')" key="nvme-of" header="NVMe-oF">
+        <a-collapse-panel forceRender v-if="isServiceSelected('NVME_OF')" key="nvme-of" header="NVMe-oF">
           <section class="service-section">
             <h4>{{ $t('label.storage.service.nvme.initial.subsystem') }}</h4>
             <a-alert
@@ -995,7 +997,7 @@ show-icon
                 class="section-alert"
                 type="warning"
                 show-icon
-                :message="$t('message.storage.service.nvme.dhchap.unsupported.current.template')" />
+                :message="$t('sharedfs.plan.template')" />
               <a-alert
                 v-if="!form.nvmehostnqn"
                 class="section-alert"
@@ -1053,12 +1055,15 @@ show-icon
         </a-collapse-panel>
 
       </a-collapse>
+
         </main>
       </div>
 
       <MoldDialogActions>
         <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
-        <a-button type="primary" ref="submit" :loading="loading" :disabled="loading || !!pendingCreation || serviceofferingLoading || !!serviceofferingError || !computeOfferingReady" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep" :disabled="loading" @click="goToStep(wizardStep - 1)">{{ $t('label.previous') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep < 3" type="primary" :loading="serviceofferingLoading || diskofferingLoading" :disabled="loading || !selectedServices.length || serviceofferingLoading || diskofferingLoading" @click="advanceStep">{{ $t('label.next') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep === 3" type="primary" ref="submit" :loading="loading" :disabled="loading || !!volumePlan.issue || !selectedServices.length || serviceofferingLoading || !!serviceofferingError || !computeOfferingReady" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
       </MoldDialogActions>
     </a-form>
     </div>
@@ -1074,6 +1079,7 @@ import ResourceIcon from '@/components/view/ResourceIcon'
 import OwnershipSelection from '@/views/compute/wizard/OwnershipSelection.vue'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import store from '@/store'
+import { sharedFsVolumePlan, availableBacking, validLocalSmbName } from '@/utils/sharedFsVolumePlan'
 import { creationRequestId, backingRequest, publicCreationSetup } from '@/utils/sharedFsBacking'
 import { isConfigurationApi, observeConfigurationOperation, decodeConfigurationOperations } from '@/utils/storageConfigOperation'
 import { decodeConfigurationPreflight } from '@/utils/storageConfigPreflight'
@@ -1120,8 +1126,10 @@ export default {
         projectid: store.getters.project?.id,
         projectName: store.getters.project?.name
       },
+      wizardStep: 0,
       creationRequestId: creationRequestId(),
       pendingCreation: null,
+      confirmedRejection: false,
       preparationObservation: {},
       preparationObserving: false,
       preparationGeneration: 0,
@@ -1184,9 +1192,27 @@ export default {
       return canResumePreparation(this.preparationObservation) &&
         (this.resource.state !== 'Ready' || !!this.pendingCreation?.setup?.services?.length)
     },
-    needsPreparationPassword () {
+    legacySubmission () {
+      return Object.values(this.pendingCreation?.devices || {}).find(d => d?.submitting && !d.version && !d.id && !d.jobid)?.name
+    },
+    resumeSecrets () {
       const setup = this.pendingCreation?.setup
-      return setup?.services?.includes('SMB') && !setup.smbguestok && setup.smbidentitymode === 'LOCAL'
+      if (!setup) return []
+      const fields = []
+      const add = (key, label) => fields.push({ key, label })
+      if (setup.services?.includes('SMB') && !setup.smbguestok && !this.pendingCreation.smbApplied) {
+        if (setup.smbidentitymode === 'LOCAL') add('smblocalpassword', 'SMB · ' + setup.smblocalusername)
+        if (setup.smbidentitymode === 'AD') add('smbadpassword', 'AD · ' + setup.smbadusername)
+      }
+      if (setup.services?.includes('ISCSI') && setup.iscsichapenabled && !this.pendingCreation.iscsiApplied) {
+        add('iscsichapsecret', 'iSCSI CHAP')
+        if (setup.iscsimutualchapenabled) add('iscsimutualchapsecret', 'iSCSI Mutual CHAP')
+      }
+      if (setup.services?.includes('NVME_OF') && setup.nvmedhchapenabled && !this.pendingCreation.nvmeApplied) {
+        add('nvmedhchapkey', 'NVMe DH-HMAC-CHAP')
+        if (setup.nvmedhchapctrlenabled) add('nvmedhchapctrlkey', 'NVMe Controller')
+      }
+      return fields
     },
     selectedComputeEligibility () {
       return this.serviceofferings.find(x => x.id === this.form.serviceofferingid)?.eligibility
@@ -1283,6 +1309,20 @@ export default {
     },
     selectedExistingVolumeSizeLabel () {
       return this.selectedExistingVolume?.size ? this.formatBytes(this.selectedExistingVolume.size) : '-'
+    },
+    planOffering () {
+      return this.form.useexistingvolume
+        ? this.diskofferings.find(o => o.id === this.selectedExistingVolume?.diskofferingid)
+        : this.selectedDiskOffering
+    },
+    volumePlan () {
+      const primary = this.form.useexistingvolume
+        ? Number(this.selectedExistingVolume?.size)
+        : Number(this.customDiskOffering ? this.form.size : this.selectedDiskOffering?.disksize) * 1024 ** 3
+      return sharedFsVolumePlan(this.form, primary, this.planOffering, {
+        ISCSI: this.toCapacityBytes(this.form.iscsilunsizeamount, this.form.iscsilunsizeunit),
+        NVME_OF: this.toCapacityBytes(this.form.nvmenamespacesizeamount, this.form.nvmenamespacesizeunit)
+      })
     },
     backingCapacityLabel () {
       if (this.form.useexistingvolume) {
@@ -1567,8 +1607,8 @@ export default {
         }],
         smblocalusername: [{
           validator: async (rule, value) => {
-            if (this.isServiceSelected('SMB') && this.form.smbidentitymode === 'LOCAL' && !value) {
-              return Promise.reject(this.$t('message.storage.service.smb.local.user.required'))
+            if (this.isServiceSelected('SMB') && this.form.smbidentitymode === 'LOCAL' && !validLocalSmbName(value)) {
+              return Promise.reject(this.$t(value ? 'sharedfs.plan.localname' : 'message.storage.service.smb.local.user.required'))
             }
             return Promise.resolve()
           }
@@ -1817,9 +1857,9 @@ export default {
         params.account = this.owner.account
       }
       getAPI('listDiskOfferings', params).then(json => {
-        this.diskofferings = json.listdiskofferingsresponse.diskoffering || []
-        this.form.diskofferingid = this.diskofferings[0].id || ''
-        this.customDiskOffering = this.diskofferings[0].iscustomized || false
+        this.diskofferings = (json.listdiskofferingsresponse.diskoffering || []).filter(item => String(item.displayoffering) !== 'false')
+        this.form.diskofferingid = this.diskofferings[0]?.id || ''
+        this.customDiskOffering = this.diskofferings[0]?.iscustomized || false
         this.isCustomizedDiskIOps = this.diskofferings[0]?.iscustomizediops || false
         this.reconcileSelectedStoragePool()
       }).finally(() => {
@@ -1910,16 +1950,40 @@ export default {
       // Re-observe before enabling a write; stale cached canResume is never authority.
       await this.observePreparation()
       if (!canResumePreparation(this.preparationObservation)) return
-      if (this.needsPreparationPassword && !this.form.smblocalpassword) {
-        this.$notification.warning({ message: this.$t('message.sharedfs.preparation.password') })
-        return
-      }
-      this.form.smblocalpasswordconfirm = this.form.smblocalpassword
       await this.continuePendingCreation('CONTINUE')
     },
-    async continuePendingCreation (action = 'CONTINUE') {
+    async withCreationLock (run) {
+      const request = this.pendingCreation?.request?.requestid
+      if (!request || !navigator.locks?.request) return run()
+      return navigator.locks.request('sharedfs.initial.' + request, { ifAvailable: true }, lock => {
+        if (!lock) {
+          this.$notification.info({ message: this.$t('sharedfs.plan.otherTab') })
+          return
+        }
+        if (this.pendingCreation?.request?.requestid === request) return run()
+      })
+    },
+    continuePendingCreation (action = 'CONTINUE') {
+      return this.withCreationLock(() => this.continueLockedCreation(action))
+    },
+    async continueLockedCreation (action) {
       const pending = this.pendingCreation
       if (!pending || this.loading) return
+      const resumed = { ...pending.setup }
+      if (action !== 'CANCEL_PREPARATION' && (resumed.nvmedhchapenabled || resumed.nvmedhchapctrlenabled) &&
+          !this.nvmeDhChapCreateSupported) {
+        this.$notification.error({ message: this.$t('sharedfs.plan.noDowngrade') })
+        return
+      }
+      if (action !== 'CANCEL_PREPARATION') {
+        for (const entry of this.resumeSecrets) {
+          if (!this.form[entry.key]) {
+            this.$notification.warning({ message: this.$t('sharedfs.plan.credentials'), description: entry.label })
+            return
+          }
+          resumed[entry.key] = this.form[entry.key]
+        }
+      }
       this.loading = true
       try {
         const found = await getAPI('listSharedFileSystems', { requestid: pending.request.requestid, listall: true, ...this.owner })
@@ -1931,7 +1995,7 @@ export default {
           this.savePendingCreation(pending)
           if (!pending.jobid) throw new Error(this.$t('message.create.sharedfs.failed'))
           this.closeModal()
-          await this.runInitialStorageServiceSetup(pending.jobid, pending.setup, 'storage-service-setup-' + pending.jobid)
+          await this.runInitialStorageServiceSetup(pending.jobid, resumed, 'storage-service-setup-' + pending.jobid)
           return
         }
         pending.entityid = fs.id
@@ -1944,7 +2008,7 @@ export default {
         }
         if (action === 'CONTINUE' && !fs.preparation && fs.state === 'Allocated' && fs.creationstage !== 'INSPECTED' && fs.creationjobid) {
           this.closeModal()
-          await this.runInitialStorageServiceSetup(fs.creationjobid, pending.setup, 'storage-service-setup-' + fs.creationjobid)
+          await this.runInitialStorageServiceSetup(fs.creationjobid, resumed, 'storage-service-setup-' + fs.creationjobid)
           return
         }
         if (action === 'CANCEL_PREPARATION') {
@@ -1961,14 +2025,16 @@ export default {
               return
             }
           }
-          const setup = {
-            ...pending.setup,
-            filesystem: fs.observedfilesystem || fs.filesystem,
-            smblocalpassword: this.form.smblocalpassword,
-            smblocalpasswordconfirm: this.form.smblocalpasswordconfirm,
-            smbadpassword: this.form.smbadpassword
+          const setup = { ...resumed, filesystem: fs.observedfilesystem || fs.filesystem }
+          const key = 'storage-service-setup-' + pending.request.requestid
+          try {
+            await this.configureInitialStorageServices({ sharedfs: fs }, setup, key)
+          } catch (error) {
+            this.notifyStorageServiceSetup(key, 'error', 'message.storage.service.setup.partial.failed',
+              error?.allocationMessage || offeringFailureText(this.$t, error) || setup.name, 0)
+            if (!error?.allocationMessage) this.$notifyError(error)
+            return
           }
-          await this.configureInitialStorageServices({ sharedfs: fs }, setup, 'storage-service-setup-' + pending.request.requestid)
           this.savePendingCreation(null)
           this.closeModal()
           return
@@ -1977,12 +2043,7 @@ export default {
         const jobid = reply.resumesharedfilesystemcreationresponse?.jobid
         if (!jobid) throw new Error(this.$t('message.create.sharedfs.failed'))
         this.closeModal()
-        await this.runInitialStorageServiceSetup(jobid, {
-          ...pending.setup,
-          smblocalpassword: this.form.smblocalpassword,
-          smblocalpasswordconfirm: this.form.smblocalpasswordconfirm,
-          smbadpassword: this.form.smbadpassword
-        }, 'storage-service-setup-' + jobid)
+        await this.runInitialStorageServiceSetup(jobid, resumed, 'storage-service-setup-' + jobid)
       } catch (e) { this.$notifyError(e) } finally { this.loading = false }
     },
     async observeInitialFileShare (api, listApi, objectName, params) {
@@ -2031,8 +2092,8 @@ export default {
           volumes.push(...fresh)
           if (!fresh.length || batch.length < 500 || volumes.length >= Number(response.count || Infinity)) break
         }
-        this.availableVolumes = volumes.filter(v => v.type === 'DATADISK' && v.state === 'Ready' && !v.virtualmachineid && !v.vmname)
-        if (!this.availableVolumes.some(v => v.id === this.form.existingvolumeid)) this.form.existingvolumeid = ''
+        this.availableVolumes = volumes.map(v => ({ ...v, unavailable: !availableBacking(v, params, params.zoneid) }))
+        if (!this.availableVolumes.some(v => !v.unavailable && v.id === this.form.existingvolumeid)) this.form.existingvolumeid = ''
       } catch (error) {
         if (generation === this.volumeGeneration) { this.availableVolumes = []; this.form.existingvolumeid = ''; this.$notifyError(error) }
       } finally { if (generation === this.volumeGeneration) this.volumeLoading = false }
@@ -2045,7 +2106,8 @@ export default {
       const name = volume.name || volume.displayname || volume.id
       const size = volume.size ? this.formatBytes(volume.size) : '-'
       const zone = volume.zonename || this.selectedZoneName
-      return `${name} / ${size} / ${zone}`
+      const reason = volume.unavailable ? ' · ' + (volume.vmname || volume.vmdisplayname || this.$t('sharedfs.plan.busy')) : ''
+      return `${name} / ${size} / ${zone}${reason}`
     },
     formatStoragePoolOption (pool) {
       const name = pool.name || pool.id
@@ -2189,11 +2251,81 @@ export default {
       Object.assign(data, customComputeParams(this.selectedComputeEligibility, this.form || values))
       return this.cleanParams(data)
     },
+    async validateVolumePlan (data, plan) {
+      if (plan.rows.length > 1 && !this.planOffering) throw new Error(this.$t('sharedfs.plan.missing'))
+      if (plan.issue) throw new Error(this.$t('sharedfs.plan.' + plan.issue))
+      if (data.volumeid) {
+        const result = await getAPI('listVolumes', { id: data.volumeid, listall: true })
+        const volume = result.listvolumesresponse?.volume?.find(v => v.id === data.volumeid)
+        const selected = this.selectedExistingVolume
+        if (!availableBacking(volume, data, data.zoneid) || !selected || volume.id !== selected.id ||
+            volume.storageid !== selected.storageid || volume.diskofferingid !== selected.diskofferingid ||
+            Number(volume.size) !== Number(selected.size)) {
+          throw new Error(this.$t('sharedfs.plan.busy'))
+        }
+      }
+      if (!plan.additional) return
+      const poolId = data.storageid || this.selectedExistingVolume?.storageid
+      if (!poolId || (!data.volumeid && !this.filteredStoragePools.some(p => p.id === poolId))) {
+        throw new Error(this.$t('sharedfs.plan.pool'))
+      }
+      const result = await getAPI('listStoragePools', { id: poolId, zoneid: data.zoneid, listall: true })
+      const pool = result.liststoragepoolsresponse?.storagepool?.find(p => p.id === poolId)
+      if (!pool || !['up', 'enabled', 'available'].includes(String(pool.state || pool.status).toLowerCase())) {
+        throw new Error(this.$t('sharedfs.plan.pool'))
+      }
+      if (pool.disksizetotal != null && pool.disksizeused != null &&
+          Number(pool.disksizetotal) - Number(pool.disksizeused) < plan.additional) {
+        throw new Error(this.$t('sharedfs.plan.free'))
+      }
+    },
+    goToStep (step) {
+      this.wizardStep = step
+      this.$nextTick(() => {
+        if (this.$refs.setupSection) this.$refs.setupSection.scrollTop = 0
+        if (this.$refs.reviewSection) this.$refs.reviewSection.scrollTop = 0
+      })
+    },
+    async advanceStep () {
+      if (this.pendingCreation || this.serviceofferingLoading || this.diskofferingLoading || !this.selectedServices.length || this.wizardStep >= 3) return
+      const step = this.wizardStep
+      const fields = [
+        ['services', 'name', 'description', 'zoneid', 'networkid', 'ipcidr', 'gateway', 'dns1', 'dns2', 'filesystem', 'serviceofferingid', 'cpunumber', 'memory', 'cpuspeed', 'rootdisksize'],
+        ['existingvolumeid', 'existingfilesystem', 'importmode', 'diskofferingid', 'storageid', 'size', 'miniops', 'maxiops']
+      ]
+      if (step === 2) this.syncInitialNfsPath()
+      try {
+        await this.formRef.value.validate(fields[step])
+      } catch (error) {
+        return this.focusSetupError(error)
+      }
+      if (step === this.wizardStep) this.goToStep(step + 1)
+    },
+    focusSetupError (error) {
+      const name = error?.errorFields?.[0]?.name
+      if (!name) return
+      this.$nextTick(() => {
+        const container = this.$refs.setupSection
+        const field = container?.querySelector('.ant-form-item-has-error')
+        const section = field?.closest('.sharedfs-create-sections')
+        if (section) this.goToStep([...container.querySelectorAll('.sharedfs-create-sections')].indexOf(section))
+        const collapsed = field?.closest('.ant-collapse-item:not(.ant-collapse-item-active)')
+        const header = collapsed?.querySelector('.ant-collapse-header')
+        if (header) header.click()
+        this.$nextTick(() => {
+          this.formRef.value.scrollToField(name)
+          const input = field?.querySelector('input,textarea,button')
+          if (input) input.focus()
+        })
+      })
+    },
     handleSubmit (e) {
       if (e && e.preventDefault) {
         e.preventDefault()
       }
-      if (this.loading || this.serviceofferingLoading || this.serviceofferingError || !this.computeOfferingReady) return
+      if (this.loading || this.pendingCreation) return
+      if (this.wizardStep < 3) return this.advanceStep()
+      if (this.volumePlan.issue || !this.selectedServices.length || this.serviceofferingLoading || this.serviceofferingError || !this.computeOfferingReady) return
       if (!('resumeSharedFileSystemCreation' in this.$store.getters.apis)) {
         this.$notifyError(new Error(this.$t('message.sharedfs.initial.api.required')))
         return
@@ -2213,6 +2345,21 @@ export default {
           return
         }
         const setupSnapshot = this.buildStorageServiceSetupSnapshot(values)
+        const plan = this.volumePlan
+        setupSnapshot.blockOffering = this.planOffering?.id
+        setupSnapshot.blockPool = data.storageid || this.selectedExistingVolume?.storageid
+        setupSnapshot.customBlockSize = !!this.planOffering?.iscustomized
+        if (this.loading) return
+        this.loading = true
+        try {
+          await this.validateVolumePlan(data, plan)
+        } catch (error) {
+          this.loading = false
+          if (error.response || !error.message) this.$notifyError(error)
+          else this.$notification.error({ message: this.$t('sharedfs.plan.title'), description: error.message })
+          return
+        }
+        setupSnapshot.volumePlan = plan.rows
         this.savePendingCreation({ request: data, setup: publicCreationSetup(setupSnapshot), phase: 'SUBMITTED' })
         this.loading = true
         postAPI('createSharedFileSystem', data).then(response => {
@@ -2225,10 +2372,10 @@ export default {
           this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.accepted', setupSnapshot.name, 0)
           this.loading = false
           this.closeModal()
-          this.runInitialStorageServiceSetup(jobId, setupSnapshot, notificationKey)
+          return this.withCreationLock(() => this.runInitialStorageServiceSetup(jobId, setupSnapshot, notificationKey))
         }).catch(error => {
           const response = error?.response?.data || error?.data || {}
-          if (Object.values(response).some(x => Number(x?.errorcode) === 431) || Number(error?.errorcode) === 431) this.savePendingCreation(null)
+          if (Object.values(response).some(x => [431, 532].includes(Number(x?.errorcode))) || [431, 532].includes(Number(error?.errorcode))) this.savePendingCreation(null)
           const reason = offeringFailureText(this.$t, error)
           if (reason) {
             this.$notification.error({ message: this.$t('message.sharedfs.offering.selection.required'), description: reason })
@@ -2239,9 +2386,7 @@ export default {
           this.loading = false
         })
       }).catch((error) => {
-        if (error?.errorFields?.[0]?.name) {
-          this.formRef.value.scrollToField(error.errorFields[0].name)
-        }
+        this.focusSetupError(error)
       })
     },
     async runInitialStorageServiceSetup (jobId, setup, notificationKey) {
@@ -2291,14 +2436,29 @@ export default {
         duration
       })
     },
+    observeSetupStage (id, stage, plan, current) {
+      if (!id) return
+      try {
+        const key = 'sharedfs.setup.' + id
+        const previous = JSON.parse(localStorage.getItem(key))
+        const at = Date.now()
+        const services = plan || previous?.services || []
+        const active = stage === 'partial' ? previous?.active : current
+        localStorage.setItem(key, JSON.stringify({ stage, at, services, active, last: stage === 'verified' ? at : previous?.last }))
+        window.dispatchEvent(new Event('sharedfs-setup'))
+      } catch (_) { /* Optional display history cannot block provisioning. */ }
+    },
     async configureInitialStorageServices (result, setup, notificationKey) {
       if (!setup?.services || setup.services.length === 0) {
         return
       }
+      let id = this.pendingCreation?.entityid
       try {
         this.assertStorageServiceSetupApis(setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resolve.running', setup.name, 0)
         const sharedfs = await this.resolveCreatedSharedFileSystem(result)
+        id = sharedfs.id
+        this.observeSetupStage(id, 'protocol', ['NFS', 'SMB', 'ISCSI', 'NVME_OF'].filter(key => this.isSetupServiceSelected(setup, key)))
         const instance = await this.findStorageServiceInstance(sharedfs, setup)
         if (!instance) {
           throw new Error(this.$t('message.storage.service.setup.instance.not.found'))
@@ -2306,11 +2466,19 @@ export default {
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.protocol.running', setup.name, 0)
         await this.enableSelectedProtocols(instance, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.resources.running', setup.name, 0)
+        this.observeSetupStage(id, 'files')
         const fileSetup = await this.createInitialFileServices(instance, sharedfs, setup)
+        if (fileSetup.smbShareId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, smbApplied: true })
+        this.observeSetupStage(id, 'block')
         const blockSetup = await this.createInitialBlockServices(instance, sharedfs, setup)
         this.notifyStorageServiceSetup(notificationKey, 'info', 'message.storage.service.setup.verify.running', setup.name, 0)
+        this.observeSetupStage(id, 'checking')
         await this.verifyInitialStorageServiceSetup(instance, { ...fileSetup, ...blockSetup }, setup)
+        this.observeSetupStage(id, 'verified')
         this.notifyStorageServiceSetup(notificationKey, 'success', 'message.storage.service.setup.success', setup.name)
+      } catch (error) {
+        this.observeSetupStage(id, 'partial')
+        throw error
       } finally {
         this.form.smbadpassword = ''
         this.form.smblocalpassword = ''
@@ -2441,6 +2609,7 @@ export default {
       const backingVolumeId = this.initialBackingVolumeId(sharedfs, snapshot)
       const setup = {}
       if (this.isSetupServiceSelected(snapshot, 'NFS')) {
+        this.observeSetupStage(sharedfs.id, 'files', null, 'NFS')
         const nfsName = snapshot.nfsname || snapshot.name + '-nfs'
         const nfsPath = snapshot.nfspath || `/export/${nfsName}`
         const exportResponse = await this.observeInitialFileShare('createStorageNfsExport', 'listStorageNfsExports', 'storagenfsexport', {
@@ -2485,6 +2654,7 @@ export default {
         }
       }
       if (this.isSetupServiceSelected(snapshot, 'SMB')) {
+        this.observeSetupStage(sharedfs.id, 'files', null, 'SMB')
         const initialSmbAcl = this.initialSmbAclParams(snapshot)
         const shareResponse = await this.observeInitialFileShare('createStorageSmbShare', 'listStorageSmbShares', 'storagesmbshare', {
           instanceid: instance.id,
@@ -2517,10 +2687,85 @@ export default {
       }
       return setup
     },
+    async initialBlockVolume (sharedfs, snapshot, protocol) {
+      const primary = this.initialBackingVolumeId(sharedfs, snapshot)
+      const row = snapshot.volumePlan?.find(item => item.protocol === protocol)
+      if (!row) throw new Error(this.$t('sharedfs.plan.missing'))
+      if (!row.dedicated) return primary
+
+      const pending = this.pendingCreation || this.readPendingCreation()
+      if (!pending?.request?.requestid || !snapshot.blockPool || !snapshot.blockOffering ||
+          (pending.entityid && pending.entityid !== sharedfs.id)) {
+        throw new Error(this.$t('sharedfs.plan.missing'))
+      }
+      const { zoneid, account, domainid, projectid, requestid, miniops, maxiops } = pending.request
+      const name = 'sf-' + requestid + (protocol === 'ISCSI' ? '-iscsi' : '-nvme')
+      const save = state => {
+        pending.devices = { ...pending.devices, [protocol]: state }
+        this.savePendingCreation({ ...pending })
+      }
+      let device = pending.devices?.[protocol]
+      if (device?.submitting && this.confirmedRejection && this.legacySubmission === name && device.name === name) {
+        this.confirmedRejection = false
+        const inventory = await getAPI('listVolumes', this.cleanParams({ name, zoneid, account, domainid, projectid, listall: true }))
+        const result = inventory?.listvolumesresponse
+        if (!result || result.volume?.length || Number(result.count || 0) !== 0) {
+          throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+        }
+        device = null
+      }
+      // Do not repeat an unconfirmed POST or adopt an unrelated volume by name.
+      if (!device) {
+        save({ name, submitting: true, version: 2 })
+        const json = await postAPI('createVolume', this.cleanParams({
+          name,
+          zoneid,
+          account,
+          domainid,
+          projectid,
+          miniops,
+          maxiops,
+          diskofferingid: snapshot.blockOffering,
+          storageid: snapshot.blockPool,
+          size: snapshot.customBlockSize ? row.size : undefined
+        })).catch(error => {
+          // Definite quota rejection is retryable. Never replay an ambiguous POST.
+          const data = error?.response?.data || error?.data || error
+          const reply = data?.createvolumeresponse || data?.errorresponse || data
+          if ([532, 535].includes(Number(reply?.errorcode)) && !reply.jobid && !reply.id && !reply.volume) {
+            delete pending.devices[protocol]
+            this.savePendingCreation({ ...pending })
+            const allocationMessage = this.$t('sharedfs.plan.allocation', { code: reply.errorcode }) + ' ' + name
+            throw Object.assign(new Error(allocationMessage), { allocationMessage })
+          }
+          throw error
+        })
+        const result = json.createvolumeresponse || {}
+        device = { name, jobid: result.jobid, id: result.id || result.volume?.id }
+        save(device)
+      }
+      if (device.jobid && !device.confirmed) {
+        const result = await this.pollStorageServiceSetupJob(device.jobid, 'createVolume', 180)
+        device = { name, id: result?.volume?.id || device.id, confirmed: true }
+        save(device)
+      }
+      if (!device.id || device.id === primary || Object.entries(pending.devices).some(([key, other]) =>
+        key !== protocol && other.id === device.id)) {
+        throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+      }
+      const result = await getAPI('listVolumes', { id: device.id, listall: true })
+      const volume = result.listvolumesresponse?.volume?.find(item => item.id === device.id)
+      if (!volume || volume.name !== name || volume.zoneid !== zoneid || volume.diskofferingid !== snapshot.blockOffering ||
+          !['Allocated', 'Ready'].includes(volume.state) || Number(volume.size) < row.size * 1024 ** 3) {
+        throw new Error(this.$t('sharedfs.plan.unconfirmed') + ' ' + name)
+      }
+      return device.id
+    },
     async createInitialBlockServices (instance, sharedfs, snapshot = this.form) {
-      const backingVolumeId = this.initialBackingVolumeId(sharedfs, snapshot)
       const setup = {}
       if (this.isSetupServiceSelected(snapshot, 'ISCSI') && snapshot.iscsitargetname) {
+        this.observeSetupStage(sharedfs.id, 'block', null, 'ISCSI')
+        const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'ISCSI')
         const targetResponse = await this.runStorageServiceSetup('createStorageIscsiTarget', {
           instanceid: instance.id,
           targetname: snapshot.iscsitargetname,
@@ -2529,7 +2774,9 @@ export default {
           lunsizebytes: this.toCapacityBytes(snapshot.iscsilunsizeamount, snapshot.iscsilunsizeunit)
         })
         const targetId = this.extractCreatedId(targetResponse, 'storageiscsitarget')
+        if (!targetId) throw new Error(this.$t('message.storage.service.setup.verify.iscsi.missing'))
         setup.iscsiTargetId = targetId
+        setup.iscsiVolumeId = backingVolumeId
         if (targetId && snapshot.iscsiinitiator) {
           await this.runStorageServiceSetup('createStorageIscsiAcl', {
             targetid: targetId,
@@ -2544,7 +2791,9 @@ export default {
           })
         }
       }
+      if (setup.iscsiTargetId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, iscsiApplied: true })
       if (this.isSetupServiceSelected(snapshot, 'NVME_OF')) {
+        this.observeSetupStage(sharedfs.id, 'block', null, 'NVME_OF')
         await this.runStorageServiceSetup('prepareStorageServiceNvmeOfVm', {
           instanceid: instance.id,
           engine: snapshot.nvmeengine,
@@ -2561,7 +2810,10 @@ export default {
           })
           const subsystemId = this.extractCreatedId(subsystemResponse, 'storagenvmeofsubsystem')
           setup.nvmeSubsystemId = subsystemId
-          if (subsystemId && backingVolumeId) {
+          if (!subsystemId) throw new Error(this.$t('message.storage.service.setup.verify.nvme.missing'))
+          const backingVolumeId = await this.initialBlockVolume(sharedfs, snapshot, 'NVME_OF')
+          setup.nvmeVolumeId = backingVolumeId
+          if (backingVolumeId) {
             await this.runStorageServiceSetup('createStorageNvmeOfNamespace', {
               subsystemid: subsystemId,
               namespaceid: snapshot.nvmenamespaceid || '1',
@@ -2570,7 +2822,11 @@ export default {
             })
           }
           if (subsystemId && snapshot.nvmehostnqn) {
-            const dhChapEnabled = this.nvmeDhChapCreateSupported && snapshot.nvmedhchapenabled
+            if ((snapshot.nvmedhchapenabled && !this.nvmeDhChapCreateSupported) ||
+                (snapshot.nvmedhchapctrlenabled && !snapshot.nvmedhchapenabled)) {
+              throw new Error(this.$t('sharedfs.plan.noDowngrade'))
+            }
+            const dhChapEnabled = snapshot.nvmedhchapenabled
             const dhChapCtrlEnabled = dhChapEnabled && snapshot.nvmedhchapctrlenabled
             await this.runStorageServiceSetup('createStorageNvmeOfHostAcl', {
               subsystemid: subsystemId,
@@ -2583,6 +2839,7 @@ export default {
           }
         }
       }
+      if (setup.nvmeSubsystemId && this.pendingCreation) this.savePendingCreation({ ...this.pendingCreation, nvmeApplied: true })
       this.form.iscsichapsecret = ''
       this.form.iscsimutualchapsecret = ''
       this.form.nvmedhchapkey = ''
@@ -2709,6 +2966,10 @@ export default {
     },
     missingStorageServiceSetupApis (setup = this.form) {
       const required = new Set(['listSharedFileSystems', 'listStorageServiceInstances', 'enableStorageServiceProtocol', 'preflightStorageServiceConfiguration'])
+      if ((setup.volumePlan || this.volumePlan.rows).length > 1) {
+        required.add('createVolume')
+        required.add('listVolumes')
+      }
       if (this.isSetupServiceSelected(setup, 'NFS')) {
         required.add('createStorageNfsExport')
         required.add('listStorageNfsExports')
@@ -2742,6 +3003,7 @@ export default {
         required.add('listStorageNvmeOfSubsystems')
         if (setup.nvmesubsystemnqn) {
           required.add('createStorageNvmeOfNamespace')
+          required.add('listStorageNvmeOfNamespaces')
         }
         if (setup.nvmehostnqn) {
           required.add('createStorageNvmeOfHostAcl')
@@ -2760,7 +3022,7 @@ export default {
     async verifyInitialStorageServiceSetup (instance, setup = {}, snapshot = this.form) {
       if (this.isSetupServiceSelected(snapshot, 'NFS')) {
         const exports = await this.fetchStorageServiceItems('listStorageNfsExports', 'storagenfsexport', { id: setup.nfsExportId })
-        if (exports.length === 0) {
+        if (!exports.some(item => item.id === setup.nfsExportId)) {
           throw new Error(this.$t('message.storage.service.setup.verify.nfs.missing'))
         }
         if (snapshot.nfsprincipal) {
@@ -2776,7 +3038,7 @@ export default {
       }
       if (this.isSetupServiceSelected(snapshot, 'SMB')) {
         const shares = await this.fetchStorageServiceItems('listStorageSmbShares', 'storagesmbshare', { instanceid: instance.id })
-        if (shares.length === 0) {
+        if (!shares.some(item => item.id === setup.smbShareId)) {
           throw new Error(this.$t('message.storage.service.setup.verify.smb.missing'))
         }
         if (!snapshot.smbguestok) {
@@ -2788,12 +3050,14 @@ export default {
       }
       if (this.isSetupServiceSelected(snapshot, 'ISCSI')) {
         const targets = await this.fetchStorageServiceItems('listStorageIscsiTargets', 'storageiscsitarget', { instanceid: instance.id })
-        if (targets.length === 0) {
+        const target = targets.find(item => item.id === setup.iscsiTargetId && item.volumeid === setup.iscsiVolumeId &&
+          item.targetname === snapshot.iscsitargetname && Number(item.lunornamespace) === Number(snapshot.iscsilun || 0))
+        if (!target) {
           throw new Error(this.$t('message.storage.service.setup.verify.iscsi.missing'))
         }
         if (snapshot.iscsiinitiator) {
-          const acls = await this.fetchStorageServiceItems('listStorageIscsiAcls', 'storageaccessrule', { targetid: targets[0].id })
-          if (acls.length === 0) {
+          const acls = await this.fetchStorageServiceItems('listStorageIscsiAcls', 'storageaccessrule', { targetid: target.id })
+          if (!acls.some(item => item.principal === snapshot.iscsiinitiator)) {
             throw new Error(this.$t('message.storage.service.setup.verify.iscsi.acl.missing'))
           }
         }
@@ -2803,10 +3067,15 @@ export default {
           ? { id: setup.nvmeSubsystemId }
           : { instanceid: instance.id, subsystemnqn: snapshot.nvmesubsystemnqn }
         const subsystems = await this.fetchStorageServiceItems('listStorageNvmeOfSubsystems', 'storagenvmeofsubsystem', subsystemParams)
-        const subsystem = subsystems.find(item => this.isNvmeSubsystemItem(item) && (!snapshot.nvmesubsystemnqn || (item.targetname || item.targetName) === snapshot.nvmesubsystemnqn)) ||
-          subsystems.find(item => this.isNvmeSubsystemItem(item))
+        const subsystem = subsystems.find(item => this.isNvmeSubsystemItem(item) && (!snapshot.nvmesubsystemnqn || (item.targetname || item.targetName) === snapshot.nvmesubsystemnqn))
         if (!subsystem) {
           throw new Error(this.$t('message.storage.service.setup.verify.nvme.missing'))
+        }
+        if (snapshot.nvmesubsystemnqn) {
+          const namespaces = await this.fetchStorageServiceItems('listStorageNvmeOfNamespaces', 'storagenvmeofnamespace', { instanceid: instance.id })
+          const match = namespaces.some(item => item.targetname === snapshot.nvmesubsystemnqn &&
+            item.volumeid === setup.nvmeVolumeId && Number(item.lunornamespace) === Number(snapshot.nvmenamespaceid || 1))
+          if (!match) throw new Error(this.$t('sharedfs.plan.namespace'))
         }
         if (snapshot.nvmehostnqn) {
           const acls = await this.fetchStorageServiceItems('listStorageNvmeOfHostAcls', 'storageaccessrule', { subsystemid: subsystem.id })
@@ -3042,10 +3311,17 @@ export default {
   color: #faad14;
 }
 
+.sharedfs-create-layout.is-review {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sharedfs-create-layout.is-review .summary-panel {
+  position: static;
+  overflow-wrap: anywhere;
+}
 .sharedfs-create-layout {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 270px;
   gap: 16px;
   min-height: 0;
   height: 100%;
@@ -3060,10 +3336,11 @@ export default {
 }
 
 .sharedfs-create-config {
+  grid-column: 1;
+  grid-row: 1;
   padding-right: 4px;
 }
 
-.summary-panel,
 .service-section {
   color: inherit;
   border: 1px solid rgba(127, 127, 127, 0.24);
@@ -3072,9 +3349,8 @@ export default {
 }
 
 .summary-panel {
-  position: sticky;
-  top: 0;
-  padding: 16px;
+  overflow-wrap: anywhere;
+  padding-right: 4px;
 }
 
 .summary-panel__title {
@@ -3341,36 +3617,6 @@ export default {
 
   :deep(.ant-select) {
     flex: 0 0 96px;
-  }
-}
-
-.review-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-  margin: 0;
-
-  dt {
-    min-width: 0;
-    margin-top: 10px;
-    color: rgba(127, 127, 127, 0.95);
-    font-size: 12px;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-
-    &:first-child {
-      margin-top: 0;
-    }
-  }
-
-  dd {
-    min-width: 0;
-    margin: 0 0 2px;
-    color: inherit;
-    font-weight: 500;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-    word-break: break-word;
   }
 }
 
