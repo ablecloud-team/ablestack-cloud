@@ -17,7 +17,9 @@ specific language governing permissions and limitations
 under the License.
 -->
 
-# 31 Mold 통합 인수 기록
+# 31 Mold 최초 통합 인수 기록
+
+아래 표는 온라인 확장 범위를 확대하기 전의 기록이다. ROOT 및 Local 정지 요구를 포함한 이전 결과는 [온라인 확장 재검증](online.ko.md)과 [현재 운영 가이드](operations.ko.md)를 우선해 해석한다.
 
 기준 커밋 82b2a3219f9. 31·32 KVM 호스트 각 3대의 Agent 표시는 4.23.0.0-Mold.Europa-202612221216이다. 시험용으로 변경 클래스만 덮어쓴 Agent와 관리 서버를 사용했다. 배포본 전체를 교체하지 않았다. 31 RBD와 32 RBD, 31 GFS2 및 HOST 범위 Local 6개가 Up이었다. 실제 Local 파일 시험은 31-1에서 진행했다.
 

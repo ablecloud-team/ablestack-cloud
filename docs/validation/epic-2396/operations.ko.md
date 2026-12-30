@@ -21,13 +21,19 @@ under the License.
 
 오퍼링의 사용자 정의 여부는 크기 입력 방식이다. 명시적 정책은 생성 시 지정한 이미지 형식과 할당 방식이다. 오퍼링 생성 시 allocationformat과 allocationpolicy를 함께 사용하고 provisioningtype은 생략한다. 기존 Legacy 디스크는 별도 경로를 유지한다.
 
-| 기본 저장소 | 정지 VM 또는 미연결 DATA | 실행 VM DATA |
+| 기본 저장소 | 실행 중 ROOT 및 DATA | 정지 VM 또는 미연결 DATA |
 |---|---|---|
-| Glue RBD | RAW off, full | RAW off |
-| GFS2 | RAW off, falloc, full 및 QCOW2 metadata, falloc, full | RAW off. 검증된 libvirt 11.10.0과 QEMU 11.1.4 이상 필요 |
-| Local | RAW off, QCOW2 metadata | 정지 필요 |
+| Glue RBD | RAW off, full | RAW off, full |
+| GFS2 | RAW off, falloc, full 및 QCOW2 metadata, falloc, full | 동일 |
+| Local | RAW off, QCOW2 metadata | 동일 |
 
-실행 ROOT는 정지한 뒤 진행한다. Local은 Zone의 로컬 스토리지 설정, 소유 호스트와 풀 연결, 파일시스템을 확인한다. 공용 풀의 다른 호스트로 대신 보내지 않는다. 지원표와 함께 실제 볼륨의 [기능 조회](resize-api.ko.md)를 확인한다. 에이전트 버전, 보호, 스냅샷, 엄격한 크기 제한에 따라 추가로 차단될 수 있다.
+명시적 정책의 KVM 볼륨은 ROOT와 DATA에 같은 조합을 적용한다. 기존 오퍼링이 고정한 용량, 암호화, 공유 참조, 스냅샷, 보호 및 복구 상태, 실제 호스트의 기능 판정이 우선한다. 오퍼링 전환으로 용량을 늘릴 때도 같은 규칙을 적용한다. Legacy의 기존 처리 경로는 유지한다.
+
+- RBD는 실행 VM의 단일 커널 매핑과 이미지 ID를 확인한다. full은 현재 게스트 용량을 유지한 채 기존 매핑의 새 영역만 초기화한다. 할당 범위를 확인한 뒤 게스트에 새 크기를 알린다. 이 과정에서 별도 클라이언트가 배타 잠금을 가져가지 않는다.
+- 파일 디스크는 실행 중인 QEMU의 실제 장치와 파일 경로, 형식, inode, 크기 및 블록 작업을 확인한다. GFS2는 libvirt 11.10.0, QEMU 11.1.4 이상과 다른 연결 호스트의 비사용 확인이 필요하다. 활성 QCOW2 파일에 외부 쓰기 도구를 실행하지 않는다.
+- full은 QEMU가 새 영역에 데이터를 쓸 수 있도록 파일 노드의 직접 I/O를 일시 해제할 수 있다. 쓰기를 비우고 원래 캐시 설정을 복구한 뒤 검증한다. 호스트 장애나 통신 단절 시 파일 노드의 캐시 설정도 함께 확인한다. 전체 할당은 증가량에 비례해 시간이 걸리며 게스트 I/O 지연이 발생할 수 있다.
+
+Local은 Zone의 로컬 스토리지 설정, 소유 호스트와 풀 연결, 파일시스템을 확인한다. 공용 풀의 다른 호스트로 대신 보내지 않는다. 지원표와 함께 실제 볼륨의 [기능 조회](resize-api.ko.md)를 확인한다. 에이전트 버전, 보호, 스냅샷, 엄격한 크기 제한에 따라 추가로 차단될 수 있다.
 
 ## 작업 순서
 
