@@ -136,6 +136,11 @@ export default {
     },
     mib (value) { return Math.ceil(Number(value || 0) / 1048576) },
     policyBlockMessage (check) {
+      if (check.code === 'CONFIGURATION_WRITER_ACTIVE') {
+        const operation = check.operation || {}
+        const hint = ['POLL', 'READ_RESULT', 'RECHECK'].includes(operation.nextaction) ? operation.nextaction : 'INSPECT'
+        return [this.$t('sharedfs.operation.' + hint), operation.phase, operation.failurecode, operation.operationid].filter(Boolean).join(' · ')
+      }
       if (check.code === 'DRAIN_REQUIRED' && check.blocking && this.report.impact?.method !== 'NFS_CLIENT_RELOAD' && Number(check.connections) > 0) return this.$t('sharedfs.plan.drain')
       if (check.code === 'DIRECTORY_POLICY_REQUIRED') return this.$t('sharedfs.plan.aclhelp')
       if (check.code?.startsWith('SMB_CLIENT_ACCESS_')) {
