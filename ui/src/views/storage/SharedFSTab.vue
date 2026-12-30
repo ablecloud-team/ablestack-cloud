@@ -192,7 +192,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNfsExport', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -263,7 +263,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space v-if="!record.implicit" class="storage-table-actions__space">
+                      <a-space v-if="!record.implicit" class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNfsAcl', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -306,7 +306,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" :disabled="!record.resizeAllowed" :title="record.resizeDisabledReason || ''" @click="openActionModal('resizeBackingVolume', record)">
                           <template #icon><ExpandAltOutlined /></template>
                           {{ $t('label.storage.service.resize.volume') }}
@@ -512,7 +512,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editSmbShare', record)">
                         <template #icon><EditOutlined /></template>
                         {{ $t('label.edit') }}
@@ -571,7 +571,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editSmbAcl', record)">
                         <template #icon><EditOutlined /></template>
                         {{ $t('label.edit') }}
@@ -1125,7 +1125,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNvmeSubsystem', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -1175,7 +1175,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" @click="openActionModal('editNvmeNamespace', record)">
                           <template #icon><EditOutlined /></template>
                           {{ $t('label.edit') }}
@@ -1216,7 +1216,7 @@
                   </template>
                   <template v-else-if="column.key === 'actions'">
                     <div class="storage-table-actions">
-                      <a-space class="storage-table-actions__space">
+                      <a-space class="storage-table-actions__space" wrap>
                         <a-button size="small" :disabled="!record.resizeAllowed" :title="record.resizeDisabledReason || ''" @click="openActionModal('resizeBackingVolume', record)">
                           <template #icon><ExpandAltOutlined /></template>
                           {{ $t('label.storage.service.resize.volume') }}
@@ -9392,7 +9392,6 @@ export default {
     }
 
     :deep(.ant-tabs-content-holder) {
-      scroll-padding-block: 48px;
       min-width: 0;
     }
   }
@@ -9672,6 +9671,8 @@ export default {
     white-space: nowrap;
   }
   .storage-table-actions__space {
+    flex-wrap: wrap;
+    row-gap: 8px;
     display: flex;
     justify-content: flex-end;
     width: 100%;

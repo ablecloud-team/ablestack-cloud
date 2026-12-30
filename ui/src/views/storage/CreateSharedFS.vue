@@ -96,7 +96,7 @@
           :title="$t('sharedfs.step.' + key)" />
       </a-steps>
       <div v-show="!pendingCreation" class="sharedfs-create-layout" :class="{ 'is-review': wizardStep === 3 }">
-        <aside class="sharedfs-create-summary">
+        <aside ref="reviewSection" class="sharedfs-create-summary" :class="{ 'kubernetes-create-summary': wizardStep !== 3 }">
           <section class="summary-panel">
             <div class="summary-panel__title">{{ $t('label.storage.service.section.review') }}</div>
             <div class="summary-panel__services">
@@ -105,122 +105,79 @@
               </a-tag>
               <span v-if="selectedServices.length === 0" class="summary-panel__empty">{{ $t('label.none') }}</span>
             </div>
-            <dl class="review-list">
-              <dt>{{ $t('label.storage.service.sharedfs.name') }}</dt>
-              <dd>{{ form.name || '-' }}</dd>
-              <dt>{{ $t('label.zoneid') }}</dt>
-              <dd>{{ selectedZoneName }}</dd>
-              <dt>{{ $t('label.networkid') }}</dt>
-              <dd>{{ selectedNetworkName }}</dd>
-              <dt>{{ $t('label.filesystem') }}</dt>
-              <dd>{{ form.useexistingvolume ? $t('label.sharedfs.initial.unobserved') : (form.filesystem || '-') }}</dd>
-              <dt>{{ $t('label.storage.service.smb.identity.mode') }}</dt>
-              <dd>{{ isServiceSelected('SMB') ? smbIdentityModeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.existing.volume') }}</dt>
-              <dd>{{ form.useexistingvolume ? $t('label.yes') : $t('label.no') }}</dd>
-              <dt>{{ $t('label.storage.service.existing.volume.select') }}</dt>
-              <dd>{{ form.useexistingvolume ? selectedExistingVolumeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.primary.storage') }}</dt>
-              <dd>{{ form.useexistingvolume ? '-' : selectedStoragePoolLabel }}</dd>
-              <dt>{{ $t('label.storage.service.import.mode') }}</dt>
-              <dd>{{ form.useexistingvolume ? importModeLabel : '-' }}</dd>
-              <dt>{{ $t('label.storage.service.backing.capacity') }}</dt>
-              <dd>{{ backingCapacityLabel }}</dd>
-              <dt>{{ $t('label.storage.service.data.disk.resize.allowed') }}</dt>
-              <dd>{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</dd>
-            </dl>
+            <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+              <a-descriptions-item :label="$t('label.storage.service.sharedfs.name')">{{ form.name || '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.zoneid')">{{ selectedZoneName }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.networkid')">{{ selectedNetworkName }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.filesystem')">{{ form.useexistingvolume ? $t('label.sharedfs.initial.unobserved') : (form.filesystem || '-') }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.smb.identity.mode')">{{ isServiceSelected('SMB') ? smbIdentityModeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.existing.volume')">{{ form.useexistingvolume ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.existing.volume.select')">{{ form.useexistingvolume ? selectedExistingVolumeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.primary.storage')">{{ form.useexistingvolume ? '-' : selectedStoragePoolLabel }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.import.mode')">{{ form.useexistingvolume ? importModeLabel : '-' }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.backing.capacity')">{{ backingCapacityLabel }}</a-descriptions-item>
+              <a-descriptions-item :label="$t('label.storage.service.data.disk.resize.allowed')">{{ form.resizeallowed ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+            </a-descriptions>
             <div v-if="volumePlan.rows.length" class="review-service">
               <strong>{{ $t('sharedfs.plan.title') }}</strong>
-              <dl>
+              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
                 <template v-for="row in volumePlan.rows" :key="row.protocol">
-                  <dt>{{ row.protocol === 'ISCSI' ? 'iSCSI' : row.protocol === 'NVME_OF' ? 'NVMe/TCP' : row.protocol }}</dt>
-                  <dd>{{ row.size > 0 ? row.size + ' GiB' : '—' }} · {{ $t(row.existing ? 'label.storage.service.existing.volume' : 'sharedfs.plan.new') }}</dd>
+                  <a-descriptions-item :label="row.protocol === 'ISCSI' ? 'iSCSI' : row.protocol === 'NVME_OF' ? 'NVMe/TCP' : row.protocol">{{ row.size > 0 ? row.size + ' GiB' : '—' }} · {{ $t(row.existing ? 'label.storage.service.existing.volume' : 'sharedfs.plan.new') }}</a-descriptions-item>
                 </template>
-                <dt>{{ $t('sharedfs.plan.total') }}</dt>
-                <dd>{{ volumePlan.bytes ? formatBytes(volumePlan.bytes) : '—' }}</dd>
-              </dl>
+                <a-descriptions-item :label="$t('sharedfs.plan.total')">{{ volumePlan.bytes ? formatBytes(volumePlan.bytes) : '—' }}</a-descriptions-item>
+              </a-descriptions>
               <p>{{ $t('sharedfs.plan.hint') }}</p>
               <a-alert v-if="volumePlan.issue" type="warning" show-icon :message="$t('sharedfs.plan.' + volumePlan.issue)" />
             </div>
             <div v-if="isServiceSelected('NFS')" class="review-service">
               <div class="review-service__title">NFS</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.nfs.export.name') }}</dt>
-                <dd>{{ effectiveNfsName }}</dd>
-                  <dt>{{ $t('label.storage.service.internal.path') }}</dt>
-                  <dd>{{ form.nfspath || '-' }}</dd>
-                  <dt>{{ $t('label.storage.service.nfs.protocol.mode') }}</dt>
-                  <dd>{{ nfsProtocolModeLabel(form.nfsprotocolmode) }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.cidr') }}</dt>
-                <dd>{{ form.nfsprincipal || $t('label.storage.service.nfs.acl.implicit.open') }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ storagePermissionLabel(form.nfspermission) }}</dd>
-                <dt>{{ $t('label.storage.service.nfs.export.capacity.limit') }}</dt>
-                <dd>{{ nfsQuotaLabel }}</dd>
-              </dl>
+              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.nfs.export.name')">{{ effectiveNfsName }}</a-descriptions-item>
+                  <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.nfspath || '-' }}</a-descriptions-item>
+                  <a-descriptions-item :label="$t('label.storage.service.nfs.protocol.mode')">{{ nfsProtocolModeLabel(form.nfsprotocolmode) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.cidr')">{{ form.nfsprincipal || $t('label.storage.service.nfs.acl.implicit.open') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ storagePermissionLabel(form.nfspermission) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.nfs.export.capacity.limit')">{{ nfsQuotaLabel }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('SMB')" class="review-service">
               <div class="review-service__title">SMB</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.smb.share.name') }}</dt>
-                <dd>{{ effectiveSmbName }}</dd>
-                <dt>{{ $t('label.storage.service.internal.path') }}</dt>
-                <dd>{{ form.smbpath || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.smb.identity.mode') }}</dt>
-                <dd>{{ smbIdentityModeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.local.user') }}</dt>
-                <dd>{{ form.smbidentitymode === 'LOCAL' ? (form.smblocalusername || '-') : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ form.smbidentitymode === 'LOCAL' ? storagePermissionLabel(form.smblocalpermission) : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.ad.domain') }}</dt>
-                <dd>{{ form.smbidentitymode === 'AD' ? (form.smbaddomain || '-') : '-' }}</dd>
-                <dt>{{ $t('label.storage.service.initial.smb.acl.type') }}</dt>
-                <dd>{{ smbInitialAclTypeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.initial.smb.acl.principal') }}</dt>
-                <dd>{{ smbInitialAclPrincipalLabel }}</dd>
-                <dt>{{ $t('label.storage.service.smb.share.capacity.limit') }}</dt>
-                <dd>{{ smbQuotaLabel }}</dd>
-              </dl>
+              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.smb.share.name')">{{ effectiveSmbName }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.internal.path')">{{ form.smbpath || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.smb.identity.mode')">{{ smbIdentityModeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.local.user')">{{ form.smbidentitymode === 'LOCAL' ? (form.smblocalusername || '-') : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ form.smbidentitymode === 'LOCAL' ? storagePermissionLabel(form.smblocalpermission) : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.ad.domain')">{{ form.smbidentitymode === 'AD' ? (form.smbaddomain || '-') : '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.initial.smb.acl.type')">{{ smbInitialAclTypeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.initial.smb.acl.principal')">{{ smbInitialAclPrincipalLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.smb.share.capacity.limit')">{{ smbQuotaLabel }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('ISCSI')" class="review-service">
               <div class="review-service__title">iSCSI</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.target.iqn') }}</dt>
-                <dd>{{ form.iscsitargetname || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.lun') }}</dt>
-                <dd>{{ form.iscsilun || '0' }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.initiator.iqn') }}</dt>
-                <dd>{{ form.iscsiinitiator || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.permission') }}</dt>
-                <dd>{{ storagePermissionLabel(form.iscsipermission) }}</dd>
-                <dt>{{ $t('label.storage.service.lun.size') }}</dt>
-                <dd>{{ iscsiLunSizeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.chap.enabled') }}</dt>
-                <dd>{{ form.iscsichapenabled ? $t('label.yes') : $t('label.no') }}</dd>
-                <dt>{{ $t('label.storage.service.mutual.chap.enabled') }}</dt>
-                <dd>{{ form.iscsichapenabled && form.iscsimutualchapenabled ? $t('label.yes') : $t('label.no') }}</dd>
-              </dl>
+              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.target.iqn')">{{ form.iscsitargetname || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.lun')">{{ form.iscsilun || '0' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.initiator.iqn')">{{ form.iscsiinitiator || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.permission')">{{ storagePermissionLabel(form.iscsipermission) }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.lun.size')">{{ iscsiLunSizeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.chap.enabled')">{{ form.iscsichapenabled ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.mutual.chap.enabled')">{{ form.iscsichapenabled && form.iscsimutualchapenabled ? $t('label.yes') : $t('label.no') }}</a-descriptions-item>
+              </a-descriptions>
             </div>
             <div v-if="isServiceSelected('NVME_OF')" class="review-service">
               <div class="review-service__title">NVMe-oF</div>
-              <dl class="review-list">
-                <dt>{{ $t('label.storage.service.engine') }}</dt>
-                <dd>{{ nvmeEngineLabel }}</dd>
-                <dt>{{ $t('label.storage.service.transport') }}</dt>
-                <dd>{{ nvmeTransportLabel }}</dd>
-                <dt>{{ $t('label.storage.service.protocol.port') }}</dt>
-                <dd>{{ form.nvmeport || 4420 }}</dd>
-                <dt>{{ $t('label.storage.service.subsystem.nqn') }}</dt>
-                <dd>{{ form.nvmesubsystemnqn || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.namespace.size') }}</dt>
-                <dd>{{ nvmeNamespaceSizeLabel }}</dd>
-                <dt>{{ $t('label.storage.service.allowed.host.nqn') }}</dt>
-                <dd>{{ form.nvmehostnqn || '-' }}</dd>
-                <dt>{{ $t('label.storage.service.dhchap.enabled') }}</dt>
-                <dd>{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</dd>
-                <dt>{{ $t('label.storage.service.dhchap.controller.enabled') }}</dt>
-                <dd>{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled && form.nvmedhchapctrlenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</dd>
-              </dl>
+              <a-descriptions class="kubernetes-create-review" size="small" :bordered="wizardStep === 3" :column="wizardStep === 3 ? { xs: 1, sm: 1, md: 2, lg: 2, xl: 2, xxl: 2 } : 1" :layout="wizardStep === 3 ? 'horizontal' : 'vertical'">
+                <a-descriptions-item :label="$t('label.storage.service.engine')">{{ nvmeEngineLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.transport')">{{ nvmeTransportLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.protocol.port')">{{ form.nvmeport || 4420 }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.subsystem.nqn')">{{ form.nvmesubsystemnqn || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.namespace.size')">{{ nvmeNamespaceSizeLabel }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.allowed.host.nqn')">{{ form.nvmehostnqn || '-' }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.dhchap.enabled')">{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</a-descriptions-item>
+                <a-descriptions-item :label="$t('label.storage.service.dhchap.controller.enabled')">{{ nvmeDhChapCreateSupported ? (form.nvmedhchapenabled && form.nvmedhchapctrlenabled ? $t('label.yes') : $t('label.no')) : $t('label.unsupported') }}</a-descriptions-item>
+              </a-descriptions>
             </div>
           </section>
         </aside>
@@ -2289,6 +2246,7 @@ export default {
       this.wizardStep = step
       this.$nextTick(() => {
         if (this.$refs.setupSection) this.$refs.setupSection.scrollTop = 0
+        if (this.$refs.reviewSection) this.$refs.reviewSection.scrollTop = 0
       })
     },
     async advanceStep () {
@@ -3299,7 +3257,7 @@ export default {
 .sharedfs-create-layout {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 270px;
   gap: 16px;
   min-height: 0;
   height: 100%;
@@ -3314,10 +3272,11 @@ export default {
 }
 
 .sharedfs-create-config {
+  grid-column: 1;
+  grid-row: 1;
   padding-right: 4px;
 }
 
-.summary-panel,
 .service-section {
   color: inherit;
   border: 1px solid rgba(127, 127, 127, 0.24);
@@ -3326,9 +3285,8 @@ export default {
 }
 
 .summary-panel {
-  position: sticky;
-  top: 0;
-  padding: 16px;
+  overflow-wrap: anywhere;
+  padding-right: 4px;
 }
 
 .summary-panel__title {
@@ -3595,36 +3553,6 @@ export default {
 
   :deep(.ant-select) {
     flex: 0 0 96px;
-  }
-}
-
-.review-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-  margin: 0;
-
-  dt {
-    min-width: 0;
-    margin-top: 10px;
-    color: rgba(127, 127, 127, 0.95);
-    font-size: 12px;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-
-    &:first-child {
-      margin-top: 0;
-    }
-  }
-
-  dd {
-    min-width: 0;
-    margin: 0 0 2px;
-    color: inherit;
-    font-weight: 500;
-    line-height: 1.45;
-    overflow-wrap: anywhere;
-    word-break: break-word;
   }
 }
 
