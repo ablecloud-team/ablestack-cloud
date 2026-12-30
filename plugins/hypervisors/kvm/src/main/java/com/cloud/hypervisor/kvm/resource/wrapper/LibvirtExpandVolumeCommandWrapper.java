@@ -68,6 +68,9 @@ public final class LibvirtExpandVolumeCommandWrapper extends CommandWrapper<Expa
     }
 
     private static Adapter adapter(KVMStoragePool pool) {
+        if (pool.getType() == com.cloud.storage.Storage.StoragePoolType.RBD) {
+            return new RbdExpansionAdapter();
+        }
         return null;
     }
 

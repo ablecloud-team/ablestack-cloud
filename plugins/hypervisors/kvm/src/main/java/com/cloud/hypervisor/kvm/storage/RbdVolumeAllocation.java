@@ -323,6 +323,68 @@ public class RbdVolumeAllocation {
     }
 
     /** Non-mutating tool and pool authentication probe. Each operation must still verify its result. */
+    public boolean supportsThinExpansion(KVMStoragePool pool) throws IOException {
+        try (Context context = new Context(pool, 30_000)) {
+            return context.run("rbd", "help", "resize").contains("--size")
+                    && context.run("rbd", "help", "du").contains("--exact");
+        }
+    }
+
+    public long inspectExpansion(KVMStoragePool pool, String name, String identity, String watcher, long size) throws IOException {
+        try (Context context = new Context(pool, 60_000)) {
+            String image = pool.getSourceDir() + "/" + name;
+            if (watcher == null) {
+                requireNoWatchers(context, image);
+            } else {
+                var watchers = json(context.rbd("status", image, "--format", "json")).getAsJsonArray("watchers");
+                if (watchers.size() != 1 || !watcher.equals(watchers.get(0).getAsJsonObject().get("address").getAsString())) {
+                    throw new CloudRuntimeException("RBD_RESIZE_WATCHER_MISMATCH");
+                }
+            }
+            return expansionUsage(context.rbd("du", "--exact", image, "--format", "json"), name, identity, size);
+        }
+    }
+
+    static long expansionUsage(String output, String name, String identity, long size) throws IOException {
+        // Script merges stderr into stdout. Only this exact image-specific diagnostic is benign.
+        String warning = "warning: fast-diff map is not enabled for " + name + ". operation may be slow.";
+        String text = output.strip();
+        if (text.startsWith(warning + "\n") || text.startsWith(warning + "\r\n")) {
+            text = text.substring(warning.length()).stripLeading();
+        }
+        try (var reader = new com.google.gson.stream.JsonReader(new java.io.StringReader(text))) {
+            var images = com.google.gson.internal.Streams.parse(reader).getAsJsonObject().getAsJsonArray("images");
+            if (reader.peek() != com.google.gson.stream.JsonToken.END_DOCUMENT || images == null || images.size() != 1) {
+                throw new IOException("RBD_RESIZE_USAGE_AMBIGUOUS");
+            }
+            var usage = images.get(0).getAsJsonObject();
+            if (!name.equals(usage.get("name").getAsString()) || !identity.equals("rbd:" + usage.get("id").getAsString())
+                    || usage.get("provisioned_size").getAsBigDecimal().longValueExact() != size
+                    || usage.get("used_size").getAsBigDecimal().longValueExact() < 0) {
+                throw new IOException("RBD_RESIZE_USAGE_INVALID");
+            }
+            return usage.get("used_size").getAsLong();
+        } catch (RuntimeException invalid) {
+            throw new IOException("RBD_RESIZE_USAGE_INVALID", invalid);
+        }
+    }
+
+    public void expandThin(KVMStoragePool pool, String name, String expectedKey, long current, long target,
+                           String watcher) throws IOException {
+        if (target <= current || target % (1L << 20) != 0) {
+            throw new CloudRuntimeException("RBD_RESIZE_SIZE_INVALID");
+        }
+        try (Context context = new Context(pool, 120_000)) {
+            ImportImage before = inspectImportImage(pool, name);
+            if (before.hasParent() || before.size() != current || !expectedKey.equals(before.sourceKey())) {
+                throw new CloudRuntimeException("RBD_RESIZE_SOURCE_CHANGED");
+            }
+            inspectExpansion(pool, name, before.identity(), watcher, current);
+            // No --allow-shrink. A stale request cannot truncate an image grown by another writer.
+            context.rbd("resize", pool.getSourceDir() + "/" + name, "--size", (target >>> 20) + "M", "--no-progress");
+        }
+    }
+
     public Map<String, String> capabilities(KVMStoragePool pool, String format, String operation) {
         if (pool.getType() != Storage.StoragePoolType.RBD || !"raw".equals(format) ||
                 !List.of("create", "copy", "clone").contains(operation)) {

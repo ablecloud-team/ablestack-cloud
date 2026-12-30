@@ -289,4 +289,20 @@ public class RbdVolumeAllocationTest {
             return "{}";
         }
     }
+
+    @Test
+    public void expansionAcceptsOnlyKnownFastDiffWarningAndExactImage() throws Exception {
+        String warning = "warning: fast-diff map is not enabled for disk. operation may be slow.\n";
+        String image = "{\"name\":\"disk\",\"id\":\"aa\",\"provisioned_size\":8589934592,\"used_size\":6291456}";
+        String valid = "{\"images\":[" + image + "]}";
+        for (String output : java.util.List.of(valid, warning + valid, warning.trim() + "\r\n" + valid)) {
+            org.junit.Assert.assertEquals(6291456L, RbdVolumeAllocation.expansionUsage(output, "disk", "rbd:aa", 8589934592L));
+        }
+        for (String output : java.util.List.of("invalid", valid + valid, warning.replace("disk", "other") + valid,
+                valid.replace("aa", "ab"), valid.replace("8589934592", "1"), valid.replace("6291456", "-1"),
+                valid.replace(image, image + "," + image), "error\n" + valid)) {
+            assertThrows(java.io.IOException.class,
+                    () -> RbdVolumeAllocation.expansionUsage(output, "disk", "rbd:aa", 8589934592L));
+        }
+    }
 }
