@@ -4,8 +4,6 @@
   "sharedfs.step.space": "저장 공간",
   "sharedfs.step.access": "접근 설정",
   "sharedfs.step.review": "최종 검토",
-  "sharedfs.step.back": "이전",
-  "sharedfs.step.next": "다음",
   "label.sharedfs.boot.access": "접속 주소와 허용 대상 확인",
   "label.setupstatus": "초기 구성 기록",
   "label.sharedfs.setup.unknown": "구성 확인 필요",

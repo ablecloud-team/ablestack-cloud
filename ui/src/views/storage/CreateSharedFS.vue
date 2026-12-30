@@ -81,15 +81,20 @@
           </a-space>
         </template>
       </a-alert>
-      <nav v-if="!pendingCreation" class="setup-steps" :aria-label="$t('sharedfs.step.title')">
-        <a-button
+      <a-steps
+        v-if="!pendingCreation"
+        class="kubernetes-wizard-steps resource-create-wizard-steps"
+        size="small"
+        :responsive="false"
+        :current="wizardStep"
+        :aria-label="$t('sharedfs.step.title')"
+        @change="goToStep">
+        <a-step
           v-for="(key, index) in ['services', 'space', 'access', 'review']"
           :key="key"
-          :type="wizardStep === index ? 'primary' : 'default'"
-          :aria-current="wizardStep === index ? 'step' : undefined"
-          :disabled="index > wizardStep"
-          @click="goToStep(index)">{{ index + 1 }}. {{ $t('sharedfs.step.' + key) }}</a-button>
-      </nav>
+          :disabled="index > wizardStep || loading"
+          :title="$t('sharedfs.step.' + key)" />
+      </a-steps>
       <div v-show="!pendingCreation" class="sharedfs-create-layout" :class="{ 'is-review': wizardStep === 3 }">
         <aside class="sharedfs-create-summary">
           <section class="summary-panel">
@@ -1093,8 +1098,8 @@ show-icon
 
       <MoldDialogActions>
         <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
-        <a-button v-if="!pendingCreation && wizardStep" :disabled="loading" @click="goToStep(wizardStep - 1)">{{ $t('sharedfs.step.back') }}</a-button>
-        <a-button v-if="!pendingCreation && wizardStep < 3" type="primary" :disabled="loading || !selectedServices.length" @click="advanceStep">{{ $t('sharedfs.step.next') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep" :disabled="loading" @click="goToStep(wizardStep - 1)">{{ $t('label.previous') }}</a-button>
+        <a-button v-if="!pendingCreation && wizardStep < 3" type="primary" :loading="serviceofferingLoading || diskofferingLoading" :disabled="loading || !selectedServices.length || serviceofferingLoading || diskofferingLoading" @click="advanceStep">{{ $t('label.next') }}</a-button>
         <a-button v-if="!pendingCreation && wizardStep === 3" type="primary" ref="submit" :loading="loading" :disabled="loading || !!volumePlan.issue || !selectedServices.length || serviceofferingLoading || !!serviceofferingError || !computeOfferingReady" @click="handleSubmit">{{ $t('label.ok') }}</a-button>
       </MoldDialogActions>
     </a-form>
@@ -2287,7 +2292,7 @@ export default {
       })
     },
     async advanceStep () {
-      if (this.pendingCreation || !this.selectedServices.length || this.wizardStep >= 3) return
+      if (this.pendingCreation || this.serviceofferingLoading || this.diskofferingLoading || !this.selectedServices.length || this.wizardStep >= 3) return
       const step = this.wizardStep
       const fields = [
         ['services', 'name', 'description', 'zoneid', 'networkid', 'ipcidr', 'gateway', 'dns1', 'dns2', 'filesystem', 'serviceofferingid', 'cpunumber', 'memory', 'cpuspeed', 'rootdisksize'],
@@ -3284,12 +3289,6 @@ export default {
   color: #faad14;
 }
 
-.setup-steps {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 0 0 12px;
-}
 .sharedfs-create-layout.is-review {
   grid-template-columns: minmax(0, 1fr);
 }
