@@ -43,7 +43,7 @@
       <a-tab-pane :tab="$t('label.details')" key="details">
         <DetailsTab :resource="dataResource" :loading="loading && !resource.id" />
         <SharedFSCapacitySummary :resource="resource" class="storage-service" />
-        <SharedFSSetupStatus :resource="resource" />
+        <SharedFSSetupStatus :resource="resource" expanded />
         <SharedFSBootRecoverySummary :resource="resource" />
         <div v-if="hasStorageServiceApi" class="storage-service storage-service--overview">
           <h3 class="storage-service__section-title">{{ $t('label.storage.service.overview') }}</h3>

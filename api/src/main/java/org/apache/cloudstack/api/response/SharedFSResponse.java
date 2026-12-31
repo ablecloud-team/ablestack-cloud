@@ -247,6 +247,14 @@ public class SharedFSResponse extends BaseResponseWithTagInformation implements 
     private String creationErrorCode;
     @SerializedName("preparation") @Param(description="Last observed initial DATA preparation snapshot")
     private java.util.Map<String,Object> preparation;
+    @SerializedName("csievidence")
+    @Param(description = "JSON evidence of CSI creation and committed DATA mappings. Does not attest client I/O.")
+    private String csiEvidence;
+
+    public void setCsiEvidence(String value) {
+        csiEvidence = value;
+    }
+
     public void setCreation(SharedFS sharedFS) {
         if (sharedFS == null || sharedFS.getCreationContext() == null) return;
         creationRequestId = sharedFS.getCreationRequestId();

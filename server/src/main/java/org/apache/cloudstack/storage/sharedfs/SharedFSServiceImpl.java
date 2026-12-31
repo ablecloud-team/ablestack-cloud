@@ -1341,8 +1341,17 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             sharedFSRespons = sharedFSJoinDao.createSharedFSResponses(respView, result.first().toArray(new SharedFSJoinVO[result.first().size()]));
         }
 
-        if (sharedFSRespons != null) for (SharedFSResponse item : sharedFSRespons)
-            item.setCreation(sharedFSDao.findByUuid(item.getId()));
+        if (sharedFSRespons != null) for (SharedFSResponse item : sharedFSRespons) {
+            SharedFSVO source = sharedFSDao.findByUuid(item.getId());
+            item.setCreation(source);
+            if (source != null && source.getVmId() != null && cmd.isIncludeCsiEvidence()) {
+                try {
+                    item.setCsiEvidence(csiEvidence(source).toString());
+                } catch (RuntimeException unavailable) {
+                    logger.debug("SharedFS CSI evidence unavailable for {}", source.getUuid(), unavailable);
+                }
+            }
+        }
         capacityService.enrich(sharedFSRespons, result.first(), cmd.isIncludeCapacityDetails());
         response.setResponses(sharedFSRespons, result.second());
         return response;
@@ -1731,6 +1740,83 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             scanLock.releaseRef();
         }
     }
+    @Inject private org.apache.cloudstack.storage.dataservice.dao.StorageServiceConfigurationOperationDao csiOperations;
+    private static final java.util.regex.Pattern CSI_SOURCE = java.util.regex.Pattern.compile(
+            "^cks-pvc-([a-f0-9]{32})-([a-f0-9]{32})-(nfs|smb|iscsi|nvmeof)$");
+    private static final java.util.regex.Pattern CSI_DATA = java.util.regex.Pattern.compile(
+            "^cks-pvc-data-([a-f0-9]{32})-([a-f0-9]{32})$");
+
+    private static String csiReceipt(String name) {
+        return java.util.UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    // Informational only. Never use this display summary for authorization or deletion.
+    private JsonObject csiEvidence(SharedFSVO source) {
+        JsonObject result = new JsonObject();
+        result.addProperty("observed", System.currentTimeMillis());
+        com.google.gson.JsonArray mappings = new com.google.gson.JsonArray();
+        result.add("mappings", mappings);
+        java.util.regex.Matcher dedicated = CSI_SOURCE.matcher(source.getName());
+        boolean owned = dedicated.matches() && csiReceipt(source.getName()).equals(source.getCreationRequestId());
+        if (owned) result.addProperty("pvc", dedicated.group(2));
+        StorageServiceInstanceVO instance = storageServiceInstanceDao.findByVmId(source.getVmId());
+        if (instance == null || instance.getAccountId() != source.getAccountId()) {
+            result.addProperty("scope", "unknown");
+            return result;
+        }
+        java.util.Map<String, VolumeVO> data = new java.util.HashMap<>();
+        boolean incomplete = !owned && source.getName().startsWith("cks-pvc-");
+        for (VolumeVO volume : volumeDao.findByInstance(source.getVmId())) {
+            if (volume.getVolumeType() != Volume.Type.DATADISK || volume.getAccountId() != source.getAccountId()
+                    || !source.getVmId().equals(volume.getInstanceId()) || volume.getRemoved() != null) continue;
+            if ((owned && java.util.Objects.equals(volume.getId(), source.getVolumeId()))
+                    || CSI_DATA.matcher(volume.getName()).matches()) data.put(volume.getUuid(), volume);
+        }
+        if (!data.isEmpty()) {
+            java.util.Map<Long, String> endpoints = new java.util.HashMap<>();
+            for (StorageServiceInstance.Protocol protocol : java.util.Arrays.asList(StorageServiceInstance.Protocol.NFS, StorageServiceInstance.Protocol.SMB)) {
+                for (StorageFileShareVO share : storageFileShareDao.listByInstanceIdAndProtocol(instance.getId(), protocol)) {
+                    if (share.getVolumeId() != null && share.getState() == StorageServiceInstance.ResourceState.Ready)
+                        endpoints.put(share.getVolumeId(), share.getUuid());
+                }
+            }
+            for (StorageServiceInstance.Protocol protocol : java.util.Arrays.asList(StorageServiceInstance.Protocol.ISCSI, StorageServiceInstance.Protocol.NVME_OF)) {
+                for (org.apache.cloudstack.storage.dataservice.StorageBlockTargetVO target : storageBlockTargetDao.listByInstanceIdAndProtocol(instance.getId(), protocol)) {
+                    if (target.getVolumeId() != null && target.getState() == StorageServiceInstance.ResourceState.Ready)
+                        endpoints.put(target.getVolumeId(), target.getUuid());
+                }
+            }
+            for (org.apache.cloudstack.storage.dataservice.StorageServiceConfigurationOperationVO op : csiOperations.listByInstance(instance.getId())) {
+                if (!"COMMITTED".equals(op.getState()) || !"CREATE".equals(op.getAction()) || op.getResourceUuid() == null) continue;
+                String type = op.getResourceType();
+                if (!java.util.Arrays.asList("CreateStorageNfsExportCmd", "CreateStorageSmbShareCmd",
+                        "CreateStorageIscsiTargetCmd", "CreateStorageNvmeOfSubsystemCmd").contains(type)) continue;
+                String api = "c" + type.substring(1, type.length() - 3);
+                for (VolumeVO volume : data.values()) {
+                    if (!op.getResourceUuid().equals(endpoints.get(volume.getId()))) continue;
+                    String request = csiReceipt(instance.getUuid() + ":" + api + ":resource:" + volume.getUuid() + ":" + op.getBaseRevision());
+                    boolean match = false;
+                    for (int attempt = 0; attempt <= 2; attempt++) {
+                        if (request.equals(op.getRequestId())) { match = true; break; }
+                        request = csiReceipt(request + ":rechecked");
+                    }
+                    if (!match) continue;
+                    java.util.regex.Matcher claim = CSI_DATA.matcher(volume.getName());
+                    JsonObject mapping = new JsonObject();
+                    mapping.addProperty("pvc", claim.matches() ? claim.group(2) : dedicated.group(2));
+                    mapping.addProperty("data", volume.getUuid());
+                    mapping.addProperty("protocol", op.getProtocol().toString());
+                    mapping.addProperty("endpoint", op.getResourceUuid());
+                    mappings.add(mapping);
+                }
+            }
+            incomplete |= mappings.size() != data.size();
+        }
+        result.addProperty("scope", owned ? "dedicated" : mappings.size() > 0 ? "mixed" : incomplete ? "unknown" : "unconfirmed");
+        result.addProperty("partial", incomplete);
+        return result;
+    }
+
     @Inject private org.apache.cloudstack.storage.sharedfs.dao.SharedFSDeletionOperationDao deletionDao;
     @Inject private com.cloud.agent.AgentManager deletionAgentMgr;
     @Inject private org.apache.cloudstack.storage.dataservice.dao.StorageServiceRuntimeUpgradeDao deletionUpgradeDao;

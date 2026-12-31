@@ -59,6 +59,9 @@ public class ListSharedFSCmd extends BaseListRetrieveOnlyResourceCountCmd implem
 
     @Parameter(name = "includecapacitydetails", type = CommandType.BOOLEAN, description = "Include backing DATA capacity details for a single SharedFS id")
     private Boolean includeCapacityDetails;
+    @Parameter(name = "includecsievidence", type = CommandType.BOOLEAN, description = "Include verified CSI configuration mappings, without probing clients")
+    private Boolean includeCsiEvidence;
+    public boolean isIncludeCsiEvidence() { return Boolean.TRUE.equals(includeCsiEvidence); }
     public boolean isIncludeCapacityDetails() { return Boolean.TRUE.equals(includeCapacityDetails); }
 
     @Parameter(name = ApiConstants.NAME, type = CommandType.STRING, description = "the name of the shared filesystem")

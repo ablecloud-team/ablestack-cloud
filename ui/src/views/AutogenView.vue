@@ -3123,6 +3123,7 @@ export default {
       }
 
       this.loading = !sameList
+      if (this.apiName === 'listSharedFileSystems') params.includecsievidence = true
       if (this.$route.path.startsWith('/cniconfiguration')) {
         params.forcks = true
       }
