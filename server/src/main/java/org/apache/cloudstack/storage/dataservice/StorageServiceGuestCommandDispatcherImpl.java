@@ -61,12 +61,13 @@ public class StorageServiceGuestCommandDispatcherImpl implements StorageServiceG
     static StorageServiceHostCommand toHostCommand(String vmName, StorageServiceGuestCommand command) {
         StorageServiceHostCommand hostCommand = new StorageServiceHostCommand(vmName, command.getOperation(),
                 command.getPayload(), command.getTimeoutSeconds(), command.getMaskedFields());
-        // Initial DATA commands share the host queue with template copies. Allow the
+        // Initial DATA and configuration prechecks share the host queue with template copies. Allow the
         // configured transport budget without extending the guest execution limit
         // or reissuing a format request whose outcome is unknown.
         String operation = command.getOperation();
         if ("volume prepare start".equals(operation) || "volume prepare status".equals(operation)
-                || "volume prepare resume".equals(operation)) {
+                || "volume prepare resume".equals(operation)
+                || "configuration capability show".equals(operation) || "configuration operation commit".equals(operation)) {
             hostCommand.setWait(Math.max(command.getTimeoutSeconds(), StorageServiceInstance.StorageServiceCommandTimeout.value()));
         }
         return hostCommand;

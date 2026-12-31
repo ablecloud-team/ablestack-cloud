@@ -35,9 +35,10 @@ public class StorageServiceManagerImplTest {
     private final StorageServiceManagerImpl manager = new StorageServiceManagerImpl();
 
     @Test
-    public void initialDataPreparationPreservesGuestDeadlineAndHostOrdering() {
-        for (String action : new String[]{"start", "status", "resume"}) {
-            StorageServiceGuestCommand request = new StorageServiceGuestCommand(1L, "volume prepare " + action,
+    public void queuedPreparationPreservesGuestDeadlineAndHostOrdering() {
+        for (String action : new String[]{"volume prepare start", "volume prepare status", "volume prepare resume",
+                "configuration capability show", "configuration operation commit"}) {
+            StorageServiceGuestCommand request = new StorageServiceGuestCommand(1L, action,
                     "{}", 20, java.util.Collections.emptySet());
             com.cloud.agent.api.StorageServiceHostCommand host =
                     StorageServiceGuestCommandDispatcherImpl.toHostCommand("test", request);
