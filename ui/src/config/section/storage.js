@@ -1071,6 +1071,23 @@ export default {
         },
         {
           api: 'resumeSharedFileSystemCreation',
+          icon: 'reload-outlined',
+          label: 'sharedfs.csi.retryStart',
+          message: 'sharedfs.csi.confirmStart',
+          dataView: true,
+          popup: true,
+          args: [],
+          mapping: {
+            id: { value: record => record.id },
+            requestid: { value: record => record.creationrequestid },
+            action: { value: () => 'RETRY_START' }
+          },
+          show: record => record.creationstage === 'OBSERVATION_PENDING' && record.state === 'Error' &&
+            record.backingmode === 'NEW' && record.vmstate === 'Stopped' && !!record.creationrequestid &&
+            !!record.virtualmachineid && !record.preparation && !record.volumeid && /^cks-pvc-[0-9a-f]{32}-[0-9a-f]{32}-(nfs|smb|iscsi|nvmeof)$/.test(record.name)
+        },
+        {
+          api: 'resumeSharedFileSystemCreation',
           icon: 'close-circle-outlined',
           label: 'label.sharedfs.initial.cancel',
           message: 'message.sharedfs.initial.corrupt',

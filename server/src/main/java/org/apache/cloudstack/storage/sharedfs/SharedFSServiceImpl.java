@@ -772,7 +772,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         accountMgr.checkAccess(CallContext.current().getCallingAccount(), null, true, fs);
         if (!java.util.Objects.equals(fs.getCreationRequestId(), SharedFSCreationContext.normalizeKey(requestId)))
             throw new InvalidParameterValueException("Original creation request UUID is required");
-        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION").contains(action.toUpperCase()))
+        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION", "RETRY_START").contains(action.toUpperCase()))
             throw new InvalidParameterValueException("Unknown initial preparation action");
         return continueCreation(id, action.toUpperCase());
     }
@@ -891,6 +891,29 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 return sharedFSDao.findById(id);
             }
             if (c.cancelled) throw new InvalidParameterValueException("Initial allocation was cancelled; use a new request");
+            // Under the creation lock, fail closed before changing the journal or VM.
+            boolean retryStart = "RETRY_START".equals(action);
+            if (retryStart) {
+                if (fs.getState() != SharedFS.State.Error || !"OBSERVATION_PENDING".equals(c.phase)
+                        || c.existing || c.preparation != null || !Boolean.FALSE.equals(c.prepareNewFileBacking)
+                        || fs.getVmId() == null || c.volumeId != null || fs.getVolumeId() != null
+                        || !fs.getName().matches("cks-pvc-[0-9a-f]{32}-[0-9a-f]{32}-(nfs|smb|iscsi|nvmeof)")) {
+                    throw new InvalidParameterValueException("Only an unprepared CSI allocation awaiting review can retry VM start");
+                }
+                com.cloud.vm.UserVmVO original = userVmDao.findById(fs.getVmId());
+                List<VolumeVO> disks = volumeDao.findByInstance(fs.getVmId());
+                if (original == null || original.getState() != com.cloud.vm.VirtualMachine.State.Stopped
+                        || !original.getUuid().equals(c.plannedVmUuid) || original.getAccountId() != fs.getAccountId()
+                        || !com.cloud.vm.UserVmManager.SHAREDFSVM.equals(original.getUserVmType())
+                        || disks.size() != 2 || c.ownedVolumeIds == null || c.ownedVolumeIds.size() != 2
+                        || disks.stream().anyMatch(v -> !c.ownedVolumeIds.contains(v.getId()) || v.getAccountId() != fs.getAccountId())
+                        || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.ROOT)
+                        || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.DATADISK
+                                && java.util.Objects.equals(v.getDeviceId(), 1L)
+                                && java.util.Objects.equals(v.getDiskOfferingId(), c.diskOfferingId))) {
+                    throw new InvalidParameterValueException("Check the original stopped VM, ROOT and DATA in Mold before retrying");
+                }
+            }
             org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext jobContext = org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext.getCurrentExecutionContext();
             if (jobContext != null && jobContext.getJob() != null) {
                 c.lastJobUuid = jobContext.getJob().getUuid();
@@ -1009,7 +1032,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             } catch (Exception e) {
                 c.errorCode = "COMPUTE_PROFILE_PENDING".equals(c.phase) && e.getMessage() != null
                         && e.getMessage().matches("COMPUTE_[A-Z_]+") ? e.getMessage() : e.getClass().getSimpleName();
-                if (c.preparation != null) {
+                if (retryStart || c.preparation != null) {
                     saveCreation(fs, c, "OBSERVATION_PENDING");
                     throw e; // never clean DATA while guest work may still be active
                 }
