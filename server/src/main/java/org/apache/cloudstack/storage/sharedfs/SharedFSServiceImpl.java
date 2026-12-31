@@ -936,7 +936,18 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 if (vm == null || !c.plannedVmUuid.equals(vm.getUuid()) || vm.getAccountId() != fs.getAccountId()
                         || !com.cloud.vm.UserVmManager.SHAREDFSVM.equals(vm.getUserVmType()))
                     throw new InvalidParameterValueException("Planned VM identity does not match the allocation");
-                if (vm.getState() != com.cloud.vm.VirtualMachine.State.Running) life.startSharedFS(fs);
+                if (vm.getState() != com.cloud.vm.VirtualMachine.State.Running) {
+                    // A new, unformatted allocation can retain its VM across one failed start.
+                    // Never replay imports, guest preparation, or a cancelled allocation.
+                    if (!c.existing && Boolean.FALSE.equals(c.prepareNewFileBacking) && c.preparation == null
+                            && "VM_ALLOCATED".equals(c.phase) && !c.ownedVolumeIds.isEmpty()) {
+                        saveCreation(fs, c, "START_PENDING");
+                    }
+                    life.startSharedFS(fs);
+                }
+                if ("START_PENDING".equals(c.phase) || "START_RETRY".equals(c.phase)) {
+                    saveCreation(fs, c, "VM_STARTED");
+                }
                 vm = userVmDao.findById(fs.getVmId());
                 configureStaticNetwork(sharedFSDao.findById(id));
                 if (c.computeTemplateUuid != null) {
@@ -1002,7 +1013,11 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                     saveCreation(fs, c, "OBSERVATION_PENDING");
                     throw e; // never clean DATA while guest work may still be active
                 }
-                if (e instanceof OperationTimedoutException || e instanceof SharedFsBootstrapPendingTimeoutException
+                if ("START_PENDING".equals(c.phase) && !c.existing && c.preparation == null) {
+                    saveCreation(fs, c, "START_RETRY");
+                } else if ("START_RETRY".equals(c.phase) && !c.existing && c.preparation == null) {
+                    saveCreation(fs, c, "OBSERVATION_PENDING");
+                } else if (e instanceof OperationTimedoutException || e instanceof SharedFsBootstrapPendingTimeoutException
                         || "ALLOCATION_PENDING".equals(c.phase)
                         || "COMPUTE_PROFILE_PENDING".equals(c.phase)
                         || "ATTACH_PENDING".equals(c.phase)) {
