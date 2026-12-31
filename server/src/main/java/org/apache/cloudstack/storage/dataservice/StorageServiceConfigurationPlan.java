@@ -162,7 +162,10 @@ final class StorageServiceConfigurationPlan {
                     || current.getInstanceId() != instanceId || desired.getInstanceId() != instanceId
                     || !uuid.equals(current.getUuid()) || !uuid.equals(desired.getUuid())
                     || current.getProtocol() != StorageServiceInstance.Protocol.ISCSI || desired.getProtocol() != current.getProtocol()
-                    || !Integer.valueOf(3260).equals(current.getPort()) || !current.getPort().equals(desired.getPort())
+                    || (current.getPort() != null && !Integer.valueOf(3260).equals(current.getPort()))
+                    || !Objects.equals(current.getPort(), desired.getPort())
+                    || current.getListenIp() != null || desired.getListenIp() != null
+                    || !Objects.equals(current.getConfigJson(), desired.getConfigJson())
                     || current.getState() != StorageServiceInstance.ResourceState.Creating
                     || desired.getState() != StorageServiceInstance.ResourceState.Ready) {
                 throw new CloudRuntimeException("INITIAL_LISTENER_RESERVATION_MISMATCH");
