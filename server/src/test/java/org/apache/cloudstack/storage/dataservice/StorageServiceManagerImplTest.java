@@ -42,7 +42,7 @@ public class StorageServiceManagerImplTest {
                     "{}", 20, java.util.Collections.emptySet());
             com.cloud.agent.api.StorageServiceHostCommand host =
                     StorageServiceGuestCommandDispatcherImpl.toHostCommand("test", request);
-            Assert.assertTrue(host.executeInSequence());
+            Assert.assertEquals(action, !"configuration capability show".equals(action), host.executeInSequence());
             Assert.assertEquals(20, host.getTimeoutSeconds());
             Assert.assertEquals(300, host.getWait());
         }
