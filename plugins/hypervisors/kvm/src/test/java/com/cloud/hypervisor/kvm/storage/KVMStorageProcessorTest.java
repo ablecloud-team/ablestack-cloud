@@ -327,6 +327,33 @@ public class KVMStorageProcessorTest {
     }
 
     @Test
+    public void sharedMountSnapshotForcesRawSourceAndKeepsQcow2Output() throws Exception {
+        Path source = Files.createTempFile("raw-snapshot", ".raw");
+        try {
+            org.apache.cloudstack.storage.to.PrimaryDataStoreTO store = Mockito.mock(org.apache.cloudstack.storage.to.PrimaryDataStoreTO.class);
+            Mockito.when(store.getPoolType()).thenReturn(StoragePoolType.SharedMountPoint);
+            Mockito.when(store.getUuid()).thenReturn("primary");
+            Mockito.when(volumeObjectToMock.getDataStore()).thenReturn(store);
+            Mockito.when(volumeObjectToMock.getFormat()).thenReturn(Storage.ImageFormat.RAW);
+            KVMStoragePool primary = Mockito.mock(KVMStoragePool.class);
+            Mockito.when(primary.getUuid()).thenReturn("primary");
+            KVMPhysicalDisk disk = new KVMPhysicalDisk(source.toString(), "raw", primary);
+            try (MockedConstruction<QemuImg> construction = Mockito.mockConstruction(QemuImg.class)) {
+                Assert.assertNull(storageProcessorSpy.convertBaseFileToSnapshotFileInStorageDir(kvmStoragePoolMock, disk,
+                        source + ".backup", TemplateConstants.DEFAULT_SNAPSHOT_ROOT_DIR, volumeObjectToMock, 30));
+                Mockito.verify(construction.constructed().get(0)).convert(
+                        Mockito.argThat((QemuImgFile input) -> input.getFormat() == PhysicalDiskFormat.RAW),
+                        Mockito.argThat((QemuImgFile output) -> output.getFormat() == PhysicalDiskFormat.QCOW2),
+                        Mockito.anyMap(), Mockito.anyList(),
+                        Mockito.argThat((QemuImageOptions opts) -> java.util.Arrays.equals(opts.toCommandFlag(),
+                                new String[]{"--image-opts", "driver=raw,file.filename=" + source})), Mockito.isNull(), Mockito.eq(true));
+            }
+        } finally {
+            Files.deleteIfExists(source);
+        }
+    }
+
+    @Test
     public void convertBaseFileToSnapshotFileInPrimaryStorageDirTestConvertSuccessReturnNull() throws Exception {
         KVMPhysicalDisk baseFile = Mockito.mock(KVMPhysicalDisk.class);
         String snapshotPath = "snapshotPath";
