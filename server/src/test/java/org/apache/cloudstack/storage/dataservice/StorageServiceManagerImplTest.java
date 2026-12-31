@@ -35,6 +35,22 @@ public class StorageServiceManagerImplTest {
     private final StorageServiceManagerImpl manager = new StorageServiceManagerImpl();
 
     @Test
+    public void initialDataPreparationPreservesGuestDeadlineAndHostOrdering() {
+        for (String action : new String[]{"start", "status", "resume"}) {
+            StorageServiceGuestCommand request = new StorageServiceGuestCommand(1L, "volume prepare " + action,
+                    "{}", 20, java.util.Collections.emptySet());
+            com.cloud.agent.api.StorageServiceHostCommand host =
+                    StorageServiceGuestCommandDispatcherImpl.toHostCommand("test", request);
+            Assert.assertTrue(host.executeInSequence());
+            Assert.assertEquals(20, host.getTimeoutSeconds());
+            Assert.assertEquals(300, host.getWait());
+        }
+        StorageServiceGuestCommand other = new StorageServiceGuestCommand(1L, "volume prepare start extra",
+                "{}", 20, java.util.Collections.emptySet());
+        Assert.assertEquals(20, StorageServiceGuestCommandDispatcherImpl.toHostCommand("test", other).getWait());
+    }
+
+    @Test
     public void blockRuntimeKeyNormalizesIqnAndDefaultsLun() {
         Assert.assertEquals("iqn.2026-07.local.storage:test|0",
                 manager.blockRuntimeKey(" IQN.2026-07.LOCAL.STORAGE:TEST ", null));
