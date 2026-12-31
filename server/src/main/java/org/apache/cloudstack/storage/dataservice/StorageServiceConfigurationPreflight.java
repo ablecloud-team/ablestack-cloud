@@ -58,6 +58,7 @@ final class StorageServiceConfigurationPreflight {
     private final StorageBlockTargetDao targets;
     private final StorageAccessRuleDao rules;
     private final VolumeDao volumes;
+    org.apache.cloudstack.storage.sharedfs.dao.SharedFSDao sharedFilesystems;
     private final StorageServiceRuntimeUpgradeDao upgrades;
     private final StorageServiceGuestCommandDispatcher guest;
     private final Consumer<VolumeVO> volumeAccess;
@@ -441,6 +442,16 @@ final class StorageServiceConfigurationPreflight {
                 scope.addProperty("uuid", selectedBlock.getUuid());
                 scope.addProperty("lun", selectedBlock.getLunOrNamespace());
                 scope.addProperty("volume", data.getUuid());
+                // A dedicated CSI target uses the SharedFS UUID, not the device UUID.
+                if (selectedAcl == null && sharedFilesystems != null && instance.getVmId() != null
+                        && selectedBlock.getTargetName().startsWith("iqn.2026-01.com.ablecloud:csi.")
+                        && Objects.equals(instance.getVmId(), data.getInstanceId())) {
+                    org.apache.cloudstack.storage.sharedfs.SharedFSVO primaryFs = sharedFilesystems.findByVm(instance.getVmId());
+                    if (primaryFs != null && Objects.equals(primaryFs.getVolumeId(), data.getId())
+                            && selectedBlock.getTargetName().equals("iqn.2026-01.com.ablecloud:csi." + primaryFs.getUuid())) {
+                        scope.addProperty("primarysharedfs", primaryFs.getUuid());
+                    }
+                }
                 if (selectedAcl != null) scope.addProperty("initiator", selectedAcl.getPrincipal());
                 query.add("iscsidrain", scope);
             }

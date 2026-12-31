@@ -331,6 +331,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         StorageServiceConfigurationPreflight value = new StorageServiceConfigurationPreflight(storageServiceProtocolDao, storageFileShareDao, storageBlockTargetDao, storageAccessRuleDao,
             volumeDao, configurationUpgradeDao, guestCommandDispatcher,
             volume -> configurationAccountManager.checkAccess(org.apache.cloudstack.context.CallContext.current().getCallingAccount(), null, true, volume), this::validateSmbEndpointIntent);
+        value.sharedFilesystems = sharedFSDao;
         value.smbNameObserver=(instance,intent,owner)->smbServiceNames().preflight(instance,intent,owner);
         value.pathPolicyValidator=(instance,target)->directoryPolicies().validatePathPolicy(instance,target);
         value.directoryRemovalGuard=(instance,share)->directoryPolicies().guardShareRemoval(instance,share);

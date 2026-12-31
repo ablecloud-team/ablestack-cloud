@@ -311,7 +311,7 @@ def remove_drained_csi_target(payload, candidate):
     before = payload["before"]["iscsi target apply"]["targets"]
     rows = [t for t in before if t.get("targetName") == iqn]
     if (not intent.get("drainrequired") or len(rows) != 1
-            or iqn != "iqn.2026-01.com.ablecloud:csi." + token(scope["volume"])
+            or iqn != "iqn.2026-01.com.ablecloud:csi." + token(scope.get("primarysharedfs", scope["volume"]))
             or rows[0].get("volumeUuid") != scope["volume"] or rows[0].get("uuid") != scope["uuid"]
             or int(rows[0].get("lunOrNamespace") or 0) != 0 or int(scope.get("lun") or 0) != 0
             or any(t.get("targetName") == iqn or t.get("volumeUuid") == scope["volume"]
