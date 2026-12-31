@@ -674,7 +674,19 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         String key = SharedFSCreationContext.normalizeKey(cmd.getRequestId());
         if (key == null) return null;
         SharedFSVO existing = sharedFSDao.findByCreationRequest(ownerId, key);
-        if (existing == null) return null;
+        if (existing == null) {
+            // uk_sharedfs_creation_owner also covers removed rows. Do not replay
+            // a terminal allocation or expose a duplicate-key failure to CSI.
+            SearchCriteria<SharedFSVO> retired = sharedFSDao.createSearchCriteria();
+            retired.addAnd("accountId", SearchCriteria.Op.EQ, ownerId);
+            retired.addAnd("creationRequestId", SearchCriteria.Op.EQ, key);
+            retired.addAnd("removed", SearchCriteria.Op.NNULL);
+            if (!sharedFSDao.searchIncludingRemoved(retired, null, null, false).isEmpty()) {
+                throw new InvalidParameterValueException("SHAREDFS_CREATION_RETIRED: original allocation removed; "
+                        + "verify DATA cleanup and creation events in Mold before a new request. No automatic replacement");
+            }
+            return null;
+        }
         SharedFSCreationContext incoming = SharedFSCreationContext.from(cmd);
         SharedFSCreationContext saved;
         try { saved = SharedFSCreationContext.read(existing.getCreationContext()); }
