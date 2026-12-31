@@ -25,8 +25,8 @@ import java.util.Collections;
 
 public class ASNListCountSerializationTest {
     @Test
-    public void emptyAsnQueriesHaveExplicitZeroInResponseAndLog() {
-        for (String name : new String[] {"listasnumbersresponse", "listasnrangesresponse"}) {
+    public void emptyAsnAndVolumeQueriesHaveExplicitZeroInResponseAndLog() {
+        for (String name : new String[] {"listasnumbersresponse", "listasnrangesresponse", "listvolumesresponse"}) {
             ListResponse<ResponseObject> response = new ListResponse<>();
             response.setResponses(Collections.emptyList(), 0); response.setResponseName(name);
             StringBuilder log = new StringBuilder();
