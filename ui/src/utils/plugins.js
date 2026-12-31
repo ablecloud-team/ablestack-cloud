@@ -38,6 +38,10 @@ function errorDescription (description) {
   const admissionError = admissionCapacityError(description, (...args) => i18n.global.t(...args))
   if (admissionError) return admissionError
   if (typeof description === 'string') {
+    if (/^SHAREDFS_[A-Z_]+$/.test(description)) {
+      const key = 'message.' + description.toLowerCase().replace(/_/g, '.')
+      if (i18n.global.te(key)) return i18n.global.t(key)
+    }
     if (description.startsWith('BACKUP_VM_NOT_STOPPED:')) return i18n.global.t('message.backup.vm.must.be.stopped')
     if (description.startsWith('RESTORE_VM_NOT_STOPPED:')) return i18n.global.t('message.backup.restore.vm.must.be.stopped')
     const snapshotError = description.match(/^DR_USER_SNAPSHOT_([A-Z_]+):/)
