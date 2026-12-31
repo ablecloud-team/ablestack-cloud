@@ -276,7 +276,7 @@ final class StorageConfigArtifactService {
                 || volume.getDataCenterId() != instance.getDataCenterId() || volume.getPoolId() == null
                 || instance.getVmId() == null || !instance.getVmId().equals(volume.getInstanceId())
                 || volume.getProvisioningType() == null
-                || !Set.of("SPARSE", "FAT").contains(volume.getProvisioningType().name().toUpperCase(java.util.Locale.ROOT))) {
+                || !Set.of("THIN", "SPARSE", "FAT").contains(volume.getProvisioningType().name().toUpperCase(java.util.Locale.ROOT))) {
             throw StorageConfigArchiveV1.invalid("BACKING_VOLUME_NOT_READY_OR_OUT_OF_SCOPE");
         }
         volumeAccess.accept(volume);
