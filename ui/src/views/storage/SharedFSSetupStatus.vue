@@ -19,7 +19,10 @@
   <div class="setup-status">
     <a-tag :color="managed ? 'blue' : 'default'">{{ $t('sharedfs.csi.' + scope) }}</a-tag>
     <template v-if="expanded">
-      <a-alert v-if="resource.state === 'Error' && resource.creationstage" type="warning" show-icon
+      <a-alert
+        v-if="resource.state === 'Error' && resource.creationstage"
+        type="warning"
+        show-icon
         :message="[resource.creationstage, resource.creationerrorcode, resource.vmstate].filter(Boolean).join(' · ')"
         :description="resource.creationstage === 'OBSERVATION_PENDING' ? $t('sharedfs.csi.review') : undefined" />
       <div v-if="evidence?.observed">{{ $t('sharedfs.csi.observed') }} {{ new Date(evidence.observed).toLocaleString() }}</div>
