@@ -13253,6 +13253,7 @@
   "label.storage.preflight.cancel": "Cancellation",
   "label.storage.preflight.DRAIN_REQUIRED": "Drain required",
   "label.storage.preflight.connections": "Observed connections",
+  "message.storage.preflight.inactive": "The worker has stopped and the result is unconfirmed. Resume recovery to check the result. If it remains unknown, keep the service powered on and provide the operation ID to your administrator.",
   "message.storage.preflight.overdue": "The observation soft deadline elapsed while the worker remains active. It is not automatically retried or cancelled.",
   "label.storage.preflight.unknown": "Preflight observation unavailable",
   "label.storage.preflight.deadline": "Observation soft deadline",
@@ -15151,5 +15152,11 @@
   "message.capacity.admission.host": "The selected host is unavailable or incompatible. Check host status and offered CPU requirements.",
   "message.capacity.admission.backend": "The storage backend lacks safe writable capacity. Check pool health and writable space.",
   "message.capacity.admission.limit": "The request exceeds the measured capacity limit. Select a target with more capacity or reduce the requested size.",
-  "message.capacity.admission.amounts": "Required {required}, available {available}."
+  "message.capacity.admission.amounts": "Required {required}, available {available}.",
+  "message.sharedfs.lifecycle.active": "Another operation is in progress or the state has changed. Refresh SharedFS history and status before retrying.",
+  "message.sharedfs.configuration.or.lifecycle.active": "A SharedFS configuration or power operation is in progress. Wait for it to finish before retrying.",
+  "message.sharedfs.configuration.requires.ready": "Wait for SharedFS to be ready before changing settings.",
+  "message.sharedfs.configuration.active.or.recovery.required": "SharedFS configuration is incomplete. Check the operation history for progress or required recovery.",
+  "message.sharedfs.configuration.ack.required": "The system VM must confirm the configuration. Check the operation history and boot recovery status.",
+  "message.sharedfs.configuration.ack.unconfirmed": "The system VM has not confirmed the configuration. Refresh the operation history before retrying."
 }

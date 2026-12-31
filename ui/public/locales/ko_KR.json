@@ -13253,6 +13253,7 @@
   "label.storage.preflight.cancel": "취소",
   "label.storage.preflight.DRAIN_REQUIRED": "연결 종료 확인 필요",
   "label.storage.preflight.connections": "관측 연결",
+  "message.storage.preflight.inactive": "실행 프로세스가 종료됐지만 적용 결과는 확인되지 않았습니다. 복구 재개로 결과를 확인하세요. 계속 확인되지 않으면 전원을 유지하고 관리자에게 작업 아이디를 전달하세요.",
   "message.storage.preflight.overdue": "관찰 기준 시간을 지났지만 worker가 실행 중입니다. 자동 재실행·취소하지 않습니다.",
   "label.storage.preflight.unknown": "사전 조건을 확인할 수 없습니다",
   "label.storage.preflight.deadline": "관찰 기준 시각",
@@ -15151,5 +15152,11 @@
   "message.capacity.admission.host": "선택한 호스트를 사용할 수 없거나 CPU 요구 사항과 맞지 않습니다. 호스트 상태와 오퍼링을 확인하세요.",
   "message.capacity.admission.backend": "스토리지 백엔드의 안전한 쓰기 여유가 부족합니다. 풀 상태와 쓰기 가능 용량을 확인하세요.",
   "message.capacity.admission.limit": "요청이 실사용 용량 한도를 초과합니다. 여유가 있는 대상을 선택하거나 요청 크기를 줄이세요.",
-  "message.capacity.admission.amounts": "요청 {required}, 여유 {available}."
+  "message.capacity.admission.amounts": "요청 {required}, 여유 {available}.",
+  "message.sharedfs.lifecycle.active": "다른 작업이 진행 중이거나 상태가 바뀌었습니다. SharedFS의 작업 내역과 현재 상태를 새로 확인한 뒤 다시 시도하세요.",
+  "message.sharedfs.configuration.or.lifecycle.active": "SharedFS 설정 또는 전원 작업이 진행 중입니다. 작업이 완료된 후 다시 시도하세요.",
+  "message.sharedfs.configuration.requires.ready": "SharedFS가 사용 가능한 상태인지 확인한 뒤 설정을 변경하세요.",
+  "message.sharedfs.configuration.active.or.recovery.required": "SharedFS 설정이 완료되지 않았습니다. 작업 내역에서 진행 상태와 복구 필요 여부를 확인하세요.",
+  "message.sharedfs.configuration.ack.required": "시스템 VM에서 설정 완료를 확인해야 합니다. 작업 내역과 부팅 복구 상태를 확인하세요.",
+  "message.sharedfs.configuration.ack.unconfirmed": "시스템 VM의 설정 완료 응답을 확인하지 못했습니다. 작업 내역을 새로 확인한 뒤 다시 시도하세요."
 }

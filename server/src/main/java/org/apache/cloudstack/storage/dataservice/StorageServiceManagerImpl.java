@@ -381,7 +381,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         configurationAccountManager.checkAccess(org.apache.cloudstack.context.CallContext.current().getCallingAccount(), null, true, instance);
         final boolean listeners = StorageServiceConfigurationCoordinator.smbEndpointCommand(cmd);
         if (listeners) smbListenerOnly.set(true);
-        try {
+        try (StorageConfigurationPowerGuard guard = StorageConfigurationPowerGuard.configuration(sharedFSDao, instance)) {
             return configurationCoordinator().execute(cmd, instance, protocol, type, candidate,
                     plan -> { if (plan == null) configurationPlan.remove(); else configurationPlan.set(plan); },
                     () -> { if (!StorageDirectoryPolicies.command(cmd) && !StorageSmbServiceNames.command(cmd)) applyStorageServiceProtocolDesiredState(instance, protocol); },
@@ -483,6 +483,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
                 if (observed.has("rollback")) response.setRollback(observed.getAsJsonObject("rollback"));
                 String state = observed.has("state") ? observed.get("state").getAsString() : "UNKNOWN";
                 recoverableGuest = (java.util.Arrays.asList("VERIFIED", "ROLLED_BACK", "RECOVERY_REQUIRED").contains(state)
+                        || StorageConfigurationPowerGuard.interrupted(instance, op, observed)
                         || smbFinalizing && "COMMITTED".equals(state))
                         && (!observed.has("workerActive") || !observed.get("workerActive").getAsBoolean());
             }
@@ -523,17 +524,19 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             final org.apache.cloudstack.api.command.user.storage.dataservice.ResumeStorageServiceConfigurationOperationCmd cmd) {
         StorageServiceInstanceVO instance = requireInstance(cmd.getInstanceId());
         StorageServiceConfigurationOperationVO op = requireConfigurationOperation(instance, cmd.getId());
-        configurationCoordinator().resume(instance, op, plan -> {
-            for (JsonObject change : plan.networkChanges) {
-                String ip = change.get("ip").getAsString();
-                if ("register".equals(change.get("action").getAsString())) {
-                    NicVO nic = change.has("nicId") ? nicDao.findById(change.get("nicId").getAsLong()) : null;
-                    if (nic != null && !java.util.Objects.equals(nic.getInstanceId(), instance.getVmId()))
-                        throw new CloudRuntimeException("Configuration listener NIC identity changed");
-                    plan.databaseActions.add(() -> registerProtocolListenAddress(instance, ip, nic));
-                } else plan.databaseActions.add(() -> removeSecondaryListenAddress(instance, ip));
-            }
-        }, cmd.getUsername(), cmd.getPassword());
+        try (StorageConfigurationPowerGuard guard = StorageConfigurationPowerGuard.configuration(sharedFSDao, instance)) {
+            configurationCoordinator().resume(instance, op, plan -> {
+                for (JsonObject change : plan.networkChanges) {
+                    String ip = change.get("ip").getAsString();
+                    if ("register".equals(change.get("action").getAsString())) {
+                        NicVO nic = change.has("nicId") ? nicDao.findById(change.get("nicId").getAsLong()) : null;
+                        if (nic != null && !java.util.Objects.equals(nic.getInstanceId(), instance.getVmId()))
+                            throw new CloudRuntimeException("Configuration listener NIC identity changed");
+                        plan.databaseActions.add(() -> registerProtocolListenAddress(instance, ip, nic));
+                    } else plan.databaseActions.add(() -> removeSecondaryListenAddress(instance, ip));
+                }
+            }, cmd.getUsername(), cmd.getPassword());
+        }
         StorageServiceInstanceVO current = requireInstance(instance.getId());
         StorageServiceConfigurationOperationVO recorded = configurationOperationDao.findById(op.getId());
         promoteRestoredConfiguration(current, recorded, org.apache.cloudstack.context.CallContext.current().getCallingUserId());
@@ -716,7 +719,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         JsonObject secrets = StorageConfigArchiveV1.restoreSecrets(cmd.getRestoreSecrets());
         StorageConfigArtifactService service = configurationArtifactService(artifacts);
         String boot = StorageConfigSnapshot.string(approved, "boot");
-        try {
+        try (StorageConfigurationPowerGuard guard = StorageConfigurationPowerGuard.configuration(sharedFSDao, instance)) {
             configurationCoordinator().execute(cmd, instance, scope.iterator().next(), JsonObject.class, () -> {
                 StorageServiceConfigurationPlan writer = configurationPlan.get();
                 new StorageConfigRestoreCandidate(this, instance, writer, volumeDao::findByUuid).stage(approved, scope, secrets);

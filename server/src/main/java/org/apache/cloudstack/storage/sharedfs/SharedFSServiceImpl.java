@@ -101,6 +101,7 @@ import org.apache.cloudstack.framework.config.Configurable;
 import org.apache.cloudstack.framework.config.dao.ConfigurationDao;
 import org.apache.cloudstack.storage.dataservice.StorageAccessRuleVO;
 import org.apache.cloudstack.storage.dataservice.StorageFileShareVO;
+import org.apache.cloudstack.storage.dataservice.StorageConfigurationPowerGuard;
 import org.apache.cloudstack.storage.dataservice.StorageServiceInstance;
 import org.apache.cloudstack.storage.dataservice.StorageServiceInstanceVO;
 import org.apache.cloudstack.storage.dataservice.StorageServiceGuestCommand;
@@ -1183,6 +1184,16 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         return startSharedFS(sharedFS);
     }
 
+    @Inject
+    private org.apache.cloudstack.storage.dataservice.dao.StorageServiceConfigurationOperationDao configurationOperations;
+
+    private void requireConfigurationSettled(SharedFSVO fs) {
+        if (fs.getVmId() != null) {
+            StorageConfigurationPowerGuard.beforePower(storageServiceInstanceDao.findByVmId(fs.getVmId()),
+                    configurationOperations, guestCommandDispatcher, fs.getState() == State.Ready);
+        }
+    }
+
     @Override
     @ActionEvent(eventType = EventTypes.EVENT_SHAREDFS_STOP, eventDescription = "Stopping Shared FileSystem")
     public SharedFS stopSharedFS(Long sharedFSId, Boolean forced) {
@@ -1213,6 +1224,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
 
         SharedFSProvider provider = getSharedFSProvider(sharedFS.getFsProviderName());
         SharedFSLifeCycle lifeCycle = provider.getSharedFSLifeCycle();
+        requireConfigurationSettled(sharedFS);
         try {
             stateTransitTo(sharedFS, Event.StopRequested);
             lifeCycle.stopSharedFS(sharedFS, forced);
@@ -1254,7 +1266,14 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             }
             return startSharedFS(sharedFS.getId());
         } else {
-            return reDeploySharedFS(sharedFS);
+            try (StorageConfigurationPowerGuard guard = StorageConfigurationPowerGuard.acquire(sharedFSId)) {
+                SharedFSVO current = sharedFSDao.findById(sharedFSId);
+                requireNoDeletion(current);
+                accountMgr.checkAccess(caller, null, false, current);
+                if (!validStates.contains(current.getState())) throw new CloudRuntimeException("SHAREDFS_LIFECYCLE_ACTIVE");
+                requireConfigurationSettled(current);
+                return reDeploySharedFS(current);
+            }
         }
     }
 
