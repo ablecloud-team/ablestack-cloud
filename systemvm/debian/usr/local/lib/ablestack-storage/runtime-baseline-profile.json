@@ -1,5 +1,5 @@
 {
-  "baselineVersion": 39,
+  "baselineVersion": 40,
   "files": [
     {
       "path": "ablestack-storage-boot-reconcile",
@@ -14,12 +14,12 @@
     {
       "path": "ablestack-storagectl",
       "mode": 493,
-      "sha256": "8ad2f721264e7bc0ba7d4c4102b395a0024e36b57caa0188f576ba5d4966d34f"
+      "sha256": "60cbd1597d652825687aa94e66fe5990be5abb33f3085eb4c32897dde0daf0ed"
     },
     {
       "path": "lib/ablestack-storage/boot_reconcile.py",
       "mode": 420,
-      "sha256": "260d8a8a2d021a18e6290b31cb63bebd9f1fec178356a85c45eff91ec6b7f42a"
+      "sha256": "62ba092b1c46d442a5a2f6b02fd67241eadb2c0463786917d9abfd131d301c8a"
     },
     {
       "path": "lib/ablestack-storage/compute_hotplug.py",
@@ -29,12 +29,12 @@
     {
       "path": "lib/ablestack-storage/configuration_preflight.py",
       "mode": 420,
-      "sha256": "db0b466b747ab1ab5b191a97a9f6a9e4d91e79476de740a7866970481c27c7ab"
+      "sha256": "368a18c5bf803b7a977e44a4d52d801fb7dc6433e0530ae419aa84565b5b25fb"
     },
     {
       "path": "lib/ablestack-storage/configuration_transaction.py",
       "mode": 420,
-      "sha256": "721d59eded0fe4af9e23f79c2adaedcbab84de3039944cde600b13f24a2e1fc4"
+      "sha256": "5d4196362afa36ee527457a3cc8d19af6f1bb8a2c01220e8558b48141f0cc3d5"
     },
     {
       "path": "lib/ablestack-storage/ganesha_posix_acl.py",
@@ -64,7 +64,7 @@
     {
       "path": "lib/ablestack-storage/shared_directory_policy.py",
       "mode": 420,
-      "sha256": "29a658328fd62608476b8e96c2f32c8048b67d1d97e7376474f7eb47402c7e6a"
+      "sha256": "4fedf7ad0299b85fc38144e848ded31986b4167239cc9a376d7538ceb27360bd"
     },
     {
       "path": "lib/ablestack-storage/smb_client_access.py",
@@ -99,5 +99,5 @@
       "sha256": "2c3cd14ad32b124dc3ea7d40b3554aebd53edc1472290fb7fbd513f61b6b4675"
     }
   },
-  "sourcePayloadSha256": "a09e66d1d082b69385ea27bba1576b207a67e05b733c324492d771c76e677ecc"
+  "sourcePayloadSha256": "5b3a512ddeafd4c4a185b46cbb351002fc7956b6ad83013fc8ff52e7696ba2e2"
 }
