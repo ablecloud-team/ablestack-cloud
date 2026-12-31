@@ -13253,6 +13253,7 @@
   "label.storage.preflight.cancel": "Cancellation",
   "label.storage.preflight.DRAIN_REQUIRED": "Drain required",
   "label.storage.preflight.connections": "Observed connections",
+  "message.storage.preflight.inactive": "The worker has stopped and the result is unconfirmed. Resume recovery to check the result. If it remains unknown, keep the service powered on and provide the operation ID to your administrator.",
   "message.storage.preflight.overdue": "The observation soft deadline elapsed while the worker remains active. It is not automatically retried or cancelled.",
   "label.storage.preflight.unknown": "Preflight observation unavailable",
   "label.storage.preflight.deadline": "Observation soft deadline",

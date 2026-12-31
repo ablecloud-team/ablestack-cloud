@@ -106,6 +106,9 @@ public class SharedFSServiceImplTest {
     private SharedFSJoinDao sharedFSJoinDao;
 
     @Mock
+    private SharedFSAllocationValidator allocationValidator;
+
+    @Mock
     private DataCenterDao dataCenterDao;
 
     @Mock

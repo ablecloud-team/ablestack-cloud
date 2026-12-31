@@ -65,7 +65,8 @@
         <a-descriptions-item :label="$t('label.storage.preflight.heartbeat')">{{ executionTime(operation.observation.execution.heartbeatAt) }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.preflight.deadline')">{{ executionTime(operation.observation.execution.softDeadlineAt) }}</a-descriptions-item>
       </a-descriptions>
-      <a-alert v-if="operation.observation?.execution?.overdue" type="warning" show-icon :message="$t('message.storage.preflight.overdue')" />
+      <a-alert v-if="operation.observation?.execution?.overdue && operation.observation?.workerActive === true" type="warning" show-icon :message="$t('message.storage.preflight.overdue')" />
+      <a-alert v-else-if="operation.observation?.workerActive === false && operation.canresume && ['RUNNING', 'RECOVERY_REQUIRED'].includes(operation.observation?.state)" type="warning" show-icon :message="$t('message.storage.preflight.inactive')" />
       <a-alert v-if="operation.observationwarning || operation.observation?.observationAvailable === false" type="warning" show-icon :message="$t('message.storage.configuration.observation.unavailable')" />
       <a-alert v-if="interruptedPreparation" type="warning" show-icon :message="$t('sharedfs.preparation.interrupted')" />
       <div class="detail-tab-toolbar storage-configuration-operation__toolbar">
