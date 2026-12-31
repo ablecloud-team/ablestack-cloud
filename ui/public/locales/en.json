@@ -1,4 +1,5 @@
 {
+  "sharedfs.impact.partial": "Observed sessions: {count} · incomplete observation",
   "sharedfs.impact.pause": "Pause writes and flush data before continuing.",
   "sharedfs.impact.recovery": "Server startup does not confirm client recovery. Check workload logs and original files before resuming writes.",
   "sharedfs.impact.checked": "Session check",

@@ -42,7 +42,7 @@ const services = [
   ['NVME_OF', 'NVMe-oF', 'listStorageNvmeOfNamespaces']
 ]
 async function list (api, params) {
-  const result = await getAPI(api, params)
+  const result = await getAPI(api, params, { timeout: 30000, preserveOnFailure: true })
   const body = result[api.toLowerCase() + 'response']
   if (!body || body.errorcode) throw new Error(api)
   return Object.values(body).find(Array.isArray) || []
@@ -59,7 +59,7 @@ export default {
         target,
         pending: false,
         checked: null,
-        rows: services.map(([type, title, api]) => ({ type, title, api, sessions: null, volumes: '' }))
+        rows: services.map(([type, title, api]) => ({ type, title, api, sessions: null, partial: false, volumes: '' }))
       }))
     }
   },
@@ -79,7 +79,7 @@ export default {
       if (item.pending) return this.$t('sharedfs.impact.loading')
       if (item.checked && this.now - item.checked > 60000) return this.$t('sharedfs.impact.stale')
       if (row.sessions === null) return this.$t('sharedfs.impact.unknown')
-      return this.$t('sharedfs.impact.sessions', { count: row.sessions })
+      return this.$t(row.partial ? 'sharedfs.impact.partial' : 'sharedfs.impact.sessions', { count: row.sessions })
     },
     async refresh (item) {
       if (item.pending) return
@@ -108,10 +108,13 @@ export default {
         const entry = runtime.value?.[0]
         const raw = entry?.resultjson || entry
         const data = typeof raw === 'string' ? JSON.parse(raw.replace(/\\=/g, '=')) : raw
-        if (!data?.success || data.status !== 'ok' || !Array.isArray(data.sessions) || data.warnings?.length) return
+        if (entry?.success === false || data?.success === false || !Array.isArray(data?.sessions)) return
+        const partial = data.status !== 'ok' || data.warnings?.length > 0
         item.checked = start
         item.rows.forEach(row => {
-          row.sessions = data.sessions.filter(s => (s.protocol || s.service || '').toUpperCase() === row.type).length
+          const observed = data.sessions.filter(s => (s.protocol || s.service || '').toUpperCase() === row.type)
+          row.partial = partial || observed.some(s => s.mappingWarning || s.mappingStatus === 'UNMAPPED')
+          row.sessions = row.partial && !observed.length ? null : observed.length
         })
       } catch {
         // A failed observation must never imply zero sessions.
