@@ -1968,7 +1968,10 @@ class FileSharePathBindings:
             raise PolicyError("DIRECTORY_BINDING_UNSAFE")
         parent_created = not self.root.parent.exists()
         self.root.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        paths = [self.root.parent] if parent_created else []
+        # Network / monitor startup can create the common volatile parent
+        # first with umask 077. Never change a caller-supplied parent.
+        managed = self.root == Path("/run/ablestack-storage/file-shares")
+        paths = [self.root.parent] if parent_created or managed else []
         self.root.mkdir(exist_ok=True, mode=0o700)
         paths.append(self.root)
         for path in paths:
@@ -1977,6 +1980,21 @@ class FileSharePathBindings:
                 info = os.fstat(fd)
                 if info.st_uid != 0 or info.st_mode & 0o022 or path.lstat().st_ino != info.st_ino:
                     raise PolicyError("DIRECTORY_BINDING_UNSAFE")
+                if managed:
+                    # Reject overmounts (including same-filesystem bind mounts).
+                    run_fd = os.open("/run", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                    try:
+                        if (self.mnt_id(fd) != self.mnt_id(run_fd) or info.st_gid != 0
+                                or not os.path.samestat(info, path.lstat())):
+                            raise PolicyError("DIRECTORY_BINDING_UNSAFE")
+                    finally:
+                        os.close(run_fd)
+                    if path == self.root.parent and not parent_created:
+                        mode = stat.S_IMODE(info.st_mode)
+                        if mode & 0o111 == 0o111:
+                            continue
+                        if mode != 0o700:
+                            raise PolicyError("SMB_RUNTIME_BINDING_TRAVERSAL_DENIED")
                 # An operator ACL on a control directory must never be expanded implicitly.
                 import errno
                 for attribute in ("system.posix_acl_access", "system.posix_acl_default"):
