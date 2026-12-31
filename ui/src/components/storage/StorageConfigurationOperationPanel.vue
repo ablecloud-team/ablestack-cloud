@@ -48,6 +48,7 @@
           <a-typography-text copyable>{{ operation.originalfailure.code }}</a-typography-text> · {{ phaseLabel(operation.originalfailure.phase) }}
           <span v-if="preparationReason" class="storage-configuration-operation__reason">{{ preparationReason }}</span>
         </a-descriptions-item>
+        <a-descriptions-item v-if="preparationType" :label="$t('label.storage.configuration.failure.reason')"><code>{{ preparationType }}</code></a-descriptions-item>
         <a-descriptions-item v-if="blockedProtocol" :label="$t('label.protocol')">{{ blockedProtocol }}</a-descriptions-item>
         <a-descriptions-item v-if="additionalBlockingCodes.length" :label="$t('label.storage.configuration.first.failure.detail')">
           <a-tag v-for="code in additionalBlockingCodes" :key="code">{{ code }}</a-tag>
@@ -88,6 +89,11 @@ export default {
   emits: ['refresh', 'resume'],
   data () { return { rows: [], historyReadComplete: false, selectedRefreshing: false, selectedRead: 0, loading: false, readFailed: false, selected: null, generation: 0 } },
   computed: {
+    preparationType () {
+      const failure = this.operation?.originalfailure
+      if (failure?.code !== 'PREPARATION_REJECTED' || !/^[A-Za-z][A-Za-z0-9]{1,80}(Exception|Error)$/.test(failure.type || '')) return ''
+      return failure.type
+    },
     guestStatus () {
       const observation = this.operation?.observation
       if (!observation || ['COMMITTED', 'ROLLED_BACK'].includes(this.operation.state)) return ''
@@ -99,7 +105,7 @@ export default {
       return this.$t('label.storage.configuration.rollback.' + sharedfsRollbackKey(this.operation))
     },
     interruptedPreparation () {
-      return this.operation?.canresume && this.operation.state === 'PENDING' && this.operation.observation?.state === 'NOT_FOUND'
+      return this.operation?.canresume && ['PENDING', 'RECOVERY_REQUIRED'].includes(this.operation.state) && this.operation.observation?.state === 'NOT_FOUND'
     },
     resultContext () {
       return this.$t(['COMMITTED', 'ROLLED_BACK'].includes(this.operation?.state)
