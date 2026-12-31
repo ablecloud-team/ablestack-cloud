@@ -1790,11 +1790,13 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 if (!"COMMITTED".equals(op.getState()) || !"CREATE".equals(op.getAction()) || op.getResourceUuid() == null) continue;
                 String type = op.getResourceType();
                 if (!java.util.Arrays.asList("CreateStorageNfsExportCmd", "CreateStorageSmbShareCmd",
-                        "CreateStorageIscsiTargetCmd", "CreateStorageNvmeOfSubsystemCmd").contains(type)) continue;
+                        "CreateStorageIscsiTargetCmd", "CreateStorageNvmeOfNamespaceCmd").contains(type)) continue;
                 String api = "c" + type.substring(1, type.length() - 3);
                 for (VolumeVO volume : data.values()) {
                     if (!op.getResourceUuid().equals(endpoints.get(volume.getId()))) continue;
-                    String request = csiReceipt(instance.getUuid() + ":" + api + ":resource:" + volume.getUuid() + ":" + op.getBaseRevision());
+                    // The subsystem has no backing DATA. CSI binds it on namespace creation.
+                    String key = "CreateStorageNvmeOfNamespaceCmd".equals(type) ? "namespace:" : "resource:";
+                    String request = csiReceipt(instance.getUuid() + ":" + api + ":" + key + volume.getUuid() + ":" + op.getBaseRevision());
                     boolean match = false;
                     for (int attempt = 0; attempt <= 2; attempt++) {
                         if (request.equals(op.getRequestId())) { match = true; break; }
