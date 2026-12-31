@@ -116,7 +116,10 @@ final class StorageServiceConfigurationCoordinator {
             if (StorageServiceConfigurationPreflight.runtimeWriting(upgrades.findActiveByInstanceId(instance.getId())))
                 throw new CloudRuntimeException("RUNTIME_WRITER_ACTIVE");
             if (locked.getActiveLifecycleOperationUuid() != null) throw new CloudRuntimeException("SHAREDFS_DELETION_ACTIVE");
-            if (locked.getActiveConfigurationOperationId() != null) throw new CloudRuntimeException("Configuration recovery is pending; inspect the active operation before a new change");
+            if (locked.getActiveConfigurationOperationId() != null) {
+                StorageServiceConfigurationOperationVO active = operations.findById(locked.getActiveConfigurationOperationId());
+                throw new CloudRuntimeException("CONFIGURATION_WRITER_ACTIVE " + operationStatus(active, instance.getId()));
+            }
             if (!Objects.equals(locked.getVmId(), instance.getVmId())) throw new CloudRuntimeException("CONFIGURATION_VM_CHANGED");
             if (restoring && (locked.getVmId() == null || cmd.getExpectedRevision() == null)) {
                 throw new CloudRuntimeException("RESTORE_TARGET_VM_REQUIRED");
@@ -337,6 +340,158 @@ final class StorageServiceConfigurationCoordinator {
         } finally { context.accept(null); }
     }
 
+    // A PENDING operation has not reached the durable transition to VALIDATING.
+    // Only the explicit resume action can retire this reservation. A read never releases it.
+    static boolean unstartedReservation(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+        return op != null && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+                && op.getCreated() != null && op.getCreated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && (("CREATE".equals(op.getAction()) && Arrays.asList("CreateStorageNfsExportCmd",
+                        "CreateStorageNvmeOfSubsystemCmd", "CreateStorageNvmeOfNamespaceCmd").contains(op.getResourceType()))
+                    || ("DELETE".equals(op.getAction()) && "DeleteStorageNvmeOfSubsystemCmd".equals(op.getResourceType())
+                        && "NVME_OF".equals(op.getProtocol()) && op.getTargetRevision() == op.getBaseRevision() + 1
+                        && !observed.has("pathbindings") && !observed.has("originalfailure")))
+                && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
+                && instance.getConfigurationRevision() == op.getBaseRevision()
+                && "PENDING".equals(op.getState()) && "PREPARING".equals(op.getPhase())
+                && op.getBeforeSnapshot() == null && op.getCompleted() == null
+                && (op.getCandidateSnapshot() == null || parsed(op.getCandidateSnapshot()).keySet().equals(java.util.Collections.singleton("publicRequest")))
+                && matches(op, observed) && new com.google.gson.JsonPrimitive("NOT_FOUND").equals(observed.get("state"))
+                && new com.google.gson.JsonPrimitive(false).equals(observed.get("workerActive")) && !observed.has("execution");
+    }
+
+    // NOT_FOUND alone is insufficient. A settled operation from an earlier
+    // process requires a second observation and the prior durable guest receipt.
+    private static boolean firstIscsiListener(StorageServiceConfigurationOperationVO op) {
+        return op.getBaseRevision() == 0 && op.getTargetRevision() == 1
+                && "EnableStorageServiceProtocolCmd".equals(op.getResourceType())
+                && "ISCSI".equals(op.getProtocol()) && "CREATE".equals(op.getAction())
+                && op.getResourceUuid() != null && !op.getResourceUuid().isBlank();
+    }
+
+    // No prior receipt exists at revision zero. A missing journal alone is
+    // insufficient: require a fresh, empty guest and an unused default port.
+    private void verifyEmptyIscsi(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        if (operations.listByInstance(instance.getId()).stream().anyMatch(row -> row.getId() != op.getId()
+                && !"ROLLED_BACK".equals(row.getState()))) {
+            throw new CloudRuntimeException("INITIAL_CONFIGURATION_HISTORY_CONFLICT");
+        }
+        StorageServiceGuestCommandResult result = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "inventory", "{}", 20, java.util.Collections.emptySet()));
+        if (result == null || !result.isSuccess()) throw new CloudRuntimeException("INITIAL_INVENTORY_UNAVAILABLE");
+        JsonObject inventory = parsed(result.getResultJson());
+        JsonObject targets = inventory.getAsJsonObject("iscsiTargets");
+        JsonObject runtime = inventory.getAsJsonObject("iscsiRuntime");
+        JsonObject metadata = inventory.getAsJsonObject("runtimeObservability").getAsJsonObject("iscsiTargets");
+        java.time.Instant now = java.time.Instant.now();
+        java.time.Instant observed = java.time.Instant.parse(metadata.get("observedAt").getAsString());
+        if (!new com.google.gson.JsonPrimitive(true).equals(metadata.get("available"))
+                || metadata.get("bootId").getAsString().isBlank() || observed.isBefore(now.minusSeconds(30))
+                || observed.isBefore(op.getUpdated().toInstant()) || observed.isAfter(now.plusSeconds(5))
+                || targets == null || targets.size() != 0
+                || !new com.google.gson.JsonPrimitive(false).equals(runtime.get("listening"))
+                || !new com.google.gson.JsonPrimitive(false).equals(runtime.getAsJsonObject("portStatus").get("3260"))) {
+            throw new CloudRuntimeException("INITIAL_ISCSI_RUNTIME_NOT_EMPTY_OR_STALE");
+        }
+    }
+
+    private static boolean reservedIscsiTarget(StorageServiceConfigurationOperationVO op) {
+        return "CreateStorageIscsiTargetCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction())
+                && "ISCSI".equals(op.getProtocol()) && op.getBaseRevision() > 0
+                && op.getResourceUuid() != null && !op.getResourceUuid().isBlank();
+    }
+
+    static boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+        boolean supported = ("DeleteStorageIscsiAclCmd".equals(op.getResourceType()) && "DELETE".equals(op.getAction()))
+                || ("CreateStorageSmbShareCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction()));
+        return (supported || firstIscsiListener(op) || reservedIscsiTarget(op)) && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+                && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
+                && instance.getConfigurationRevision() == op.getBaseRevision() && (op.getBaseRevision() > 0 || firstIscsiListener(op))
+                && op.getTargetRevision() == op.getBaseRevision() + 1 && op.getCompleted() == null
+                && op.getUpdated() != null && op.getUpdated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && "RECOVERY_REQUIRED".equals(op.getState()) && "OBSERVING".equals(op.getPhase())
+                && op.getBeforeSnapshot() != null && op.getCandidateSnapshot() != null
+                && parsed(op.getCandidateSnapshot()).has("tables")
+                && matches(op, observed) && new com.google.gson.JsonPrimitive("NOT_FOUND").equals(observed.get("state"))
+                && new com.google.gson.JsonPrimitive(false).equals(observed.get("workerActive"))
+                && !observed.has("execution") && !observed.has("pathbindings") && !observed.has("originalfailure");
+    }
+
+    private JsonObject journalRead(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, String verb) {
+        StorageServiceGuestCommandResult read = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "configuration operation " + verb, JSON.toJson(identity(op, instance)), 20, java.util.Collections.emptySet()));
+        if (read == null || !read.isSuccess()) throw new CloudRuntimeException("JOURNAL_OBSERVATION_UNAVAILABLE");
+        return parsed(read.getResultJson());
+    }
+
+    private void retireMissingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        if (firstIscsiListener(op)) {
+            verifyEmptyIscsi(instance, op);
+        } else {
+            StorageServiceConfigurationOperationVO prior = operations.listByInstance(instance.getId()).stream()
+                    .filter(row -> "COMMITTED".equals(row.getState()) && row.getTargetRevision() == op.getBaseRevision())
+                    .findFirst().orElseThrow(() -> new CloudRuntimeException("PREVIOUS_COMMIT_UNAVAILABLE"));
+            // For an already COMMITTED receipt guest resume returns the terminal
+            // record under the instance lock. Never resubmit the uncertain candidate.
+            for (String verb : Arrays.asList("show", "resume")) {
+                JsonObject receipt = journalRead(instance, prior, verb);
+                if (!matches(prior, receipt) || !new com.google.gson.JsonPrimitive("COMMITTED").equals(receipt.get("state"))
+                        || !new com.google.gson.JsonPrimitive(instance.getUuid()).equals(receipt.get("instanceUuid"))
+                        || !receipt.has("targetRevision") || receipt.get("targetRevision").getAsLong() != op.getBaseRevision())
+                    throw new CloudRuntimeException("PREVIOUS_COMMIT_MISMATCH");
+            }
+        }
+        JsonObject observed = journalRead(instance, op, "show");
+        Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+            StorageServiceInstanceVO locked = instances.lockRow(instance.getId(), true);
+            StorageServiceConfigurationOperationVO pending = operations.lockRow(op.getId(), true);
+            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !missingDispatch(locked, pending, observed))
+                throw new CloudRuntimeException("DISPATCH_STATE_CHANGED");
+            StorageServiceConfigurationPlan plan = new StorageServiceConfigurationPlan(locked.getId(), protocols, shares, targets, rules, text -> { });
+            plan.directoryPolicies(directoryPolicies);
+            plan.restore(pending.getCandidateSnapshot(), pending.getBeforeSnapshot());
+            if (firstIscsiListener(pending)) {
+                plan.discardInitialIscsiListener(pending.getResourceUuid(), pending.getBeforeSnapshot());
+            } else if (reservedIscsiTarget(pending)) {
+                plan.discardUnstartedIscsiTarget(pending.getResourceUuid());
+            } else {
+                plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
+            }
+            pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"OBSERVING\",\"started\":false}");
+            pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
+            pending.setGuestObservationJson(observed.toString());
+            pending.setState("ROLLED_BACK");
+            pending.setPhase("COMPLETED");
+            pending.setCompleted(new Date());
+            save(pending);
+            locked.setActiveConfigurationOperationId(null);
+            instances.update(locked.getId(), locked);
+            return true;
+        });
+    }
+
+    private void retireUnstarted(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        StorageServiceGuestCommandResult read = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "configuration operation show", JSON.toJson(identity(op, instance)), 20, java.util.Collections.emptySet()));
+        if (read == null || !read.isSuccess()) throw new CloudRuntimeException("OBSERVATION_UNAVAILABLE");
+        JsonObject observed = parsed(read.getResultJson());
+        Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+            StorageServiceInstanceVO locked = instances.lockRow(instance.getId(), true);
+            StorageServiceConfigurationOperationVO pending = operations.lockRow(op.getId(), true);
+            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !unstartedReservation(locked, pending, observed))
+                throw new CloudRuntimeException("PREPARATION_STATE_CHANGED");
+            pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"PREPARING\",\"started\":false}");
+            pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
+            pending.setGuestObservationJson(observed.toString());
+            pending.setState("ROLLED_BACK");
+            pending.setPhase("COMPLETED");
+            pending.setCompleted(new Date());
+            save(pending);
+            locked.setActiveConfigurationOperationId(null);
+            instances.update(locked.getId(), locked);
+            return true;
+        });
+    }
+
     void resume(final StorageServiceInstanceVO instance, final StorageServiceConfigurationOperationVO op,
             final Consumer<StorageServiceConfigurationPlan> recoverDatabaseActions) {
         resume(instance,op,recoverDatabaseActions,null,null);
@@ -347,6 +502,10 @@ final class StorageServiceConfigurationCoordinator {
         StorageServiceInstanceVO current = instances.findById(instance.getId());
         if (!Objects.equals(current.getActiveConfigurationOperationId(), op.getId()))
             throw new CloudRuntimeException("Configuration reservation does not belong to this operation");
+        if ("PENDING".equals(op.getState()) && instance.getVmId() != null) {
+            retireUnstarted(instance, op);
+            return;
+        }
         if (instance.getVmId() == null || op.getBeforeSnapshot() == null || op.getCandidateSnapshot() == null)
             throw new CloudRuntimeException("Configuration recovery requires the original System VM and durable candidate");
         if (smbEndpointOperation(op) && current.getConfigurationRevision() == op.getTargetRevision()) {
@@ -355,6 +514,10 @@ final class StorageServiceConfigurationCoordinator {
         }
         JsonObject observation = rpc(instance, "configuration operation show", identity(op, instance));
         if (!matches(op, observation)) throw new CloudRuntimeException("Guest configuration identity is unconfirmed");
+        if (missingDispatch(instance, op, observation)) {
+            retireMissingDispatch(instance, op);
+            return;
+        }
         String state = observation.has("state") ? observation.get("state").getAsString() : "UNKNOWN";
         if (!Arrays.asList("VERIFIED", "COMMITTED", "ROLLED_BACK").contains(state)
                 || "VERIFIED".equals(state) && observation.has("nfsClientPolicy"))
@@ -485,6 +648,7 @@ final class StorageServiceConfigurationCoordinator {
     private void finish(final StorageServiceConfigurationOperationVO op, final String state, final boolean release) {
         Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
             StorageServiceInstanceVO locked = instances.lockRow(op.getInstanceId(), true);
+            if (!Objects.equals(locked.getActiveConfigurationOperationId(), op.getId())) return false;
             if("ROLLED_BACK".equals(state))StorageSmbServiceNames.commitRollback(smbNames,locked,op);
             if (release && Objects.equals(locked.getActiveConfigurationOperationId(), op.getId())) {
                 locked.setActiveConfigurationOperationId(null); instances.update(locked.getId(), locked);
@@ -493,6 +657,20 @@ final class StorageServiceConfigurationCoordinator {
         });
     }
     private void save(final StorageServiceConfigurationOperationVO value) {
+        if ("PENDING".equals(value.getState()) || "VALIDATING".equals(value.getPhase())) {
+            Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+                StorageServiceInstanceVO locked = instances.lockRow(value.getInstanceId(), true);
+                if (!Objects.equals(locked.getActiveConfigurationOperationId(), value.getId()))
+                    throw new CloudRuntimeException("CONFIGURATION_RESERVATION_CHANGED");
+                persistOperation(value);
+                return true;
+            });
+            return;
+        }
+        persistOperation(value);
+    }
+
+    private void persistOperation(final StorageServiceConfigurationOperationVO value) {
         StorageServiceConfigurationOperationVO update = operations.createForUpdate(value.getId());
         update.setResourceUuid(value.getResourceUuid());
         update.setState(value.getState()); update.setPhase(value.getPhase()); update.setUpdated(new Date());
@@ -503,8 +681,43 @@ final class StorageServiceConfigurationCoordinator {
         update.setRollbackResultJson(value.getRollbackResultJson()); update.setGuestObservationJson(value.getGuestObservationJson());
         update.setCompleted(value.getCompleted()); operations.update(value.getId(), update);
     }
+    // Only publish the operation identity and bounded status codes, never a request or guest payload.
+    static JsonObject operationStatus(StorageServiceConfigurationOperationVO op, long instanceId) {
+        JsonObject status = new JsonObject();
+        status.addProperty("nextaction", "INSPECT");
+        if (op == null || op.getInstanceId() != instanceId) {
+            return status;
+        }
+        status.addProperty("operationid", op.getUuid());
+        status.addProperty("state", op.getState());
+        status.addProperty("phase", op.getPhase());
+        status.addProperty("baserevision", op.getBaseRevision());
+        JsonElement rollback = parsed(op.getRollbackResultJson()).get("state");
+        if ("PENDING".equals(op.getState()) || "RUNNING".equals(op.getState())) {
+            status.addProperty("nextaction", "POLL");
+        } else if ("COMMITTED".equals(op.getState())) {
+            status.addProperty("nextaction", "READ_RESULT");
+        } else if ("ROLLED_BACK".equals(op.getState()) && op.getCompleted() != null
+                && rollback != null && rollback.isJsonPrimitive() && "NOT_NEEDED".equals(rollback.getAsString())) {
+            // Re-evaluate with a new request ID only after correcting the precondition.
+            status.addProperty("nextaction", "RECHECK");
+        }
+        JsonElement code = parsed(op.getOriginalFailureJson()).get("code");
+        if (code != null && code.isJsonPrimitive() && code.getAsString().matches("[A-Z][A-Z0-9_]{0,95}")) {
+            status.addProperty("failurecode", code.getAsString());
+            if ("PREPARATION_INTERRUPTED".equals(code.getAsString()) && "CreateStorageSmbShareCmd".equals(op.getResourceType())
+                    && "RECHECK".equals(status.get("nextaction").getAsString()) && parsed(op.getCandidateSnapshot()).has("tables")) {
+                status.addProperty("mountedresumeversion", 1);
+            }
+        }
+        return status;
+    }
+
     private <T> T replay(final StorageServiceConfigurationOperationVO op, final Class<T> type) {
-        if (!"COMMITTED".equals(op.getState())) throw new CloudRuntimeException("Existing configuration operation " + op.getUuid() + " is " + op.getState() + "; no duplicate apply was sent");
+        if (!"COMMITTED".equals(op.getState())) {
+            throw new CloudRuntimeException("Existing configuration operation " + operationStatus(op, op.getInstanceId())
+                    + "; no duplicate apply was sent");
+        }
         return JSON.fromJson(parsed(op.getCandidateSnapshot()).get("response"), type);
     }
     private static String action(final BaseStorageServiceConfigurationCmd cmd) {

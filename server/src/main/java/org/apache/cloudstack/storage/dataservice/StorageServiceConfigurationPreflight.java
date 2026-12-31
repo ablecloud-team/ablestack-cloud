@@ -58,6 +58,7 @@ final class StorageServiceConfigurationPreflight {
     private final StorageBlockTargetDao targets;
     private final StorageAccessRuleDao rules;
     private final VolumeDao volumes;
+    org.apache.cloudstack.storage.sharedfs.dao.SharedFSDao sharedFilesystems;
     private final StorageServiceRuntimeUpgradeDao upgrades;
     private final StorageServiceGuestCommandDispatcher guest;
     private final Consumer<VolumeVO> volumeAccess;
@@ -93,9 +94,12 @@ final class StorageServiceConfigurationPreflight {
             throw new InvalidParameterValueException("Public preflight intent exceeds its bound");
         try {
             JsonObject value=JsonParser.parseString(raw).getAsJsonObject();
-            Set<String> allowed=new HashSet<>(Arrays.asList("api","resourceid","protocol","recursive","volumeid","volumemode","newvolume","endpointid","listenip","port","posixchanges","name","path","idmappingmode","expectedpolicyrevision","smbinheritance","smbcreation","smboptions","smbfullapply","relativepath","createdirectory","directorypolicyid","smbfileidentity","guestok","publicationrequired","shareid","smbclientaccess","exportid","nfsclientpolicy","smbprincipal","smbprincipaltype","aclchanges","fqdn","kind","id"));
+            Set<String> allowed=new HashSet<>(Arrays.asList("api","previousrequestid","resourceid","protocol","recursive","volumeid","volumemode","newvolume","endpointid","listenip","port","posixchanges","name","path","idmappingmode","expectedpolicyrevision","smbinheritance","smbcreation","smboptions","smbfullapply","relativepath","createdirectory","directorypolicyid","smbfileidentity","guestok","publicationrequired","shareid","smbclientaccess","exportid","nfsclientpolicy","smbprincipal","smbprincipaltype","aclchanges","fqdn","kind","id"));
             if (!allowed.containsAll(value.keySet())) throw new IllegalArgumentException();
             api(value.get("api").getAsString());
+            if (value.has("previousrequestid") && (!value.get("previousrequestid").isJsonPrimitive()
+                    || !java.util.UUID.fromString(value.get("previousrequestid").getAsString()).toString()
+                            .equals(value.get("previousrequestid").getAsString()))) throw new IllegalArgumentException();
             if(StorageSmbServiceNames.api(value.get("api").getAsString())){
                 if(!new HashSet<>(Arrays.asList("api","id","endpointid","fqdn","kind")).containsAll(value.keySet()))throw new IllegalArgumentException();
                 if(value.has("fqdn"))value.addProperty("fqdn",StorageSmbServiceNames.canonicalFqdn(value.get("fqdn").getAsString()));
@@ -364,9 +368,11 @@ final class StorageServiceConfigurationPreflight {
         List<StorageBlockTargetVO> bs=targets.listByInstanceIdAndProtocol(instance.getId(),protocol);
         JsonElement ref=intent.has("resourceid")?intent.get("resourceid"):intent.get("id");
         StorageFileShareVO selectedFile=null; StorageBlockTargetVO selectedBlock=null;
+        StorageAccessRuleVO selectedAcl = null;
         if (ref!=null) {
             if (name.contains("Acl")) {
                 StorageAccessRuleVO selected=rule(ref);
+                selectedAcl = selected;
                 if (selected==null) throw new InvalidParameterValueException("Configuration resource not found");
                 JsonPrimitive parent=new JsonPrimitive(selected.getResourceId());
                 if (selected.getResourceType()==StorageServiceInstance.AccessResourceType.FILE_SHARE) selectedFile=share(parent);
@@ -426,6 +432,30 @@ final class StorageServiceConfigurationPreflight {
         query.addProperty("revision",instance.getConfigurationRevision()); query.addProperty("protocol",protocol.name());
         query.addProperty("action",name.startsWith("delete")?"DELETE":name.startsWith("update")?"UPDATE":"CREATE");
         query.addProperty("drainrequired",drain);
+        // Reconstruct the scope from authorized rows. Never accept an initiator or target scope from the caller.
+        if (selectedBlock != null && selectedBlock.getVolumeId() != null && selectedBlock.getTargetName() != null
+                && ("deleteStorageIscsiTarget".equals(name) || "deleteStorageIscsiAcl".equals(name))) {
+            VolumeVO data = volumes.findById(selectedBlock.getVolumeId());
+            if (data != null && data.getUuid() != null) {
+                JsonObject scope = new JsonObject();
+                scope.addProperty("target", selectedBlock.getTargetName());
+                scope.addProperty("uuid", selectedBlock.getUuid());
+                scope.addProperty("lun", selectedBlock.getLunOrNamespace());
+                scope.addProperty("volume", data.getUuid());
+                // A dedicated CSI target uses the SharedFS UUID, not the device UUID.
+                if (selectedAcl == null && sharedFilesystems != null && instance.getVmId() != null
+                        && selectedBlock.getTargetName().startsWith("iqn.2026-01.com.ablecloud:csi.")
+                        && Objects.equals(instance.getVmId(), data.getInstanceId())) {
+                    org.apache.cloudstack.storage.sharedfs.SharedFSVO primaryFs = sharedFilesystems.findByVm(instance.getVmId());
+                    if (primaryFs != null && Objects.equals(primaryFs.getVolumeId(), data.getId())
+                            && selectedBlock.getTargetName().equals("iqn.2026-01.com.ablecloud:csi." + primaryFs.getUuid())) {
+                        scope.addProperty("primarysharedfs", primaryFs.getUuid());
+                    }
+                }
+                if (selectedAcl != null) scope.addProperty("initiator", selectedAcl.getPrincipal());
+                query.add("iscsidrain", scope);
+            }
+        }
         if (smbEndpoint) {
             query.addProperty("smblistenerchange", true);
             JsonObject endpoint = new JsonObject();
@@ -520,10 +550,25 @@ final class StorageServiceConfigurationPreflight {
             });
             identityDigest = "\nNFS_IDENTITY:" + StorageNfsIdentityMapping.valid(intent.get("idmappingmode").getAsString()) + ":" + vector;
         }
+        // Bind the acknowledgement to the actual endpoints and the requested change.
+        // API clients and commandIntent need not insert JSON keys in the same order.
+        if (smbEndpoint) {
+            JsonArray listeners = new JsonArray();
+            protocols.listByInstanceIdAndProtocol(instance.getId(), protocol).stream()
+                    .sorted(java.util.Comparator.comparing(StorageServiceProtocolVO::getUuid)).forEach(row -> {
+                JsonObject item = new JsonObject();
+                item.addProperty("id", row.getUuid());
+                item.addProperty("enabled", row.isEnabled());
+                item.addProperty("listenip", row.getListenIp());
+                item.addProperty("port", row.getPort());
+                listeners.add(item);
+            });
+            identityDigest += "\nSMB_LISTENERS:" + listeners;
+        }
         if(query.has("nfsclientpolicy"))identityDigest += "\nNFS_CLIENT_POLICY:"+query.get("nfsclientpolicy");
         if(query.has("smbclientaccess"))identityDigest += "\nSMB_CLIENT_ACCESS:"+query.get("smbclientaccess");
         query.addProperty("resourcesdigest",org.apache.commons.codec.digest.DigestUtils.sha256Hex(String.join("\n",refs) +
-                (smbEndpoint ? "\nSMB_ENDPOINT:" + intent.toString() : "") + identityDigest + (query.has("smbcreation") ? "\nSMB_CREATION:"+query.get("smbcreation") : "") + (query.has("smbinheritance") ? "\\nSMB_INHERITANCE:"+query.get("smbinheritance") : "")));
+                (smbEndpoint ? "\nSMB_ENDPOINT:" + new Gson().toJson(new java.util.TreeMap<>(intent.asMap())) : "") + identityDigest + (query.has("smbcreation") ? "\nSMB_CREATION:"+query.get("smbcreation") : "") + (query.has("smbinheritance") ? "\\nSMB_INHERITANCE:"+query.get("smbinheritance") : "")));
         query.addProperty("ackrequired",(protocol==StorageServiceInstance.Protocol.NFS || protocol==StorageServiceInstance.Protocol.SMB) && (!refs.isEmpty() || query.has("posixchanges") && query.getAsJsonObject("posixchanges").size()>0));
         if (instance.getVmId()==null) throw new InvalidParameterValueException("SystemVM is unavailable");
         JsonObject report;
@@ -589,6 +634,16 @@ final class StorageServiceConfigurationPreflight {
         if (smbEndpoint) {
             try { smbListenerValidation.accept(instance, intent); }
             catch (InvalidParameterValueException error) { block(report, error.getMessage()); }
+        }
+        if (protocol == StorageServiceInstance.Protocol.SMB && report.has("impact")) {
+            JsonObject impact = report.getAsJsonObject("impact");
+            impact.addProperty("existingsharecount", fs.size());
+            if (smbEndpoint) {
+                impact.add("requestedendpoint", query.get("smbendpoint").deepCopy());
+                impact.addProperty("smbaction", "LISTENER_CHANGE");
+            } else if ("createStorageSmbShare".equals(name)) {
+                impact.addProperty("smbaction", "ADD_SHARE");
+            }
         }
         report.add("intent", query);
         if(selectedFile!=null && directoryRemovalGuard!=null

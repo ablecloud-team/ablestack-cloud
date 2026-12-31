@@ -131,6 +131,99 @@ final class StorageServiceConfigurationPlan {
     }
     void commit() { for (Table<?> table : tables.values()) table.commit(false); for (Table<?> table : tables.values()) table.commit(true);
         databaseActions.forEach(Runnable::run); }
+    void discardInitialIscsiListener(String uuid, String before) {
+        int count = 0;
+        for (Table<?> table : tables.values()) {
+            if (table.original.isEmpty() && table.rows.isEmpty()) continue;
+            if (table.type != StorageServiceProtocolVO.class || table.original.size() > 2
+                    || !table.original.keySet().equals(table.rows.keySet()) || table.reservations.size() != 1 || !table.removed.isEmpty()) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_SCOPE_MISMATCH");
+            }
+            Long id = table.reservations.iterator().next();
+            // SharedFS may register its default NFS endpoint outside configuration history.
+            // It must match all three images and is never a reservation to release.
+            JsonArray baseline = JsonParser.parseString(before).getAsJsonObject().getAsJsonArray(table.type.getSimpleName());
+            if (baseline == null || baseline.size() != table.rows.size() - 1) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_BASELINE_MISMATCH");
+            }
+            for (Long existing : table.original.keySet()) {
+                if (existing.equals(id)) continue;
+                StorageServiceProtocolVO nfs = (StorageServiceProtocolVO) table.underlying.lockRow(existing, true);
+                if (nfs == null || nfs.getInstanceId() != instanceId || nfs.getProtocol() != StorageServiceInstance.Protocol.NFS
+                        || !Integer.valueOf(2049).equals(nfs.getPort()) || nfs.getState() != StorageServiceInstance.ResourceState.Ready
+                        || !baseline.get(0).equals(JSON.toJsonTree(nfs, table.type))
+                        || !baseline.get(0).equals(JSON.toJsonTree(table.rows.get(existing), table.type))) {
+                    throw new CloudRuntimeException("INITIAL_LISTENER_BASELINE_CHANGED");
+                }
+            }
+            StorageServiceProtocolVO current = (StorageServiceProtocolVO) table.underlying.lockRow(id, true);
+            StorageServiceProtocolVO desired = (StorageServiceProtocolVO) table.rows.get(id);
+            if (current == null || desired == null || !table.original.containsKey(id)
+                    || current.getInstanceId() != instanceId || desired.getInstanceId() != instanceId
+                    || !uuid.equals(current.getUuid()) || !uuid.equals(desired.getUuid())
+                    || current.getProtocol() != StorageServiceInstance.Protocol.ISCSI || desired.getProtocol() != current.getProtocol()
+                    || (current.getPort() != null && !Integer.valueOf(3260).equals(current.getPort()))
+                    || !Objects.equals(current.getPort(), desired.getPort())
+                    || current.getListenIp() != null || desired.getListenIp() != null
+                    || !Objects.equals(current.getConfigJson(), desired.getConfigJson())
+                    || current.getState() != StorageServiceInstance.ResourceState.Creating
+                    || desired.getState() != StorageServiceInstance.ResourceState.Ready) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_RESERVATION_MISMATCH");
+            }
+            count++;
+        }
+        if (count != 1) throw new CloudRuntimeException("INITIAL_LISTENER_RESERVATION_MISSING");
+        discardReservations();
+    }
+
+    // Only after a prior committed receipt and two negative observations under the same VM/revision.
+    void discardUnstartedIscsiTarget(String uuid) {
+        int count = 0;
+        for (Table<?> table : tables.values()) {
+            if (!table.removed.isEmpty() || !table.original.keySet().equals(table.rows.keySet())) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_SCOPE_CHANGED");
+            }
+            if (table.reservations.isEmpty()) continue;
+            if (table.type != StorageBlockTargetVO.class || table.reservations.size() != 1) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_SCOPE_CHANGED");
+            }
+            Long id = table.reservations.iterator().next();
+            StorageBlockTargetVO current = (StorageBlockTargetVO) table.underlying.lockRow(id, true);
+            StorageBlockTargetVO desired = (StorageBlockTargetVO) table.rows.get(id);
+            if (current == null || desired == null || current.getInstanceId() != instanceId || desired.getInstanceId() != instanceId
+                    || !uuid.equals(current.getUuid()) || !uuid.equals(desired.getUuid())
+                    || current.getState() != StorageServiceInstance.ResourceState.Creating
+                    || desired.getState() != StorageServiceInstance.ResourceState.Ready
+                    || current.getProtocol() != StorageServiceInstance.Protocol.ISCSI || desired.getProtocol() != current.getProtocol()
+                    || current.getVolumeId() == null || !current.getVolumeId().equals(desired.getVolumeId())
+                    || current.getTargetName() == null || !current.getTargetName().startsWith("iqn.2026-01.com.ablecloud:csi.")
+                    || !current.getTargetName().equals(desired.getTargetName())
+                    || !"0".equals(current.getLunOrNamespace()) || !"0".equals(desired.getLunOrNamespace())
+                    || !Objects.equals(current.getConfigJson(), desired.getConfigJson())) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_IDENTITY_CHANGED");
+            }
+            count++;
+        }
+        if (count != 1) throw new CloudRuntimeException("ISCSI_RESERVATION_MISSING");
+        discardReservations();
+    }
+
+    void discardUnappliedReservations(boolean creatingShare) {
+        for (Table<?> table : tables.values()) {
+            for (Long id : table.reservations) {
+                Object actual = table.underlying.lockRow(id, true);
+                Object expected = table.rows.get(id);
+                if (!creatingShare || actual == null || expected == null
+                        || !(actual instanceof StorageFileShareVO || actual instanceof StorageAccessRuleVO)
+                        || !Objects.equals(property(actual, "Uuid"), property(expected, "Uuid"))
+                        || property(actual, "Uuid") == null || !table.original.containsKey(id)
+                        || property(actual, "State") != StorageServiceInstance.ResourceState.Creating)
+                    throw new CloudRuntimeException("UNCONFIRMED_CONFIGURATION_RESERVATION");
+            }
+        }
+        discardReservations();
+    }
+
     void discardReservations() { for (Table<?> table : tables.values()) table.discard(); }
     String resourceUuid(final String command, final Map<String, Object> request) {
         Object id = request.get("id");

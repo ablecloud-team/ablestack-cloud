@@ -45,8 +45,7 @@ public class StorageServiceGuestCommandDispatcherImpl implements StorageServiceG
             throw new CloudRuntimeException("Storage Service System VM is not running on a host: " + vm.getInstanceName());
         }
 
-        StorageServiceHostCommand hostCommand = new StorageServiceHostCommand(vm.getInstanceName(), command.getOperation(),
-                command.getPayload(), command.getTimeoutSeconds(), command.getMaskedFields());
+        StorageServiceHostCommand hostCommand = toHostCommand(vm.getInstanceName(), command);
         Answer answer = agentManager.easySend(hostId, hostCommand);
         if (answer == null) {
             throw new CloudRuntimeException("No response from host agent for Storage Service System VM: " + vm.getInstanceName());
@@ -57,5 +56,20 @@ public class StorageServiceGuestCommandDispatcherImpl implements StorageServiceG
 
         StorageServiceHostAnswer storageAnswer = (StorageServiceHostAnswer) answer;
         return new StorageServiceGuestCommandResult(storageAnswer.getResult(), storageAnswer.getDetails(), storageAnswer.getResultJson());
+    }
+
+    static StorageServiceHostCommand toHostCommand(String vmName, StorageServiceGuestCommand command) {
+        StorageServiceHostCommand hostCommand = new StorageServiceHostCommand(vmName, command.getOperation(),
+                command.getPayload(), command.getTimeoutSeconds(), command.getMaskedFields());
+        // Initial DATA and configuration prechecks share the host queue with template copies. Allow the
+        // configured transport budget without extending the guest execution limit
+        // or reissuing a format request whose outcome is unknown.
+        String operation = command.getOperation();
+        if ("volume prepare start".equals(operation) || "volume prepare status".equals(operation)
+                || "volume prepare resume".equals(operation)
+                || "configuration capability show".equals(operation) || "configuration operation commit".equals(operation)) {
+            hostCommand.setWait(Math.max(command.getTimeoutSeconds(), StorageServiceInstance.StorageServiceCommandTimeout.value()));
+        }
+        return hostCommand;
     }
 }

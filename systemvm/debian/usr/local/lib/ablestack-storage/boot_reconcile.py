@@ -347,6 +347,18 @@ class Runtime:
                     code = json.loads(line).get("code", "")
                     if re.fullmatch(r"[A-Z][A-Z0-9_]{1,95}", code): raise RecoveryError(code)
                 except (ValueError, AttributeError): pass
+            if protocol == "SMB":
+                # Never relay traceback text, subprocess arguments, share names or credentials.
+                error = value.get("stderr", "")
+                known = re.search(r"(?m)^(?:shared_directory_policy[.])?PolicyError: ([A-Z][A-Z0-9_]{1,72})$", error)
+                if known and known[1].startswith(("SMB_", "DIRECTORY_", "FILE_SHARE_", "VOLUME_")):
+                    raise RecoveryError(known[1])
+                frames = re.findall(r'(?m)^  File "(?:<stdin>|[^"]*/(shared_directory_policy|smb_file_identity|smb_client_access)[.]py)", line ([0-9]{1,5})', error)
+                kind = re.search(r"(?m)^(?:[a-z_]+[.])?(PolicyError|ValueError|KeyError|TypeError|AttributeError|PermissionError|RuntimeError|CalledProcessError|FileNotFoundError|OSError|ImportError):", error)
+                if frames:
+                    module, line = frames[-1]
+                    raise RecoveryError("SMB_" + (module or "APPLY").upper() + "_" + line
+                                        + "_" + (kind[1].upper() if kind else "FAILED"))
             raise RecoveryError(protocol + "_PREPARATION_FAILED")
         # Some existing SMB apply paths emit two JSON lines.
         try:

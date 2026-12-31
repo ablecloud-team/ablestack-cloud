@@ -252,7 +252,7 @@ final class StorageConfigSnapshot {
             fields(volume, Set.of("uuid", "bytes", "provisioning", "filesystem", "filesystemUuid", "serial", "mountSource", "fsRoot"), true);
             String id = string(volume, "uuid");
             if (!isUuid(id) || !volumes.add(id) || !isInteger(volume.get("bytes")) || volume.get("bytes").getAsLong() == 0
-                    || !Set.of("SPARSE", "FAT").contains(string(volume, "provisioning"))) {
+                    || !Set.of("THIN", "SPARSE", "FAT").contains(string(volume, "provisioning"))) {
                 throw StorageConfigArchiveV1.invalid("INVALID_BACKING_VOLUME");
             }
         }

@@ -97,9 +97,10 @@ public class ApiResponseSerializer {
     }
 
     private static boolean includeListCount(ResponseObject result, Integer count) {
-        // ASN deletion requires an explicit verified zero, distinct from a malformed/unknown response.
+        // ASN and CSI volume deletion require an explicit verified zero, distinct from a malformed/unknown response.
         return count != null && (count != 0 || "listasnumbersresponse".equals(result.getResponseName())
-                || "listasnrangesresponse".equals(result.getResponseName()));
+                || "listasnrangesresponse".equals(result.getResponseName())
+                || "listvolumesresponse".equals(result.getResponseName()));
     }
 
     public static String toJSONSerializedString(ResponseObject result, StringBuilder log) {

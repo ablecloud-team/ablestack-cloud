@@ -17,18 +17,50 @@
 
 <template>
   <div class="setup-status">
-    <div>{{ $t('label.sharedfs.setup.' + stage) }}</div>
+    <a-tag :color="managed ? 'blue' : 'default'">{{ $t('sharedfs.csi.' + scope) }}</a-tag>
+    <template v-if="expanded">
+      <a-alert
+        v-if="resource.state === 'Error' && resource.creationstage"
+        type="warning"
+        show-icon
+        :message="[resource.creationstage, resource.creationerrorcode, resource.vmstate].filter(Boolean).join(' · ')"
+        :description="resource.creationstage === 'OBSERVATION_PENDING' ? $t('sharedfs.csi.review') : undefined" />
+      <div v-if="evidence?.observed">{{ $t('sharedfs.csi.observed') }} {{ new Date(evidence.observed).toLocaleString() }}</div>
+      <a-alert v-if="managed" type="warning" show-icon :message="$t('sharedfs.csi.warn')" />
+      <a-alert v-if="evidence?.partial" type="info" show-icon :message="$t('sharedfs.csi.partial')" />
+      <a-descriptions v-if="evidence?.mappings?.length" size="small" bordered :column="1">
+        <a-descriptions-item v-for="mapping in evidence.mappings" :key="mapping.endpoint" :label="mapping.protocol">
+          <div>PVC UID · {{ formatUid(mapping.pvc) }}</div>
+          <div>DATA · {{ mapping.data }}</div>
+          <div>{{ $t('sharedfs.csi.endpoint') }} · {{ mapping.endpoint }}</div>
+        </a-descriptions-item>
+      </a-descriptions>
+      <div v-else-if="evidence?.pvc">PVC UID · {{ formatUid(evidence.pvc) }}</div>
+      <small>{{ $t('sharedfs.csi.io') }}</small>
+    </template>
+    <div v-if="!deletion">{{ $t('sharedfs.csi.setup') }} · {{ $t('label.sharedfs.setup.' + stage) }}</div>
     <div v-if="progress">{{ progress }}</div>
     <small v-if="info?.at">{{ new Date(info.at).toLocaleString() }}</small>
     <div v-if="info?.last && stage !== 'verified'">{{ $t('label.sharedfs.setup.last') }} {{ new Date(info.last).toLocaleString() }}</div>
-    <div>{{ $t('label.sharedfs.setup.client') }}</div>
+    <div v-if="!expanded">{{ $t('label.sharedfs.setup.client') }}</div>
   </div>
 </template>
 <script>
 export default {
-  props: { resource: { type: Object, required: true } },
+  props: { expanded: Boolean, deletion: Boolean, resource: { type: Object, required: true } },
   data () { return { info: null, expiry: null, now: Date.now() } },
   computed: {
+    evidence () {
+      try {
+        const value = JSON.parse(this.resource.csievidence || 'null')
+        return Array.isArray(value?.mappings) && Number.isFinite(value.observed) ? value : null
+      } catch { return null }
+    },
+    scope () {
+      const value = this.evidence?.scope
+      return ['dedicated', 'mixed', 'unconfirmed'].includes(value) ? value : 'unknown'
+    },
+    managed () { return ['dedicated', 'mixed'].includes(this.scope) },
     progress () {
       const labels = { NFS: 'NFS', SMB: 'SMB', ISCSI: 'iSCSI', NVME_OF: 'NVMe-oF' }
       const services = this.info?.services
@@ -60,6 +92,9 @@ export default {
     window.removeEventListener('storage', this.read)
   },
   methods: {
+    formatUid (value) {
+      return String(value).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5')
+    },
     read (event) {
       const key = 'sharedfs.setup.' + this.resource.id
       if (event?.key && event.key !== key) return

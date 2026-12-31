@@ -430,6 +430,7 @@
             </div>
             <PublicIpReleaseSummary v-if="publicIpReleaseDialog" :resources="currentAction.invokedAsGroupAction ? selectedItems : [currentAction.resource || resource]" />
             <VmSnapshotSummary v-if="currentAction.api === 'createVMSnapshot'" vm-only :snapshot="{ virtualmachineid: currentAction.resource.id, virtualmachinename: currentAction.resource.displayname || currentAction.resource.name, virtualmachineinstancename: currentAction.resource.instancename, virtualmachinestate: currentAction.resource.state }" />
+            <SharedFSImpact v-if="['stopSharedFileSystem', 'restartSharedFileSystem'].includes(currentAction.api)" :key="currentAction.api" :targets="currentAction.invokedAsGroupAction ? selectedItems : [currentAction.resource || resource]" />
             <InstanceGroupDeleteSummary v-if="currentAction.api === 'deleteInstanceGroup'" :groups="currentAction.vmGroupTargets || []" />
             <VmPowerImpact v-if="currentAction.vmPowerTargets" :targets="currentAction.vmPowerTargets" :api="currentAction.api" />
             <span v-else-if="currentAction.message">
@@ -1070,6 +1071,7 @@ import { cniHistoryRouteKey } from '@/utils/cniHistory'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import DetailsInput from '@/components/widgets/DetailsInput'
 import AdvisoriesView from '@/components/view/AdvisoriesView'
+import SharedFSImpact from '@/components/view/SharedFSImpact'
 import InstanceGroupDeleteSummary from '@/components/view/InstanceGroupDeleteSummary'
 import InstanceGroupQueryStatus from '@/components/view/InstanceGroupQueryStatus'
 import { vmGroupQuery, vmGroupQueryChanged, vmGroupQueryParams, vmGroupQueryScope, vmGroupQueryRows } from '@/utils/vmGroupQuery'
@@ -1123,6 +1125,7 @@ export default {
     ActionButton,
     VmPowerImpact,
     VmSnapshotSummary,
+    SharedFSImpact,
     InstanceGroupDeleteSummary,
     InstanceGroupQueryStatus,
     SearchView,
@@ -3120,6 +3123,7 @@ export default {
       }
 
       this.loading = !sameList
+      if (this.apiName === 'listSharedFileSystems') params.includecsievidence = true
       if (this.$route.path.startsWith('/cniconfiguration')) {
         params.forcks = true
       }

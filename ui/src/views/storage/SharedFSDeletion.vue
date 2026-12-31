@@ -13,6 +13,7 @@ for the specific language governing permissions and limitations. -->
     <a-alert v-if="error" type="error" show-icon :message="error" class="section" />
     <a-spin :spinning="loading">
       <template v-if="showPlan">
+        <SharedFSSetupStatus :resource="target" expanded deletion />
         <a-button :loading="loading" :disabled="submitting" @click="reloadPlan"><template #icon><ReloadOutlined /></template>{{ $t('label.refresh') }}</a-button>
         <a-alert v-if="impact?.supported === false" type="error" show-icon message="PROVIDER_DATA_PRESERVATION_UNSUPPORTED" />
         <a-alert type="info" show-icon :message="$t('label.sharedfs.delete.preserve')" :description="$t('message.sharedfs.delete.preserve')" />
@@ -74,6 +75,7 @@ for the specific language governing permissions and limitations. -->
   </div>
 </template>
 <script>
+import SharedFSSetupStatus from './SharedFSSetupStatus.vue'
 import SharedFSTable from '@/components/storage/SharedFSTable.vue'
 import { getAPI, postAPI } from '@/api'
 import { v4 as uuid } from 'uuid'
@@ -83,7 +85,7 @@ const apiError = e => { const body = e.response?.data || {}; return body.errorte
 const unpack = json => { const root = Object.values(json || {})[0]; return root?.sharedfsdeletion?.result || root?.result }
 export default {
   name: 'SharedFSDeletion',
-  components: { ATable: SharedFSTable, MoldDialogActions, ReloadOutlined },
+  components: { SharedFSSetupStatus, ATable: SharedFSTable, MoldDialogActions, ReloadOutlined },
   props: { historyMode: { type: Boolean, default: false }, initialOperation: { type: Object, default: null }, selectedItems: { type: Array, default: () => [] }, resource: { type: Object, required: true }, currentAction: { type: Object, default: () => ({}) } },
   emits: ['close-action', 'refresh-data'],
   data () {

@@ -43,7 +43,7 @@
       <a-tab-pane :tab="$t('label.details')" key="details">
         <DetailsTab :resource="dataResource" :loading="loading && !resource.id" />
         <SharedFSCapacitySummary :resource="resource" class="storage-service" />
-        <SharedFSSetupStatus :resource="resource" />
+        <SharedFSSetupStatus :resource="resource" expanded />
         <SharedFSBootRecoverySummary :resource="resource" />
         <div v-if="hasStorageServiceApi" class="storage-service storage-service--overview">
           <h3 class="storage-service__section-title">{{ $t('label.storage.service.overview') }}</h3>
@@ -363,7 +363,7 @@
                 :pagination="{ hideOnSinglePage: true }"
 
                 :scroll="{ x: 1160 }"
-                :locale="storageTableLocale('message.storage.service.no.sessions')">
+                :locale="storageTableLocale(sessionEmptyLabel)">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'state'">
                     <a-tag :color="runtimeColor(record)">{{ storageCellValue(record, column) }}</a-tag>
@@ -735,7 +735,7 @@
                 :dataSource="smbSessionRows"
 
                 :scroll="{ x: 1320 }"
-                :locale="storageTableLocale('message.storage.service.no.sessions')">
+                :locale="storageTableLocale(sessionEmptyLabel)">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'state'">
                     <a-tag :color="runtimeColor(record)">{{ storageCellValue(record, column) }}</a-tag>
@@ -988,7 +988,7 @@
                 :dataSource="iscsiSessionRows"
 
                 :scroll="{ x: 1810 }"
-                :locale="storageTableLocale('message.storage.service.no.sessions')">
+                :locale="storageTableLocale(sessionEmptyLabel)">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'state'">
                     <a-tag :color="runtimeColor(record)">{{ storageCellValue(record, column) }}</a-tag>
@@ -1324,7 +1324,7 @@
                 :dataSource="nvmeSessionRows"
 
                 :scroll="{ x: 2700 }"
-                :locale="storageTableLocale('message.storage.service.no.sessions')">
+                :locale="storageTableLocale(sessionEmptyLabel)">
                 <template #bodyCell="{ column, record }">
                   <template v-if="column.key === 'state'">
                     <a-tag :color="runtimeColor(record)">{{ storageCellValue(record, column) }}</a-tag>
@@ -3766,8 +3766,15 @@ export default {
     qgaStatus () {
       return this.parsedHealth.qga || this.parsedHealth.qgaStatus || this.parsedHealth.guestAgent || '-'
     },
+    sessionEmptyLabel () {
+      if (this.storageService.loading || this.storageService.refreshing) return 'sharedfs.impact.loading'
+      if (this.storageReadErrors.instance || this.storageReadErrors.nvme || !Array.isArray(this.sessionsRuntime?.sessions)) {
+        return 'sharedfs.impact.unknown'
+      }
+      return 'message.storage.service.no.sessions'
+    },
     allSessions () {
-      return this.sessionsRuntime.sessions || []
+      return Array.isArray(this.sessionsRuntime?.sessions) ? this.sessionsRuntime.sessions : []
     },
     sessionsRuntime () {
       return this.parseRuntimeResult(this.storageService.sessions[0])

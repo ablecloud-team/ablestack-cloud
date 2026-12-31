@@ -42,11 +42,13 @@
         <a-descriptions-item :label="$t('label.storage.configuration.request')"><a-typography-text v-if="operation.requestid" copyable>{{ operation.requestid }}</a-typography-text><span v-else>—</span></a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.configuration.phase')">{{ phaseLabel(operation.phase) }}</a-descriptions-item>
         <a-descriptions-item v-if="!['COMMITTED', 'ROLLED_BACK'].includes(operation.state)" :label="$t('label.storage.preflight.cancel')">{{ $t('message.storage.preflight.cancel.unsupported') }}</a-descriptions-item>
+        <a-descriptions-item v-if="guestStatus" :label="$t('sharedfs.impact.guest')">{{ guestStatus }}</a-descriptions-item>
         <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><a-typography-text copyable>{{ operation.id }}</a-typography-text></a-descriptions-item>
         <a-descriptions-item v-if="operation.originalfailure?.code" :label="$t('label.storage.configuration.first.failure')">
           <a-typography-text copyable>{{ operation.originalfailure.code }}</a-typography-text> · {{ phaseLabel(operation.originalfailure.phase) }}
           <span v-if="preparationReason" class="storage-configuration-operation__reason">{{ preparationReason }}</span>
         </a-descriptions-item>
+        <a-descriptions-item v-if="preparationType" :label="$t('label.storage.configuration.failure.reason')"><code>{{ preparationType }}</code></a-descriptions-item>
         <a-descriptions-item v-if="blockedProtocol" :label="$t('label.protocol')">{{ blockedProtocol }}</a-descriptions-item>
         <a-descriptions-item v-if="additionalBlockingCodes.length" :label="$t('label.storage.configuration.first.failure.detail')">
           <a-tag v-for="code in additionalBlockingCodes" :key="code">{{ code }}</a-tag>
@@ -65,8 +67,9 @@
       </a-descriptions>
       <a-alert v-if="operation.observation?.execution?.overdue" type="warning" show-icon :message="$t('message.storage.preflight.overdue')" />
       <a-alert v-if="operation.observationwarning || operation.observation?.observationAvailable === false" type="warning" show-icon :message="$t('message.storage.configuration.observation.unavailable')" />
+      <a-alert v-if="interruptedPreparation" type="warning" show-icon :message="$t('sharedfs.preparation.interrupted')" />
       <div class="detail-tab-toolbar storage-configuration-operation__toolbar">
-        <a-button v-if="operation.canresume" type="primary" @click="$emit('resume', operation)">{{ $t('label.storage.configuration.resume') }}</a-button>
+        <a-button v-if="operation.canresume" type="primary" @click="$emit('resume', operation)">{{ $t(interruptedPreparation ? 'sharedfs.preparation.verify' : 'label.storage.configuration.resume') }}</a-button>
         <a-button :loading="refreshing" @click="$emit('refresh')"><template #icon><ReloadOutlined /></template>{{ $t('label.refresh') }}</a-button>
       </div>
     </template>
@@ -86,8 +89,23 @@ export default {
   emits: ['refresh', 'resume'],
   data () { return { rows: [], historyReadComplete: false, selectedRefreshing: false, selectedRead: 0, loading: false, readFailed: false, selected: null, generation: 0 } },
   computed: {
+    preparationType () {
+      const failure = this.operation?.originalfailure
+      if (failure?.code !== 'PREPARATION_REJECTED' || !/^[A-Za-z][A-Za-z0-9]{1,80}(Exception|Error)$/.test(failure.type || '')) return ''
+      return failure.type
+    },
+    guestStatus () {
+      const observation = this.operation?.observation
+      if (!observation || ['COMMITTED', 'ROLLED_BACK'].includes(this.operation.state)) return ''
+      if (observation.observationAvailable === false) return this.$t('sharedfs.impact.unknown')
+      if (observation.state === 'NOT_FOUND') return this.$t('sharedfs.impact.missing')
+      return /^[A-Z_]{2,40}$/.test(observation.state || '') ? observation.state : ''
+    },
     rollbackLabel () {
       return this.$t('label.storage.configuration.rollback.' + sharedfsRollbackKey(this.operation))
+    },
+    interruptedPreparation () {
+      return this.operation?.canresume && ['PENDING', 'RECOVERY_REQUIRED'].includes(this.operation.state) && this.operation.observation?.state === 'NOT_FOUND'
     },
     resultContext () {
       return this.$t(['COMMITTED', 'ROLLED_BACK'].includes(this.operation?.state)

@@ -674,7 +674,19 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         String key = SharedFSCreationContext.normalizeKey(cmd.getRequestId());
         if (key == null) return null;
         SharedFSVO existing = sharedFSDao.findByCreationRequest(ownerId, key);
-        if (existing == null) return null;
+        if (existing == null) {
+            // uk_sharedfs_creation_owner also covers removed rows. Do not replay
+            // a terminal allocation or expose a duplicate-key failure to CSI.
+            SearchCriteria<SharedFSVO> retired = sharedFSDao.createSearchCriteria();
+            retired.addAnd("accountId", SearchCriteria.Op.EQ, ownerId);
+            retired.addAnd("creationRequestId", SearchCriteria.Op.EQ, key);
+            retired.addAnd("removed", SearchCriteria.Op.NNULL);
+            if (!sharedFSDao.searchIncludingRemoved(retired, null, null, false).isEmpty()) {
+                throw new InvalidParameterValueException("SHAREDFS_CREATION_RETIRED: original allocation removed; "
+                        + "verify DATA cleanup and creation events in Mold before a new request. No automatic replacement");
+            }
+            return null;
+        }
         SharedFSCreationContext incoming = SharedFSCreationContext.from(cmd);
         SharedFSCreationContext saved;
         try { saved = SharedFSCreationContext.read(existing.getCreationContext()); }
@@ -772,7 +784,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         accountMgr.checkAccess(CallContext.current().getCallingAccount(), null, true, fs);
         if (!java.util.Objects.equals(fs.getCreationRequestId(), SharedFSCreationContext.normalizeKey(requestId)))
             throw new InvalidParameterValueException("Original creation request UUID is required");
-        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION").contains(action.toUpperCase()))
+        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION", "RETRY_START").contains(action.toUpperCase()))
             throw new InvalidParameterValueException("Unknown initial preparation action");
         return continueCreation(id, action.toUpperCase());
     }
@@ -891,6 +903,29 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 return sharedFSDao.findById(id);
             }
             if (c.cancelled) throw new InvalidParameterValueException("Initial allocation was cancelled; use a new request");
+            // Under the creation lock, fail closed before changing the journal or VM.
+            boolean retryStart = "RETRY_START".equals(action);
+            if (retryStart) {
+                if (fs.getState() != SharedFS.State.Error || !"OBSERVATION_PENDING".equals(c.phase)
+                        || c.existing || c.preparation != null || !Boolean.FALSE.equals(c.prepareNewFileBacking)
+                        || fs.getVmId() == null || c.volumeId != null || fs.getVolumeId() != null
+                        || !fs.getName().matches("cks-pvc-[0-9a-f]{32}-[0-9a-f]{32}-(nfs|smb|iscsi|nvmeof)")) {
+                    throw new InvalidParameterValueException("Only an unprepared CSI allocation awaiting review can retry VM start");
+                }
+                com.cloud.vm.UserVmVO original = userVmDao.findById(fs.getVmId());
+                List<VolumeVO> disks = volumeDao.findByInstance(fs.getVmId());
+                if (original == null || original.getState() != com.cloud.vm.VirtualMachine.State.Stopped
+                        || !original.getUuid().equals(c.plannedVmUuid) || original.getAccountId() != fs.getAccountId()
+                        || !com.cloud.vm.UserVmManager.SHAREDFSVM.equals(original.getUserVmType())
+                        || disks.size() != 2 || c.ownedVolumeIds == null || c.ownedVolumeIds.size() != 2
+                        || disks.stream().anyMatch(v -> !c.ownedVolumeIds.contains(v.getId()) || v.getAccountId() != fs.getAccountId())
+                        || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.ROOT)
+                        || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.DATADISK
+                                && java.util.Objects.equals(v.getDeviceId(), 1L)
+                                && java.util.Objects.equals(v.getDiskOfferingId(), c.diskOfferingId))) {
+                    throw new InvalidParameterValueException("Check the original stopped VM, ROOT and DATA in Mold before retrying");
+                }
+            }
             org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext jobContext = org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext.getCurrentExecutionContext();
             if (jobContext != null && jobContext.getJob() != null) {
                 c.lastJobUuid = jobContext.getJob().getUuid();
@@ -936,7 +971,18 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
                 if (vm == null || !c.plannedVmUuid.equals(vm.getUuid()) || vm.getAccountId() != fs.getAccountId()
                         || !com.cloud.vm.UserVmManager.SHAREDFSVM.equals(vm.getUserVmType()))
                     throw new InvalidParameterValueException("Planned VM identity does not match the allocation");
-                if (vm.getState() != com.cloud.vm.VirtualMachine.State.Running) life.startSharedFS(fs);
+                if (vm.getState() != com.cloud.vm.VirtualMachine.State.Running) {
+                    // A new, unformatted allocation can retain its VM across one failed start.
+                    // Never replay imports, guest preparation, or a cancelled allocation.
+                    if (!c.existing && Boolean.FALSE.equals(c.prepareNewFileBacking) && c.preparation == null
+                            && "VM_ALLOCATED".equals(c.phase) && !c.ownedVolumeIds.isEmpty()) {
+                        saveCreation(fs, c, "START_PENDING");
+                    }
+                    life.startSharedFS(fs);
+                }
+                if ("START_PENDING".equals(c.phase) || "START_RETRY".equals(c.phase)) {
+                    saveCreation(fs, c, "VM_STARTED");
+                }
                 vm = userVmDao.findById(fs.getVmId());
                 configureStaticNetwork(sharedFSDao.findById(id));
                 if (c.computeTemplateUuid != null) {
@@ -998,11 +1044,15 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             } catch (Exception e) {
                 c.errorCode = "COMPUTE_PROFILE_PENDING".equals(c.phase) && e.getMessage() != null
                         && e.getMessage().matches("COMPUTE_[A-Z_]+") ? e.getMessage() : e.getClass().getSimpleName();
-                if (c.preparation != null) {
+                if (retryStart || c.preparation != null) {
                     saveCreation(fs, c, "OBSERVATION_PENDING");
                     throw e; // never clean DATA while guest work may still be active
                 }
-                if (e instanceof OperationTimedoutException || e instanceof SharedFsBootstrapPendingTimeoutException
+                if ("START_PENDING".equals(c.phase) && !c.existing && c.preparation == null) {
+                    saveCreation(fs, c, "START_RETRY");
+                } else if ("START_RETRY".equals(c.phase) && !c.existing && c.preparation == null) {
+                    saveCreation(fs, c, "OBSERVATION_PENDING");
+                } else if (e instanceof OperationTimedoutException || e instanceof SharedFsBootstrapPendingTimeoutException
                         || "ALLOCATION_PENDING".equals(c.phase)
                         || "COMPUTE_PROFILE_PENDING".equals(c.phase)
                         || "ATTACH_PENDING".equals(c.phase)) {
@@ -1326,8 +1376,17 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             sharedFSRespons = sharedFSJoinDao.createSharedFSResponses(respView, result.first().toArray(new SharedFSJoinVO[result.first().size()]));
         }
 
-        if (sharedFSRespons != null) for (SharedFSResponse item : sharedFSRespons)
-            item.setCreation(sharedFSDao.findByUuid(item.getId()));
+        if (sharedFSRespons != null) for (SharedFSResponse item : sharedFSRespons) {
+            SharedFSVO source = sharedFSDao.findByUuid(item.getId());
+            item.setCreation(source);
+            if (source != null && source.getVmId() != null && cmd.isIncludeCsiEvidence()) {
+                try {
+                    item.setCsiEvidence(csiEvidence(source).toString());
+                } catch (RuntimeException unavailable) {
+                    logger.debug("SharedFS CSI evidence unavailable for {}", source.getUuid(), unavailable);
+                }
+            }
+        }
         capacityService.enrich(sharedFSRespons, result.first(), cmd.isIncludeCapacityDetails());
         response.setResponses(sharedFSRespons, result.second());
         return response;
@@ -1716,6 +1775,85 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             scanLock.releaseRef();
         }
     }
+    @Inject private org.apache.cloudstack.storage.dataservice.dao.StorageServiceConfigurationOperationDao csiOperations;
+    private static final java.util.regex.Pattern CSI_SOURCE = java.util.regex.Pattern.compile(
+            "^cks-pvc-([a-f0-9]{32})-([a-f0-9]{32})-(nfs|smb|iscsi|nvmeof)$");
+    private static final java.util.regex.Pattern CSI_DATA = java.util.regex.Pattern.compile(
+            "^cks-pvc-data-([a-f0-9]{32})-([a-f0-9]{32})$");
+
+    private static String csiReceipt(String name) {
+        return java.util.UUID.nameUUIDFromBytes(name.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    // Informational only. Never use this display summary for authorization or deletion.
+    private JsonObject csiEvidence(SharedFSVO source) {
+        JsonObject result = new JsonObject();
+        result.addProperty("observed", System.currentTimeMillis());
+        com.google.gson.JsonArray mappings = new com.google.gson.JsonArray();
+        result.add("mappings", mappings);
+        java.util.regex.Matcher dedicated = CSI_SOURCE.matcher(source.getName());
+        boolean owned = dedicated.matches() && csiReceipt(source.getName()).equals(source.getCreationRequestId());
+        if (owned) result.addProperty("pvc", dedicated.group(2));
+        StorageServiceInstanceVO instance = storageServiceInstanceDao.findByVmId(source.getVmId());
+        if (instance == null || instance.getAccountId() != source.getAccountId()) {
+            result.addProperty("scope", "unknown");
+            return result;
+        }
+        java.util.Map<String, VolumeVO> data = new java.util.HashMap<>();
+        boolean incomplete = !owned && source.getName().startsWith("cks-pvc-");
+        for (VolumeVO volume : volumeDao.findByInstance(source.getVmId())) {
+            if (volume.getVolumeType() != Volume.Type.DATADISK || volume.getAccountId() != source.getAccountId()
+                    || !source.getVmId().equals(volume.getInstanceId()) || volume.getRemoved() != null) continue;
+            if ((owned && java.util.Objects.equals(volume.getId(), source.getVolumeId()))
+                    || CSI_DATA.matcher(volume.getName()).matches()) data.put(volume.getUuid(), volume);
+        }
+        if (!data.isEmpty()) {
+            java.util.Map<Long, String> endpoints = new java.util.HashMap<>();
+            for (StorageServiceInstance.Protocol protocol : java.util.Arrays.asList(StorageServiceInstance.Protocol.NFS, StorageServiceInstance.Protocol.SMB)) {
+                for (StorageFileShareVO share : storageFileShareDao.listByInstanceIdAndProtocol(instance.getId(), protocol)) {
+                    if (share.getVolumeId() != null && share.getState() == StorageServiceInstance.ResourceState.Ready)
+                        endpoints.put(share.getVolumeId(), share.getUuid());
+                }
+            }
+            for (StorageServiceInstance.Protocol protocol : java.util.Arrays.asList(StorageServiceInstance.Protocol.ISCSI, StorageServiceInstance.Protocol.NVME_OF)) {
+                for (org.apache.cloudstack.storage.dataservice.StorageBlockTargetVO target : storageBlockTargetDao.listByInstanceIdAndProtocol(instance.getId(), protocol)) {
+                    if (target.getVolumeId() != null && target.getState() == StorageServiceInstance.ResourceState.Ready)
+                        endpoints.put(target.getVolumeId(), target.getUuid());
+                }
+            }
+            for (org.apache.cloudstack.storage.dataservice.StorageServiceConfigurationOperationVO op : csiOperations.listByInstance(instance.getId())) {
+                if (!"COMMITTED".equals(op.getState()) || !"CREATE".equals(op.getAction()) || op.getResourceUuid() == null) continue;
+                String type = op.getResourceType();
+                if (!java.util.Arrays.asList("CreateStorageNfsExportCmd", "CreateStorageSmbShareCmd",
+                        "CreateStorageIscsiTargetCmd", "CreateStorageNvmeOfNamespaceCmd").contains(type)) continue;
+                String api = "c" + type.substring(1, type.length() - 3);
+                for (VolumeVO volume : data.values()) {
+                    if (!op.getResourceUuid().equals(endpoints.get(volume.getId()))) continue;
+                    // The subsystem has no backing DATA. CSI binds it on namespace creation.
+                    String key = "CreateStorageNvmeOfNamespaceCmd".equals(type) ? "namespace:" : "resource:";
+                    String request = csiReceipt(instance.getUuid() + ":" + api + ":" + key + volume.getUuid() + ":" + op.getBaseRevision());
+                    boolean match = false;
+                    for (int attempt = 0; attempt <= 2; attempt++) {
+                        if (request.equals(op.getRequestId())) { match = true; break; }
+                        request = csiReceipt(request + ":rechecked");
+                    }
+                    if (!match) continue;
+                    java.util.regex.Matcher claim = CSI_DATA.matcher(volume.getName());
+                    JsonObject mapping = new JsonObject();
+                    mapping.addProperty("pvc", claim.matches() ? claim.group(2) : dedicated.group(2));
+                    mapping.addProperty("data", volume.getUuid());
+                    mapping.addProperty("protocol", op.getProtocol().toString());
+                    mapping.addProperty("endpoint", op.getResourceUuid());
+                    mappings.add(mapping);
+                }
+            }
+            incomplete |= mappings.size() != data.size();
+        }
+        result.addProperty("scope", owned ? "dedicated" : mappings.size() > 0 ? "mixed" : incomplete ? "unknown" : "unconfirmed");
+        result.addProperty("partial", incomplete);
+        return result;
+    }
+
     @Inject private org.apache.cloudstack.storage.sharedfs.dao.SharedFSDeletionOperationDao deletionDao;
     @Inject private com.cloud.agent.AgentManager deletionAgentMgr;
     @Inject private org.apache.cloudstack.storage.dataservice.dao.StorageServiceRuntimeUpgradeDao deletionUpgradeDao;

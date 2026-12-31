@@ -300,6 +300,52 @@ class IscsiBackstoreIdentityStore:
             raise Rejected("ISCSI_BACKSTORE_IDENTITY_VERIFY_FAILED")
 
 
+def remove_drained_csi_target(payload, candidate):
+    """Remove only the approved LIO mapping before the legacy reconciler saves config."""
+    intent = payload.get("preflight") or {}
+    scope = intent.get("iscsidrain") or {}
+    iqn = scope.get("target", "")
+    if (not iqn.startswith("iqn.2026-01.com.ablecloud:csi.") or scope.get("initiator")
+            or intent.get("action") != "DELETE" or intent.get("protocol") != "ISCSI"):
+        return
+    before = payload["before"]["iscsi target apply"]["targets"]
+    rows = [t for t in before if t.get("targetName") == iqn]
+    if (not intent.get("drainrequired") or len(rows) != 1
+            or iqn != "iqn.2026-01.com.ablecloud:csi." + token(scope.get("primarysharedfs", scope["volume"]))
+            or rows[0].get("volumeUuid") != scope["volume"] or rows[0].get("uuid") != scope["uuid"]
+            or int(rows[0].get("lunOrNamespace") or 0) != 0 or int(scope.get("lun") or 0) != 0
+            or any(t.get("targetName") == iqn or t.get("volumeUuid") == scope["volume"]
+                   or t.get("uuid") == scope["uuid"] for t in candidate["targets"])):
+        raise Rejected("ISCSI_DRAIN_SCOPE_CHANGED")
+
+    from rtslib_fb import RTSRoot
+    root = RTSRoot()
+    matches = [t for t in root.targets if t.wwn == iqn]
+    stores = [o for o in root.storage_objects if o.name == "ablestack-" + token(scope["uuid"])]
+    if not matches and not stores:
+        return
+    if len(matches) != 1 or len(stores) != 1 or stores[0].plugin != "block":
+        raise Rejected("ISCSI_BACKSTORE_IDENTITY_VERIFY_FAILED")
+    target, store = matches[0], stores[0]
+    groups = list(target.tpgs)
+    if len(groups) != 1 or list(groups[0].node_acls):
+        raise Rejected("ISCSI_ACL_SET_MISMATCH")
+    luns = list(groups[0].luns)
+    if (len(luns) != 1 or luns[0].lun != 0 or luns[0].storage_object.path != store.path
+            or [item.path for item in store.attached_luns] != [luns[0].path]):
+        raise Rejected("ISCSI_LUN_SET_MISMATCH")
+    devices = json.loads(checked(["lsblk", "-b", "-J", "-o", "NAME,PATH,TYPE,SIZE,SERIAL,FSTYPE,UUID,MOUNTPOINT"]))["blockdevices"]
+    IscsiBackstoreIdentityStore().verify(rows[0], {"wwn": store.wwn, "devicePath": store.udev_path}, devices)
+    for session in root.sessions:
+        acl = session.get("parent_nodeacl")
+        if acl is None or not acl.node_wwn or acl.parent_tpg.parent_target.wwn == iqn:
+            raise Rejected("ISCSI_DRAIN_SCOPE_CHANGED")
+    target.delete()
+    if list(store.attached_luns):
+        raise Rejected("ISCSI_LUN_SET_MISMATCH")
+    store.delete()
+
+
 def load(path, default=None):
     try:
         with path.open(encoding="utf-8") as stream:
@@ -1696,6 +1742,15 @@ class RuntimeAdapter:
                                     raise Rejected("AUTH_BEFORE_IMAGE_UNAVAILABLE")
         if payload.get("preflight"):
             from configuration_preflight import inspect
+            scope = payload["preflight"].get("iscsidrain")
+            if scope:
+                before = payload["before"]["iscsi target apply"]["targets"]
+                matches = [t for t in before if t.get("uuid") == scope["uuid"] and t.get("targetName") == scope["target"]
+                           and t.get("volumeUuid") == scope["volume"]
+                           and str(t.get("lunOrNamespace") or "0") == str(scope.get("lun") or "0")]
+                if len(matches) != 1 or (scope.get("initiator") and not any(
+                        rule.get("principal") == scope["initiator"] for rule in matches[0].get("acls", []))):
+                    raise Rejected("ISCSI_DRAIN_SCOPE_CHANGED")
             report = inspect(payload["preflight"])
             if report.get("impact", {}).get("method") == "NFS_CLIENT_RELOAD":
                 payload["requireNfsClientPolicy"] = True
@@ -2364,6 +2419,9 @@ class RuntimeAdapter:
                 # Snapshot-derived LIO execution hints must not mutate the approved before command.
                 execution = json.loads(json.dumps(value))
                 self.restore_lio_credentials(load(self.snapshot_path), {"before": {operation: execution}})
+            if (not restoring and not restore_plan and operation == "iscsi target apply"
+                    and commands == payload["candidate"]):
+                remove_drained_csi_target(payload, value)
             result = self.run(operation, execution)
             if restore_plan:
                 self.record_restore_receipt(phase, restore_plan, operation, value, result)
@@ -2443,6 +2501,23 @@ class RuntimeAdapter:
             if operation.startswith("iscsi"):
                 from rtslib_fb import RTSRoot
                 actual = {target.wwn: target for target in RTSRoot().targets}
+                scope = (load(self.payload_path, {}).get("preflight") or {}).get("iscsidrain")
+                if scope:
+                    # LIO ACLs belong to the IQN, even for targets sharing several LUNs.
+                    iqn = scope["target"]
+                    inactive = ("Disabled", "Destroyed", "Error")
+                    group = [row for row in value.get("targets", []) if row.get("targetName") == iqn
+                             and row.get("state") not in inactive]
+                    if not group and iqn in actual:
+                        raise Rejected("ISCSI_TARGET_STILL_PRESENT")
+                    if group and iqn in actual:
+                        expected = {rule["principal"] for row in group for rule in row.get("acls", [])
+                                    if rule.get("state") not in inactive}
+                        groups = list(actual[iqn].tpgs)
+                        if len(groups) != 1 or expected != {acl.node_wwn for acl in groups[0].node_acls}:
+                            raise Rejected("ISCSI_ACL_SET_MISMATCH")
+                        if {int(row.get("lunOrNamespace") or 0) for row in group} != {lun.lun for lun in groups[0].luns}:
+                            raise Rejected("ISCSI_LUN_SET_MISMATCH")
                 for target in value.get("targets", []):
                     iqn = target.get("targetName")
                     if not iqn or target.get("state") in ("Disabled", "Destroyed", "Error"):
