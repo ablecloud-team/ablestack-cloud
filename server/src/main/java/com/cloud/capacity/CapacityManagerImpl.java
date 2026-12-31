@@ -401,7 +401,11 @@ public class CapacityManagerImpl extends ManagerBase implements CapacityManager,
                     boolean hostHasCpuCapability, hostHasCapacity = false;
                     hostHasCpuCapability = checkIfHostHasCpuCapability(host, cpucore, cpuspeed);
 
-                    if (hostHasCpuCapability) {
+                    // Record nominal consumption even in measured mode. Only the matching
+                    // start has a separate admission check immediately before agent dispatch.
+                    if (hostHasCpuCapability && vm.getState() == State.Starting && MeasuredStartScope.matches(vm.getId(), hostId)) {
+                        hostHasCapacity = true;
+                    } else if (hostHasCpuCapability) {
                         // first check from reserved capacity
                         hostHasCapacity = checkIfHostHasCapacity(host, cpu, ram, true, cpuOvercommitRatio, memoryOvercommitRatio, true);
 

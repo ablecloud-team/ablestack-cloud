@@ -52,6 +52,7 @@ import javax.persistence.EntityExistsException;
 
 import com.cloud.capacity.CapacityAdmissionPolicy;
 import com.cloud.capacity.ComputeCapacityAdmission;
+import com.cloud.capacity.MeasuredStartScope;
 import com.cloud.capacity.StorageAdmissionScope;
 import com.cloud.capacity.StorageCapacityAdmission;
 import com.cloud.dr.cluster.DrVmOperationGuard;
@@ -1661,7 +1662,8 @@ public class VirtualMachineManagerImpl extends ManagerBase implements VirtualMac
                 boolean storagePrepared = false;
                 boolean agentAttempted = false;
 
-                try {
+                try (MeasuredStartScope accounting = MeasuredStartScope.enter(vm.getId(), destHostId,
+                        measuredStorage && !prepareOnly && Boolean.TRUE.equals(vmProfile.getParameter(VirtualMachineProfile.Param.MeasuredComputeAdmission)))) {
                     if (!changeState(vm, Event.OperationRetry, destHostId, work, Step.Prepare)) {
                         throw new ConcurrentOperationException("Unable to update the state of the Virtual Machine "+vm.getUuid()+" oldstate: "+vm.getState()+ "Event :"+Event.OperationRetry);
                     }
