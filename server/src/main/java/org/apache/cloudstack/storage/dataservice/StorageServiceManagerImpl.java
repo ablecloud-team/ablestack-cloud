@@ -2889,7 +2889,11 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         storageFileShareDaoView().update(share.getId(), share);
 
         if (Boolean.TRUE.equals(cmd.getResizeVolume()) && cmd.getSize() != null) {
-            resizeBackingVolume(share.getVolumeId(), cmd.getSize());
+            // A prior disk expansion may have succeeded before guest growth failed.
+            final Long currentSize = requireVolume(share.getVolumeId()).getSize();
+            if (currentSize == null || currentSize != Math.multiplyExact(cmd.getSize(), 1L << 30)) {
+                resizeBackingVolume(share.getVolumeId(), cmd.getSize());
+            }
         }
         if (cmd.getQuotaBytes() != null) {
             share.setQuotaBytes(cmd.getQuotaBytes());
@@ -4383,7 +4387,22 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             final Long volumeSizeGb, final Long quotaBytes) {
         final VolumeVO volume = requireVolume(share.getVolumeId());
         final JsonObject payload = createFileShareVolumePayload(instance, share, volume);
+        // The client export can be a bind mount or a virtual NFS path. Resolve
+        // the actual filesystem root and retain all guest identity checks.
+        final String mountRoot = getJsonString(payload.getAsJsonObject("config"), "volumeMountPath");
+        if (StringUtils.isBlank(mountRoot)) {
+            throw new CloudRuntimeException("Missing file share volume mount root for " + volume.getUuid());
+        }
+        payload.addProperty("path", mountRoot);
+        payload.addProperty("filesystem", StringUtils.lowerCase(share.getFilesystem(), java.util.Locale.ROOT));
         if (volumeSizeGb != null) {
+            final StorageServiceGuestCommandResult scan = dispatchStorageGuest(new StorageServiceGuestCommand(instance.getVmId(),
+                    "volume rescan", GSON.toJson(payload), StorageServiceInstance.StorageServiceCommandTimeout.value(), Collections.emptySet()));
+            if (!scan.isSuccess()) {
+                share.setState(StorageServiceInstance.ResourceState.Error);
+                storageFileShareDaoView().update(share.getId(), share);
+                throw new CloudRuntimeException("Failed to rescan file share volume: " + scan.getDetails());
+            }
             payload.addProperty("volumeSizeGb", volumeSizeGb);
         }
         if (quotaBytes != null) {
