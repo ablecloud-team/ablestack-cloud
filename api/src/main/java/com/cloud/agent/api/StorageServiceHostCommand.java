@@ -70,6 +70,11 @@ public class StorageServiceHostCommand extends Command {
 
     @Override
     public boolean executeInSequence() {
-        return true;
+        // Host-wide ordering behind disk copies can exhaust an observation's
+        // entire timeout before dispatch. Only exact read-only verbs may run
+        // independently. Keep mutations and unknown operations serialized.
+        return !("inventory".equals(operation) || "sessions".equals(operation)
+                || "configuration capability show".equals(operation)
+                || "configuration preflight show".equals(operation));
     }
 }
