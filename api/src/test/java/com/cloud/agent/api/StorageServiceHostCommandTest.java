@@ -23,7 +23,8 @@ import org.junit.Test;
 public class StorageServiceHostCommandTest {
     @Test
     public void onlyKnownObservationsCanRunOutsideHostQueue() {
-        for (String operation : new String[]{"inventory", "sessions", "configuration capability show", "configuration preflight show"}) {
+        for (String operation : new String[]{"inventory", "sessions", "configuration capability show", "configuration preflight show",
+                "configuration operation show"}) {
             StorageServiceHostCommand cmd = new StorageServiceHostCommand("test", operation, "{}", 20);
             Assert.assertFalse(operation, cmd.executeInSequence());
             Assert.assertEquals(20, cmd.getWait());
@@ -33,7 +34,7 @@ public class StorageServiceHostCommandTest {
     @Test
     public void changesAndUnknownCommandsRemainOrdered() {
         for (String operation : new String[]{null, "", "inventory update", "configuration apply", "configuration preflight show extra",
-                "volume attach prepare-smb", "sessions ", "configuration operation show"}) {
+                "volume attach prepare-smb", "sessions ", "configuration operation recover"}) {
             Assert.assertTrue(operation, new StorageServiceHostCommand("test", operation, "{}", 20).executeInSequence());
         }
     }

@@ -75,6 +75,7 @@ public class StorageServiceHostCommand extends Command {
         // independently. Keep mutations and unknown operations serialized.
         return !("inventory".equals(operation) || "sessions".equals(operation)
                 || "configuration capability show".equals(operation)
-                || "configuration preflight show".equals(operation));
+                || "configuration preflight show".equals(operation)
+                || "configuration operation show".equals(operation));
     }
 }
