@@ -542,6 +542,7 @@ final class StorageServiceConfigurationCoordinator {
         JsonObject saved = parsed(op.getCandidateSnapshot());
         if (saved.has("networkChanges")) for (JsonElement item : saved.getAsJsonArray("networkChanges")) plan.networkChanges.add(item.getAsJsonObject());
         if ("VERIFIED".equals(state) || "COMMITTED".equals(state)) {
+            op.setGuestObservationJson(JSON.toJson(observation));
             requireRestoreVerification(parsed(op.getCandidateSnapshot()), observation);
             recoverDatabaseActions.accept(plan);
             if (smbEndpointOperation(op)) {
@@ -748,7 +749,7 @@ final class StorageServiceConfigurationCoordinator {
         try { JsonElement e = JsonParser.parseString(value); return e.isJsonObject() ? e.getAsJsonObject() : new JsonObject(); }
         catch (RuntimeException e) { return new JsonObject(); }
     }
-    private static JsonObject identity(final StorageServiceConfigurationOperationVO op, final StorageServiceInstanceVO instance) {
+    static JsonObject identity(final StorageServiceConfigurationOperationVO op, final StorageServiceInstanceVO instance) {
         JsonObject p = new JsonObject(); p.addProperty("operationid", op.getUuid()); p.addProperty("instanceUuid", instance.getUuid());
         p.addProperty("baseRevision", op.getBaseRevision()); p.addProperty("targetRevision", op.getTargetRevision()); return p;
     }

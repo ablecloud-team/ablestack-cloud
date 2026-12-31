@@ -547,34 +547,49 @@ public class SharedFSServiceImplTest {
 
     @Test
     public void testStopSharedFS() throws NoTransitionException {
-        SharedFSVO sharedFS = getMockSharedFS();
-        when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
-        ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
-        Assert.assertEquals(sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false), sharedFS);
-        verify(lifeCycle, Mockito.times(1)).stopSharedFS(any(), any());
-        verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.StopRequested, null, sharedFSDao);
-        verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.OperationSucceeded, null, sharedFSDao);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(1)).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock("sharedfs-deletion-" + s_sharedFSId)).thenReturn(lock);
+            SharedFSVO sharedFS = getMockSharedFS();
+            when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
+            ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
+            Assert.assertEquals(sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false), sharedFS);
+            verify(lifeCycle, Mockito.times(1)).stopSharedFS(any(), any());
+            verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.StopRequested, null, sharedFSDao);
+            verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.OperationSucceeded, null, sharedFSDao);
+        }
     }
 
     @Test
     public void testStopSharedFSException() throws NoTransitionException {
-        SharedFSVO sharedFS = getMockSharedFS();
-        when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
-        ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
-        doThrow(CloudRuntimeException.class).when(lifeCycle).stopSharedFS(sharedFS, false);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(1)).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock("sharedfs-deletion-" + s_sharedFSId)).thenReturn(lock);
+            SharedFSVO sharedFS = getMockSharedFS();
+            when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
+            ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
+            doThrow(CloudRuntimeException.class).when(lifeCycle).stopSharedFS(sharedFS, false);
 
-        Assert.assertThrows(CloudRuntimeException.class, () -> sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false));
-        verify(lifeCycle, Mockito.times(1)).stopSharedFS(any(), any());
-        verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.StopRequested, null, sharedFSDao);
-        verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.OperationFailed, null, sharedFSDao);
+            Assert.assertThrows(CloudRuntimeException.class, () -> sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false));
+            verify(lifeCycle, Mockito.times(1)).stopSharedFS(any(), any());
+            verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.StopRequested, null, sharedFSDao);
+            verify(_stateMachine, times(1)).transitTo(sharedFS, SharedFS.Event.OperationFailed, null, sharedFSDao);
+        }
     }
 
     @Test(expected = InvalidParameterValueException.class)
     public void testStopSharedFSInvalidState() {
-        SharedFSVO sharedFS = getMockSharedFS();
-        when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
-        ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Stopped);
-        sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(1)).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock("sharedfs-deletion-" + s_sharedFSId)).thenReturn(lock);
+            SharedFSVO sharedFS = getMockSharedFS();
+            when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
+            ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Stopped);
+            sharedFSServiceImpl.stopSharedFS(s_sharedFSId, false);
+        }
     }
 
     @Test
@@ -592,16 +607,21 @@ public class SharedFSServiceImplTest {
 
     @Test
     public void testRestartSharedFSWithCleanup() throws OperationTimedoutException, ResourceUnavailableException, InsufficientCapacityException, ResourceAllocationException, NoTransitionException {
-        SharedFSVO sharedFS = getMockSharedFS();
-        ReflectionTestUtils.setField(sharedFS, "id", s_sharedFSId);
-        ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
-        when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
+        GlobalLock lock = mock(GlobalLock.class);
+        when(lock.lock(1)).thenReturn(true);
+        try (MockedStatic<GlobalLock> locks = mockStatic(GlobalLock.class)) {
+            locks.when(() -> GlobalLock.getInternLock("sharedfs-deletion-" + s_sharedFSId)).thenReturn(lock);
+            SharedFSVO sharedFS = getMockSharedFS();
+            ReflectionTestUtils.setField(sharedFS, "id", s_sharedFSId);
+            ReflectionTestUtils.setField(sharedFS, "state", SharedFS.State.Ready);
+            when(sharedFSDao.findById(s_sharedFSId)).thenReturn(sharedFS);
 
-        DataCenterVO zone = mock(DataCenterVO.class);
+            DataCenterVO zone = mock(DataCenterVO.class);
 
-        when(lifeCycle.reDeploySharedFS(sharedFS)).thenReturn(true);
-        sharedFSServiceImpl.restartSharedFS(s_sharedFSId, true);
-        verify(lifeCycle, never()).stopSharedFS(any(), any());
+            when(lifeCycle.reDeploySharedFS(sharedFS)).thenReturn(true);
+            sharedFSServiceImpl.restartSharedFS(s_sharedFSId, true);
+            verify(lifeCycle, never()).stopSharedFS(any(), any());
+        }
     }
 
     @Test
