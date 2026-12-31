@@ -3279,7 +3279,10 @@ public class KVMStorageProcessor implements StorageProcessor {
 
             pool.createFolder(TemplateConstants.DEFAULT_SNAPSHOT_ROOT_DIR);
             Files.createDirectories(Paths.get(snapshotPath).toAbsolutePath().normalize().getParent());
-            convertTheBaseFileToSnapshot(baseFile, snapshotPath, wait, srcKey);
+            boolean rawSource = !srcKey.isSet() && volume.getDataStore() instanceof PrimaryDataStoreTO
+                    && ((PrimaryDataStoreTO) volume.getDataStore()).getPoolType() == StoragePoolType.SharedMountPoint
+                    && Gfs2VolumeAllocation.prepareRawPhysicalFile(baseFile, volume);
+            convertTheBaseFileToSnapshot(baseFile, snapshotPath, wait, srcKey, rawSource);
         } catch (QemuImgException | LibvirtException | IOException ex) {
             return String.format("Failed to convert %s snapshot of volume [%s] to [%s] due to [%s].", volume, baseFile,
                     snapshotPath, ex.getMessage());
@@ -3290,7 +3293,7 @@ public class KVMStorageProcessor implements StorageProcessor {
         return null;
     }
 
-    private void convertTheBaseFileToSnapshot(KVMPhysicalDisk baseFile, String snapshotPath, int wait, KeyFile srcKey)
+    private void convertTheBaseFileToSnapshot(KVMPhysicalDisk baseFile, String snapshotPath, int wait, KeyFile srcKey, boolean rawSource)
             throws LibvirtException, QemuImgException {
         List<QemuObject> qemuObjects = new ArrayList<>();
         Map<String, String> options = new HashMap<>();
@@ -3302,7 +3305,12 @@ public class KVMStorageProcessor implements StorageProcessor {
             qemuImageOpts = new QemuImageOptions(baseFile.getFormat(), baseFile.getPath(), srcKeyName);
         }
         QemuImgFile srcFile = new QemuImgFile(baseFile.getPath());
-        srcFile.setFormat(PhysicalDiskFormat.QCOW2);
+        srcFile.setFormat(rawSource ? PhysicalDiskFormat.RAW : PhysicalDiskFormat.QCOW2);
+        if (rawSource) {
+            // Force the format even when the guest wrote an image header to its raw disk.
+            qemuImageOpts.setFormat(PhysicalDiskFormat.RAW);
+            qemuImageOpts.setImageOptsFlag(true);
+        }
 
         QemuImgFile destFile = new QemuImgFile(snapshotPath);
         destFile.setFormat(PhysicalDiskFormat.QCOW2);
