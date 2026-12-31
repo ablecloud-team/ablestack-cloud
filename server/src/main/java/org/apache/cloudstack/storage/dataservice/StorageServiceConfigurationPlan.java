@@ -131,6 +131,22 @@ final class StorageServiceConfigurationPlan {
     }
     void commit() { for (Table<?> table : tables.values()) table.commit(false); for (Table<?> table : tables.values()) table.commit(true);
         databaseActions.forEach(Runnable::run); }
+    void discardUnappliedReservations(boolean creatingShare) {
+        for (Table<?> table : tables.values()) {
+            for (Long id : table.reservations) {
+                Object actual = table.underlying.lockRow(id, true);
+                Object expected = table.rows.get(id);
+                if (!creatingShare || actual == null || expected == null
+                        || !(actual instanceof StorageFileShareVO || actual instanceof StorageAccessRuleVO)
+                        || !Objects.equals(property(actual, "Uuid"), property(expected, "Uuid"))
+                        || property(actual, "Uuid") == null || !table.original.containsKey(id)
+                        || property(actual, "State") != StorageServiceInstance.ResourceState.Creating)
+                    throw new CloudRuntimeException("UNCONFIRMED_CONFIGURATION_RESERVATION");
+            }
+        }
+        discardReservations();
+    }
+
     void discardReservations() { for (Table<?> table : tables.values()) table.discard(); }
     String resourceUuid(final String command, final Map<String, Object> request) {
         Object id = request.get("id");

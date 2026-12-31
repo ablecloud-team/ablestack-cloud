@@ -355,6 +355,67 @@ final class StorageServiceConfigurationCoordinator {
                 && new com.google.gson.JsonPrimitive(false).equals(observed.get("workerActive")) && !observed.has("execution");
     }
 
+    // NOT_FOUND alone is insufficient. A settled operation from an earlier
+    // process requires a second observation and the prior durable guest receipt.
+    static boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+        boolean supported = ("DeleteStorageIscsiAclCmd".equals(op.getResourceType()) && "DELETE".equals(op.getAction()))
+                || ("CreateStorageSmbShareCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction()));
+        return supported && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+                && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
+                && instance.getConfigurationRevision() == op.getBaseRevision() && op.getBaseRevision() > 0
+                && op.getTargetRevision() == op.getBaseRevision() + 1 && op.getCompleted() == null
+                && op.getUpdated() != null && op.getUpdated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && "RECOVERY_REQUIRED".equals(op.getState()) && "OBSERVING".equals(op.getPhase())
+                && op.getBeforeSnapshot() != null && op.getCandidateSnapshot() != null
+                && parsed(op.getCandidateSnapshot()).has("tables")
+                && matches(op, observed) && new com.google.gson.JsonPrimitive("NOT_FOUND").equals(observed.get("state"))
+                && new com.google.gson.JsonPrimitive(false).equals(observed.get("workerActive"))
+                && !observed.has("execution") && !observed.has("pathbindings") && !observed.has("originalfailure");
+    }
+
+    private JsonObject journalRead(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, String verb) {
+        StorageServiceGuestCommandResult read = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "configuration operation " + verb, JSON.toJson(identity(op, instance)), 20, java.util.Collections.emptySet()));
+        if (read == null || !read.isSuccess()) throw new CloudRuntimeException("JOURNAL_OBSERVATION_UNAVAILABLE");
+        return parsed(read.getResultJson());
+    }
+
+    private void retireMissingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        StorageServiceConfigurationOperationVO prior = operations.listByInstance(instance.getId()).stream()
+                .filter(row -> "COMMITTED".equals(row.getState()) && row.getTargetRevision() == op.getBaseRevision())
+                .findFirst().orElseThrow(() -> new CloudRuntimeException("PREVIOUS_COMMIT_UNAVAILABLE"));
+        // For an already COMMITTED receipt guest resume returns the terminal
+        // record under the instance lock. Never resubmit the uncertain candidate.
+        for (String verb : Arrays.asList("show", "resume")) {
+            JsonObject receipt = journalRead(instance, prior, verb);
+            if (!matches(prior, receipt) || !new com.google.gson.JsonPrimitive("COMMITTED").equals(receipt.get("state"))
+                    || !new com.google.gson.JsonPrimitive(instance.getUuid()).equals(receipt.get("instanceUuid"))
+                    || !receipt.has("targetRevision") || receipt.get("targetRevision").getAsLong() != op.getBaseRevision())
+                throw new CloudRuntimeException("PREVIOUS_COMMIT_MISMATCH");
+        }
+        JsonObject observed = journalRead(instance, op, "show");
+        Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
+            StorageServiceInstanceVO locked = instances.lockRow(instance.getId(), true);
+            StorageServiceConfigurationOperationVO pending = operations.lockRow(op.getId(), true);
+            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !missingDispatch(locked, pending, observed))
+                throw new CloudRuntimeException("DISPATCH_STATE_CHANGED");
+            StorageServiceConfigurationPlan plan = new StorageServiceConfigurationPlan(locked.getId(), protocols, shares, targets, rules, text -> { });
+            plan.directoryPolicies(directoryPolicies);
+            plan.restore(pending.getCandidateSnapshot(), pending.getBeforeSnapshot());
+            plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
+            pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"OBSERVING\",\"started\":false}");
+            pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
+            pending.setGuestObservationJson(observed.toString());
+            pending.setState("ROLLED_BACK");
+            pending.setPhase("COMPLETED");
+            pending.setCompleted(new Date());
+            save(pending);
+            locked.setActiveConfigurationOperationId(null);
+            instances.update(locked.getId(), locked);
+            return true;
+        });
+    }
+
     private void retireUnstarted(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
         StorageServiceGuestCommandResult read = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
                 "configuration operation show", JSON.toJson(identity(op, instance)), 20, java.util.Collections.emptySet()));
@@ -400,6 +461,10 @@ final class StorageServiceConfigurationCoordinator {
         }
         JsonObject observation = rpc(instance, "configuration operation show", identity(op, instance));
         if (!matches(op, observation)) throw new CloudRuntimeException("Guest configuration identity is unconfirmed");
+        if (missingDispatch(instance, op, observation)) {
+            retireMissingDispatch(instance, op);
+            return;
+        }
         String state = observation.has("state") ? observation.get("state").getAsString() : "UNKNOWN";
         if (!Arrays.asList("VERIFIED", "COMMITTED", "ROLLED_BACK").contains(state)
                 || "VERIFIED".equals(state) && observation.has("nfsClientPolicy"))
