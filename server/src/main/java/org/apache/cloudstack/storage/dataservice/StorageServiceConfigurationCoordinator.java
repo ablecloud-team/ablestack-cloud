@@ -390,10 +390,16 @@ final class StorageServiceConfigurationCoordinator {
         }
     }
 
+    private static boolean reservedIscsiTarget(StorageServiceConfigurationOperationVO op) {
+        return "CreateStorageIscsiTargetCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction())
+                && "ISCSI".equals(op.getProtocol()) && op.getBaseRevision() > 0
+                && op.getResourceUuid() != null && !op.getResourceUuid().isBlank();
+    }
+
     static boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
         boolean supported = ("DeleteStorageIscsiAclCmd".equals(op.getResourceType()) && "DELETE".equals(op.getAction()))
                 || ("CreateStorageSmbShareCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction()));
-        return (supported || firstIscsiListener(op)) && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+        return (supported || firstIscsiListener(op) || reservedIscsiTarget(op)) && instance.getVmId() != null && instance.getId() == op.getInstanceId()
                 && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
                 && instance.getConfigurationRevision() == op.getBaseRevision() && (op.getBaseRevision() > 0 || firstIscsiListener(op))
                 && op.getTargetRevision() == op.getBaseRevision() + 1 && op.getCompleted() == null
@@ -441,6 +447,8 @@ final class StorageServiceConfigurationCoordinator {
             plan.restore(pending.getCandidateSnapshot(), pending.getBeforeSnapshot());
             if (firstIscsiListener(pending)) {
                 plan.discardInitialIscsiListener(pending.getResourceUuid(), pending.getBeforeSnapshot());
+            } else if (reservedIscsiTarget(pending)) {
+                plan.discardUnstartedIscsiTarget(pending.getResourceUuid());
             } else {
                 plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
             }

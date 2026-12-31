@@ -176,6 +176,38 @@ final class StorageServiceConfigurationPlan {
         discardReservations();
     }
 
+    // Only after a prior committed receipt and two negative observations under the same VM/revision.
+    void discardUnstartedIscsiTarget(String uuid) {
+        int count = 0;
+        for (Table<?> table : tables.values()) {
+            if (!table.removed.isEmpty() || !table.original.keySet().equals(table.rows.keySet())) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_SCOPE_CHANGED");
+            }
+            if (table.reservations.isEmpty()) continue;
+            if (table.type != StorageBlockTargetVO.class || table.reservations.size() != 1) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_SCOPE_CHANGED");
+            }
+            Long id = table.reservations.iterator().next();
+            StorageBlockTargetVO current = (StorageBlockTargetVO) table.underlying.lockRow(id, true);
+            StorageBlockTargetVO desired = (StorageBlockTargetVO) table.rows.get(id);
+            if (current == null || desired == null || current.getInstanceId() != instanceId || desired.getInstanceId() != instanceId
+                    || !uuid.equals(current.getUuid()) || !uuid.equals(desired.getUuid())
+                    || current.getState() != StorageServiceInstance.ResourceState.Creating
+                    || desired.getState() != StorageServiceInstance.ResourceState.Ready
+                    || current.getProtocol() != StorageServiceInstance.Protocol.ISCSI || desired.getProtocol() != current.getProtocol()
+                    || current.getVolumeId() == null || !current.getVolumeId().equals(desired.getVolumeId())
+                    || current.getTargetName() == null || !current.getTargetName().startsWith("iqn.2026-01.com.ablecloud:csi.")
+                    || !current.getTargetName().equals(desired.getTargetName())
+                    || !"0".equals(current.getLunOrNamespace()) || !"0".equals(desired.getLunOrNamespace())
+                    || !Objects.equals(current.getConfigJson(), desired.getConfigJson())) {
+                throw new CloudRuntimeException("ISCSI_RESERVATION_IDENTITY_CHANGED");
+            }
+            count++;
+        }
+        if (count != 1) throw new CloudRuntimeException("ISCSI_RESERVATION_MISSING");
+        discardReservations();
+    }
+
     void discardUnappliedReservations(boolean creatingShare) {
         for (Table<?> table : tables.values()) {
             for (Long id : table.reservations) {
