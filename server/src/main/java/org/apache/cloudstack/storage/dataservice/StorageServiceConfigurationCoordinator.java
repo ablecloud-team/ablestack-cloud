@@ -340,15 +340,19 @@ final class StorageServiceConfigurationCoordinator {
         } finally { context.accept(null); }
     }
 
-    // A PENDING create has not reached the durable transition to VALIDATING.
+    // A PENDING operation has not reached the durable transition to VALIDATING.
     // Only the explicit resume action can retire this reservation. A read never releases it.
-    static boolean unstartedCreate(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+    static boolean unstartedReservation(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
         return op != null && instance.getVmId() != null && instance.getId() == op.getInstanceId()
                 && op.getCreated() != null && op.getCreated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
-                && Arrays.asList("CreateStorageNfsExportCmd", "CreateStorageNvmeOfSubsystemCmd", "CreateStorageNvmeOfNamespaceCmd").contains(op.getResourceType())
+                && (("CREATE".equals(op.getAction()) && Arrays.asList("CreateStorageNfsExportCmd",
+                        "CreateStorageNvmeOfSubsystemCmd", "CreateStorageNvmeOfNamespaceCmd").contains(op.getResourceType()))
+                    || ("DELETE".equals(op.getAction()) && "DeleteStorageNvmeOfSubsystemCmd".equals(op.getResourceType())
+                        && "NVME_OF".equals(op.getProtocol()) && op.getTargetRevision() == op.getBaseRevision() + 1
+                        && !observed.has("pathbindings") && !observed.has("originalfailure")))
                 && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
                 && instance.getConfigurationRevision() == op.getBaseRevision()
-                && "CREATE".equals(op.getAction()) && "PENDING".equals(op.getState()) && "PREPARING".equals(op.getPhase())
+                && "PENDING".equals(op.getState()) && "PREPARING".equals(op.getPhase())
                 && op.getBeforeSnapshot() == null && op.getCompleted() == null
                 && (op.getCandidateSnapshot() == null || parsed(op.getCandidateSnapshot()).keySet().equals(java.util.Collections.singleton("publicRequest")))
                 && matches(op, observed) && new com.google.gson.JsonPrimitive("NOT_FOUND").equals(observed.get("state"))
@@ -473,7 +477,7 @@ final class StorageServiceConfigurationCoordinator {
         Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
             StorageServiceInstanceVO locked = instances.lockRow(instance.getId(), true);
             StorageServiceConfigurationOperationVO pending = operations.lockRow(op.getId(), true);
-            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !unstartedCreate(locked, pending, observed))
+            if (!Objects.equals(locked.getVmId(), instance.getVmId()) || !unstartedReservation(locked, pending, observed))
                 throw new CloudRuntimeException("PREPARATION_STATE_CHANGED");
             pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"PREPARING\",\"started\":false}");
             pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
