@@ -357,12 +357,45 @@ final class StorageServiceConfigurationCoordinator {
 
     // NOT_FOUND alone is insufficient. A settled operation from an earlier
     // process requires a second observation and the prior durable guest receipt.
+    private static boolean firstIscsiListener(StorageServiceConfigurationOperationVO op) {
+        return op.getBaseRevision() == 0 && op.getTargetRevision() == 1
+                && "EnableStorageServiceProtocolCmd".equals(op.getResourceType())
+                && "ISCSI".equals(op.getProtocol()) && "CREATE".equals(op.getAction())
+                && op.getResourceUuid() != null && !op.getResourceUuid().isBlank();
+    }
+
+    // No prior receipt exists at revision zero. A missing journal alone is
+    // insufficient: require a fresh, empty guest and an unused default port.
+    private void verifyEmptyIscsi(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
+        if (operations.listByInstance(instance.getId()).stream().anyMatch(row -> row.getId() != op.getId()
+                && !"ROLLED_BACK".equals(row.getState()))) {
+            throw new CloudRuntimeException("INITIAL_CONFIGURATION_HISTORY_CONFLICT");
+        }
+        StorageServiceGuestCommandResult result = guest.dispatch(new StorageServiceGuestCommand(instance.getVmId(),
+                "inventory", "{}", 20, java.util.Collections.emptySet()));
+        if (result == null || !result.isSuccess()) throw new CloudRuntimeException("INITIAL_INVENTORY_UNAVAILABLE");
+        JsonObject inventory = parsed(result.getResultJson());
+        JsonObject targets = inventory.getAsJsonObject("iscsiTargets");
+        JsonObject runtime = inventory.getAsJsonObject("iscsiRuntime");
+        JsonObject metadata = inventory.getAsJsonObject("runtimeObservability").getAsJsonObject("iscsiTargets");
+        java.time.Instant now = java.time.Instant.now();
+        java.time.Instant observed = java.time.Instant.parse(metadata.get("observedAt").getAsString());
+        if (!new com.google.gson.JsonPrimitive(true).equals(metadata.get("available"))
+                || metadata.get("bootId").getAsString().isBlank() || observed.isBefore(now.minusSeconds(30))
+                || observed.isBefore(op.getUpdated().toInstant()) || observed.isAfter(now.plusSeconds(5))
+                || targets == null || targets.size() != 0
+                || !new com.google.gson.JsonPrimitive(false).equals(runtime.get("listening"))
+                || !new com.google.gson.JsonPrimitive(false).equals(runtime.getAsJsonObject("portStatus").get("3260"))) {
+            throw new CloudRuntimeException("INITIAL_ISCSI_RUNTIME_NOT_EMPTY_OR_STALE");
+        }
+    }
+
     static boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
         boolean supported = ("DeleteStorageIscsiAclCmd".equals(op.getResourceType()) && "DELETE".equals(op.getAction()))
                 || ("CreateStorageSmbShareCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction()));
-        return supported && instance.getVmId() != null && instance.getId() == op.getInstanceId()
+        return (supported || firstIscsiListener(op)) && instance.getVmId() != null && instance.getId() == op.getInstanceId()
                 && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
-                && instance.getConfigurationRevision() == op.getBaseRevision() && op.getBaseRevision() > 0
+                && instance.getConfigurationRevision() == op.getBaseRevision() && (op.getBaseRevision() > 0 || firstIscsiListener(op))
                 && op.getTargetRevision() == op.getBaseRevision() + 1 && op.getCompleted() == null
                 && op.getUpdated() != null && op.getUpdated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
                 && "RECOVERY_REQUIRED".equals(op.getState()) && "OBSERVING".equals(op.getPhase())
@@ -381,17 +414,21 @@ final class StorageServiceConfigurationCoordinator {
     }
 
     private void retireMissingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op) {
-        StorageServiceConfigurationOperationVO prior = operations.listByInstance(instance.getId()).stream()
-                .filter(row -> "COMMITTED".equals(row.getState()) && row.getTargetRevision() == op.getBaseRevision())
-                .findFirst().orElseThrow(() -> new CloudRuntimeException("PREVIOUS_COMMIT_UNAVAILABLE"));
-        // For an already COMMITTED receipt guest resume returns the terminal
-        // record under the instance lock. Never resubmit the uncertain candidate.
-        for (String verb : Arrays.asList("show", "resume")) {
-            JsonObject receipt = journalRead(instance, prior, verb);
-            if (!matches(prior, receipt) || !new com.google.gson.JsonPrimitive("COMMITTED").equals(receipt.get("state"))
-                    || !new com.google.gson.JsonPrimitive(instance.getUuid()).equals(receipt.get("instanceUuid"))
-                    || !receipt.has("targetRevision") || receipt.get("targetRevision").getAsLong() != op.getBaseRevision())
-                throw new CloudRuntimeException("PREVIOUS_COMMIT_MISMATCH");
+        if (firstIscsiListener(op)) {
+            verifyEmptyIscsi(instance, op);
+        } else {
+            StorageServiceConfigurationOperationVO prior = operations.listByInstance(instance.getId()).stream()
+                    .filter(row -> "COMMITTED".equals(row.getState()) && row.getTargetRevision() == op.getBaseRevision())
+                    .findFirst().orElseThrow(() -> new CloudRuntimeException("PREVIOUS_COMMIT_UNAVAILABLE"));
+            // For an already COMMITTED receipt guest resume returns the terminal
+            // record under the instance lock. Never resubmit the uncertain candidate.
+            for (String verb : Arrays.asList("show", "resume")) {
+                JsonObject receipt = journalRead(instance, prior, verb);
+                if (!matches(prior, receipt) || !new com.google.gson.JsonPrimitive("COMMITTED").equals(receipt.get("state"))
+                        || !new com.google.gson.JsonPrimitive(instance.getUuid()).equals(receipt.get("instanceUuid"))
+                        || !receipt.has("targetRevision") || receipt.get("targetRevision").getAsLong() != op.getBaseRevision())
+                    throw new CloudRuntimeException("PREVIOUS_COMMIT_MISMATCH");
+            }
         }
         JsonObject observed = journalRead(instance, op, "show");
         Transaction.execute((com.cloud.utils.db.TransactionCallback<Boolean>) status -> {
@@ -402,7 +439,11 @@ final class StorageServiceConfigurationCoordinator {
             StorageServiceConfigurationPlan plan = new StorageServiceConfigurationPlan(locked.getId(), protocols, shares, targets, rules, text -> { });
             plan.directoryPolicies(directoryPolicies);
             plan.restore(pending.getCandidateSnapshot(), pending.getBeforeSnapshot());
-            plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
+            if (firstIscsiListener(pending)) {
+                plan.discardInitialIscsiListener(pending.getResourceUuid());
+            } else {
+                plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
+            }
             pending.setOriginalFailureJson("{\"code\":\"PREPARATION_INTERRUPTED\",\"phase\":\"OBSERVING\",\"started\":false}");
             pending.setRollbackResultJson("{\"state\":\"NOT_NEEDED\"}");
             pending.setGuestObservationJson(observed.toString());

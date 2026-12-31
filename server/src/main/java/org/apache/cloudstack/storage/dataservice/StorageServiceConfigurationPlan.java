@@ -131,6 +131,32 @@ final class StorageServiceConfigurationPlan {
     }
     void commit() { for (Table<?> table : tables.values()) table.commit(false); for (Table<?> table : tables.values()) table.commit(true);
         databaseActions.forEach(Runnable::run); }
+    void discardInitialIscsiListener(String uuid) {
+        int count = 0;
+        for (Table<?> table : tables.values()) {
+            if (table.original.isEmpty() && table.rows.isEmpty()) continue;
+            if (table.type != StorageServiceProtocolVO.class || table.original.size() != 1
+                    || table.rows.size() != 1 || table.reservations.size() != 1 || !table.removed.isEmpty()) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_SCOPE_MISMATCH");
+            }
+            Long id = table.reservations.iterator().next();
+            StorageServiceProtocolVO current = (StorageServiceProtocolVO) table.underlying.lockRow(id, true);
+            StorageServiceProtocolVO desired = (StorageServiceProtocolVO) table.rows.get(id);
+            if (current == null || desired == null || !table.original.containsKey(id)
+                    || current.getInstanceId() != instanceId || desired.getInstanceId() != instanceId
+                    || !uuid.equals(current.getUuid()) || !uuid.equals(desired.getUuid())
+                    || current.getProtocol() != StorageServiceInstance.Protocol.ISCSI || desired.getProtocol() != current.getProtocol()
+                    || !Integer.valueOf(3260).equals(current.getPort()) || !current.getPort().equals(desired.getPort())
+                    || current.getState() != StorageServiceInstance.ResourceState.Creating
+                    || desired.getState() != StorageServiceInstance.ResourceState.Ready) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_RESERVATION_MISMATCH");
+            }
+            count++;
+        }
+        if (count != 1) throw new CloudRuntimeException("INITIAL_LISTENER_RESERVATION_MISSING");
+        discardReservations();
+    }
+
     void discardUnappliedReservations(boolean creatingShare) {
         for (Table<?> table : tables.values()) {
             for (Long id : table.reservations) {
