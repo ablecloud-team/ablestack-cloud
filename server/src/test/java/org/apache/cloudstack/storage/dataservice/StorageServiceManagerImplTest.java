@@ -37,12 +37,12 @@ public class StorageServiceManagerImplTest {
     @Test
     public void queuedPreparationPreservesGuestDeadlineAndHostOrdering() {
         for (String action : new String[]{"volume prepare start", "volume prepare status", "volume prepare resume",
-                "configuration capability show", "configuration operation commit"}) {
+                "configuration capability show", "configuration operation apply", "configuration operation commit"}) {
             StorageServiceGuestCommand request = new StorageServiceGuestCommand(1L, action,
                     "{}", 20, java.util.Collections.emptySet());
             com.cloud.agent.api.StorageServiceHostCommand host =
                     StorageServiceGuestCommandDispatcherImpl.toHostCommand("test", request);
-            Assert.assertTrue(host.executeInSequence());
+            Assert.assertEquals(action, !"configuration capability show".equals(action), host.executeInSequence());
             Assert.assertEquals(20, host.getTimeoutSeconds());
             Assert.assertEquals(300, host.getWait());
         }
