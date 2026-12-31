@@ -23,6 +23,8 @@ under the License.
       <strong>{{ item.name || item.id }}</strong>
       <a-button type="link" size="small" :loading="item.pending" @click="refresh(item)">{{ $t('label.refresh') }}</a-button>
       <div>{{ $t('sharedfs.impact.checked') }} {{ item.checked ? new Date(item.checked).toLocaleString() : '—' }}</div>
+      <a-alert v-if="item.operation" type="warning" show-icon :message="$t('sharedfs.impact.active', { protocol: item.operation.protocol || 'SharedFS' })" />
+      <a-alert v-else-if="!item.pending && !item.reviewed" type="info" show-icon :message="$t('sharedfs.impact.review')" />
       <a-descriptions bordered size="small" :column="1">
         <a-descriptions-item v-for="row in item.rows" :key="row.type" :label="row.title">
           <strong>{{ count(item, row) }}</strong> · {{ $t('sharedfs.impact.' + row.type) }}
@@ -58,6 +60,8 @@ export default {
         name: target.name,
         target,
         pending: false,
+        operation: null,
+        reviewed: false,
         checked: null,
         rows: services.map(([type, title, api]) => ({ type, title, api, sessions: null, partial: false, volumes: '' }))
       }))
@@ -85,6 +89,8 @@ export default {
       if (item.pending) return
       item.pending = true
       item.checked = null
+      item.operation = null
+      item.reviewed = false
       item.rows.forEach(row => { row.sessions = null; row.volumes = '' })
       try {
         let target = item.target
@@ -97,7 +103,8 @@ export default {
         if (!instance) return
         const params = { instanceid: instance.id }
         const start = Date.now()
-        const [runtime, ...links] = await Promise.allSettled([
+        const [history, runtime, ...links] = await Promise.allSettled([
+          list('listStorageServiceConfigurationOperations', { ...params, page: 1, pagesize: 200 }),
           list('listStorageServiceSessions', params),
           ...item.rows.map(row => list(row.api, params))
         ])
@@ -105,6 +112,10 @@ export default {
           const ids = links[i].value?.map(x => x.volumename || x.volumeid || x.name).filter(Boolean)
           if (ids?.length) row.volumes = [...new Set(ids)].join(', ')
         })
+        const changes = history.value || []
+        item.operation = changes.find(op => ['PENDING', 'RUNNING', 'RECOVERY_REQUIRED', 'UNCONFIRMED'].includes(op.state))
+        item.reviewed = history.status === 'fulfilled' && changes.length < 200 &&
+          changes.every(op => ['COMMITTED', 'ROLLED_BACK', 'SUBMISSION_REJECTED'].includes(op.state))
         const entry = runtime.value?.[0]
         const raw = entry?.resultjson || entry
         const data = typeof raw === 'string' ? JSON.parse(raw.replace(/\\=/g, '=')) : raw

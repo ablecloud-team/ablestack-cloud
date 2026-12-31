@@ -1,7 +1,11 @@
 {
   "sharedfs.impact.partial": "관측 연결 {count}개 · 일부 정보 미확인",
   "sharedfs.impact.pause": "변경 전에 쓰기를 멈추고 데이터를 동기화하세요.",
-  "sharedfs.impact.recovery": "서버가 시작돼도 클라이언트 복구는 별도 확인이 필요합니다. 워크로드 로그와 기존 파일을 확인한 뒤 쓰기를 재개하세요.",
+  "sharedfs.impact.active": "{protocol} 구성 작업이 끝나지 않았습니다. 작업 내역에서 결과를 확인한 뒤 중지하거나 재시작하세요.",
+  "sharedfs.impact.review": "구성 작업의 완료 여부를 확인하지 못했습니다. 작업 내역을 확인하세요.",
+  "sharedfs.impact.guest": "시스템 VM 작업 상태",
+  "sharedfs.impact.missing": "작업 기록을 찾지 못했습니다. 적용 여부를 확인할 때까지 새 변경을 보류하세요.",
+  "sharedfs.impact.recovery": "연결이 0개여도 권한 회수가 진행 중일 수 있습니다. Headlamp에서 이전 볼륨 연결 해제를 확인하고 Mold 작업 내역을 확인하세요. 서버가 시작돼도 클라이언트 복구는 별도 확인이 필요합니다. 워크로드 로그와 기존 파일을 확인한 뒤 쓰기를 재개하세요.",
   "sharedfs.impact.checked": "연결 조회 시각",
   "sharedfs.impact.unknown": "확인 불가",
   "sharedfs.impact.loading": "조회 중",

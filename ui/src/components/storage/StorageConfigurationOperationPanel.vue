@@ -42,6 +42,7 @@
         <a-descriptions-item :label="$t('label.storage.configuration.request')"><a-typography-text v-if="operation.requestid" copyable>{{ operation.requestid }}</a-typography-text><span v-else>—</span></a-descriptions-item>
         <a-descriptions-item :label="$t('label.storage.configuration.phase')">{{ phaseLabel(operation.phase) }}</a-descriptions-item>
         <a-descriptions-item v-if="!['COMMITTED', 'ROLLED_BACK'].includes(operation.state)" :label="$t('label.storage.preflight.cancel')">{{ $t('message.storage.preflight.cancel.unsupported') }}</a-descriptions-item>
+        <a-descriptions-item v-if="guestStatus" :label="$t('sharedfs.impact.guest')">{{ guestStatus }}</a-descriptions-item>
         <a-descriptions-item v-if="operation.id" :label="$t('label.id')"><a-typography-text copyable>{{ operation.id }}</a-typography-text></a-descriptions-item>
         <a-descriptions-item v-if="operation.originalfailure?.code" :label="$t('label.storage.configuration.first.failure')">
           <a-typography-text copyable>{{ operation.originalfailure.code }}</a-typography-text> · {{ phaseLabel(operation.originalfailure.phase) }}
@@ -87,6 +88,13 @@ export default {
   emits: ['refresh', 'resume'],
   data () { return { rows: [], historyReadComplete: false, selectedRefreshing: false, selectedRead: 0, loading: false, readFailed: false, selected: null, generation: 0 } },
   computed: {
+    guestStatus () {
+      const observation = this.operation?.observation
+      if (!observation || ['COMMITTED', 'ROLLED_BACK'].includes(this.operation.state)) return ''
+      if (observation.observationAvailable === false) return this.$t('sharedfs.impact.unknown')
+      if (observation.state === 'NOT_FOUND') return this.$t('sharedfs.impact.missing')
+      return /^[A-Z_]{2,40}$/.test(observation.state || '') ? observation.state : ''
+    },
     rollbackLabel () {
       return this.$t('label.storage.configuration.rollback.' + sharedfsRollbackKey(this.operation))
     },

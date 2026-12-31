@@ -1,7 +1,11 @@
 {
   "sharedfs.impact.partial": "Observed sessions: {count} · incomplete observation",
   "sharedfs.impact.pause": "Pause writes and flush data before continuing.",
-  "sharedfs.impact.recovery": "Server startup does not confirm client recovery. Check workload logs and original files before resuming writes.",
+  "sharedfs.impact.active": "A {protocol} change is unresolved. Check the operation history before stopping or restarting.",
+  "sharedfs.impact.review": "Could not verify configuration changes. Check the operation history.",
+  "sharedfs.impact.guest": "System VM operation",
+  "sharedfs.impact.missing": "Operation record not found. Verify the outcome before making another change.",
+  "sharedfs.impact.recovery": "Access removal may still be running with zero sessions. Check volume detachment in Headlamp and operation history in Mold. Server startup does not confirm client recovery. Check workload logs and original files before resuming writes.",
   "sharedfs.impact.checked": "Session check",
   "sharedfs.impact.unknown": "Unknown",
   "sharedfs.impact.loading": "Checking",
