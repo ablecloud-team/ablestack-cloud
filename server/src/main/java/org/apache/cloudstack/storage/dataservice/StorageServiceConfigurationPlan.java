@@ -131,15 +131,31 @@ final class StorageServiceConfigurationPlan {
     }
     void commit() { for (Table<?> table : tables.values()) table.commit(false); for (Table<?> table : tables.values()) table.commit(true);
         databaseActions.forEach(Runnable::run); }
-    void discardInitialIscsiListener(String uuid) {
+    void discardInitialIscsiListener(String uuid, String before) {
         int count = 0;
         for (Table<?> table : tables.values()) {
             if (table.original.isEmpty() && table.rows.isEmpty()) continue;
-            if (table.type != StorageServiceProtocolVO.class || table.original.size() != 1
-                    || table.rows.size() != 1 || table.reservations.size() != 1 || !table.removed.isEmpty()) {
+            if (table.type != StorageServiceProtocolVO.class || table.original.size() > 2
+                    || !table.original.keySet().equals(table.rows.keySet()) || table.reservations.size() != 1 || !table.removed.isEmpty()) {
                 throw new CloudRuntimeException("INITIAL_LISTENER_SCOPE_MISMATCH");
             }
             Long id = table.reservations.iterator().next();
+            // SharedFS may register its default NFS endpoint outside configuration history.
+            // It must match all three images and is never a reservation to release.
+            JsonArray baseline = JsonParser.parseString(before).getAsJsonObject().getAsJsonArray(table.type.getSimpleName());
+            if (baseline == null || baseline.size() != table.rows.size() - 1) {
+                throw new CloudRuntimeException("INITIAL_LISTENER_BASELINE_MISMATCH");
+            }
+            for (Long existing : table.original.keySet()) {
+                if (existing.equals(id)) continue;
+                StorageServiceProtocolVO nfs = (StorageServiceProtocolVO) table.underlying.lockRow(existing, true);
+                if (nfs == null || nfs.getInstanceId() != instanceId || nfs.getProtocol() != StorageServiceInstance.Protocol.NFS
+                        || !Integer.valueOf(2049).equals(nfs.getPort()) || nfs.getState() != StorageServiceInstance.ResourceState.Ready
+                        || !baseline.get(0).equals(JSON.toJsonTree(nfs, table.type))
+                        || !baseline.get(0).equals(JSON.toJsonTree(table.rows.get(existing), table.type))) {
+                    throw new CloudRuntimeException("INITIAL_LISTENER_BASELINE_CHANGED");
+                }
+            }
             StorageServiceProtocolVO current = (StorageServiceProtocolVO) table.underlying.lockRow(id, true);
             StorageServiceProtocolVO desired = (StorageServiceProtocolVO) table.rows.get(id);
             if (current == null || desired == null || !table.original.containsKey(id)

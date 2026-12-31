@@ -440,7 +440,7 @@ final class StorageServiceConfigurationCoordinator {
             plan.directoryPolicies(directoryPolicies);
             plan.restore(pending.getCandidateSnapshot(), pending.getBeforeSnapshot());
             if (firstIscsiListener(pending)) {
-                plan.discardInitialIscsiListener(pending.getResourceUuid());
+                plan.discardInitialIscsiListener(pending.getResourceUuid(), pending.getBeforeSnapshot());
             } else {
                 plan.discardUnappliedReservations("CREATE".equals(pending.getAction()));
             }
