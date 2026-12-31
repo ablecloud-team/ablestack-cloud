@@ -1688,6 +1688,47 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         return runConfiguration(cmd, instance, StorageServiceInstance.Protocol.SMB, StorageSmbShareResponse.class, () -> createStorageSmbShareCandidate(cmd));
     }
 
+    // An interrupted guest dispatch can leave the dedicated DATA mounted even though
+    // the share was never published. Only resume the original, operator-reconciled
+    // request on its original VM, DATA and configuration revision.
+    private boolean resumePreparedCsiSmb(StorageServiceInstanceVO instance, CreateStorageSmbShareCmd cmd, VolumeVO data) {
+        if (!"pvc".equals(cmd.getName()) || !"FORMAT_EMPTY".equals(cmd.getImportMode())
+                || cmd.getExpectedRevision() == null || !Boolean.TRUE.equals(cmd.getCreateDirectory())
+                || cmd.getRelativePath() != null || !StorageFileSharePaths.csiSmbDataDirectory(data, cmd.getName(), cmd.getAclPrincipal())) {
+            return false;
+        }
+        String seed = instance.getUuid() + ":createStorageSmbShare:resource:" + data.getUuid() + ":" + cmd.getExpectedRevision();
+        String original = java.util.UUID.nameUUIDFromBytes(seed.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        String resume = java.util.UUID.nameUUIDFromBytes((original + ":resume-mounted").getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+        if (!resume.equals(cmd.getConfigurationRequestId())) return false;
+        StorageServiceConfigurationOperationVO prior = configurationOperationDao.findByRequest(instance.getId(), original);
+        if (prior == null || !"CreateStorageSmbShareCmd".equals(prior.getResourceType())
+                || !"ROLLED_BACK".equals(prior.getState()) || prior.getCompleted() == null
+                || prior.getBaseRevision() != instance.getConfigurationRevision()
+                || !"PREPARATION_INTERRUPTED".equals(getJsonString(parseJsonObject(prior.getOriginalFailureJson()), "code"))
+                || !StorageServiceConfigurationCoordinator.requestHash(cmd).equals(prior.getRequestHash())
+                || !parseJsonObject(prior.getCandidateSnapshot()).has("tables")
+                || instance.getVmId() == null || !instance.getVmId().equals(data.getInstanceId())) {
+            throw new CloudRuntimeException("SMB_PREPARATION_RECEIPT_MISMATCH");
+        }
+        SharedFSVO fs = sharedFSDao.findByVm(instance.getVmId());
+        if (fs == null || fs.getState() != SharedFS.State.Ready || !fs.getName().matches("cks-pvc-[0-9a-f]{32}-[0-9a-f]{32}-smb")
+                || !java.util.UUID.nameUUIDFromBytes(fs.getName().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().equals(fs.getCreationRequestId())
+                || !Objects.equals(fs.getVolumeId(), data.getId()) || fs.getAccountId() != data.getAccountId()) {
+            throw new CloudRuntimeException("SMB_PREPARATION_OWNER_MISMATCH");
+        }
+        org.apache.cloudstack.storage.sharedfs.SharedFSCreationContext journal =
+                org.apache.cloudstack.storage.sharedfs.SharedFSCreationContext.read(fs.getCreationContext());
+        VMInstanceVO current = vmInstanceDao.findById(instance.getVmId());
+        if (journal == null || journal.existing || journal.cancelled || current == null || !current.getUuid().equals(journal.plannedVmUuid)
+                || journal.ownedVolumeIds == null || !journal.ownedVolumeIds.contains(data.getId())
+                || !Boolean.FALSE.equals(journal.prepareNewFileBacking) || !Objects.equals(journal.volumeId, data.getId())) {
+            throw new CloudRuntimeException("SMB_PREPARATION_DATA_MISMATCH");
+        }
+        validateBackingVolumeUnused(instance, data.getId());
+        return true;
+    }
+
     private StorageSmbShareResponse createStorageSmbShareCandidate(final CreateStorageSmbShareCmd cmd) {
         final StorageServiceInstanceVO instance = requireInstance(cmd.getInstanceId());
         validateSmbShareName(cmd.getName());
@@ -1698,6 +1739,7 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         validateFileShareFilesystem(cmd.getFilesystem(), cmd.getImportMode());
         final String importMode = StringUtils.defaultIfBlank(cmd.getImportMode(), "MOUNT_EXISTING");
         final VolumeVO backingVolume = cmd.getVolumeId() == null ? null : requireVolume(cmd.getVolumeId());
+        boolean resumeMounted = resumePreparedCsiSmb(instance, cmd, backingVolume);
         String configJson = buildSmbConfigJson(null, cmd.getReadOnly(), cmd.getBrowseable(), cmd.getGuestOk(),
                 cmd.getCreateDirectory(), cmd.getCrossProtocol(), cmd.getDirectoryMode());
         configJson = StorageSmbParentInheritance.merge(configJson,cmd.getInheritOwner());
@@ -1729,7 +1771,10 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         StorageSmbParentInheritance.requirePolicy(share);
         guardFileSharePaths(instance,share);
         try {
-            prepareFileShareBackingVolume(instance, share, importMode);
+            prepareFileShareBackingVolume(instance, share, resumeMounted ? "MOUNT_EXISTING" : importMode);
+            if (resumeMounted && !"ext4".equalsIgnoreCase(share.getFilesystem())) {
+                throw new CloudRuntimeException("SMB_PREPARATION_FILESYSTEM_MISMATCH");
+            }
             if ("FORMAT_EMPTY".equalsIgnoreCase(importMode) && cmd.getRelativePath() == null
                     && Boolean.TRUE.equals(cmd.getCreateDirectory())
                     && StorageFileSharePaths.csiSmbDataDirectory(backingVolume, cmd.getName(), cmd.getAclPrincipal())) {

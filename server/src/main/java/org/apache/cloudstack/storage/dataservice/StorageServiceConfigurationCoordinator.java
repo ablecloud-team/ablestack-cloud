@@ -652,6 +652,10 @@ final class StorageServiceConfigurationCoordinator {
         JsonElement code = parsed(op.getOriginalFailureJson()).get("code");
         if (code != null && code.isJsonPrimitive() && code.getAsString().matches("[A-Z][A-Z0-9_]{0,95}")) {
             status.addProperty("failurecode", code.getAsString());
+            if ("PREPARATION_INTERRUPTED".equals(code.getAsString()) && "CreateStorageSmbShareCmd".equals(op.getResourceType())
+                    && "RECHECK".equals(status.get("nextaction").getAsString()) && parsed(op.getCandidateSnapshot()).has("tables")) {
+                status.addProperty("mountedresumeversion", 1);
+            }
         }
         return status;
     }
