@@ -9,7 +9,7 @@
   "sharedfs.impact.sessions": "Observed sessions: {count}",
   "sharedfs.impact.NFS": "Requests may stall.",
   "sharedfs.impact.SMB": "I/O may fail. Recreate terminated Pods with the same PVC.",
-  "sharedfs.impact.ISCSI": "Check the session and device before reconnecting.",
+  "sharedfs.impact.ISCSI": "Stop workloads and detach volumes normally first. Interrupting writes can leave filesystems read-only. Reconnect the same volume after recovery and verify the original data.",
   "sharedfs.impact.NVME_OF": "Check controller and namespace before reconnecting.",
   "sharedfs.plan.localname": "Enter 1–64 letters (A–Z, a–z), digits, dots, underscores or hyphens.",
   "sharedfs.plan.runtime": "The template identifies the source image. Replacing it does not update existing VMs. Authentication support is observed on the running VM. An NQN restriction does not replace authentication.",

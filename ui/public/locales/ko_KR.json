@@ -9,7 +9,7 @@
   "sharedfs.impact.sessions": "관측 연결 {count}개",
   "sharedfs.impact.NFS": "응답이 지연될 수 있습니다.",
   "sharedfs.impact.SMB": "읽기·쓰기가 실패할 수 있습니다. 종료된 Pod는 같은 PVC로 다시 시작하세요.",
-  "sharedfs.impact.ISCSI": "기존 세션과 장치를 확인한 뒤 다시 연결하세요.",
+  "sharedfs.impact.ISCSI": "먼저 워크로드를 중지하고 볼륨을 정상 분리하세요. 쓰기 중 중단하면 파일 시스템이 읽기 전용으로 바뀔 수 있습니다. 복구 후 같은 볼륨을 연결해 원본을 확인하세요.",
   "sharedfs.impact.NVME_OF": "컨트롤러와 네임스페이스를 확인한 뒤 다시 연결하세요.",
   "sharedfs.plan.localname": "로컬 이름은 영문자, 숫자, 점, 밑줄, 하이픈을 사용해 1~64자로 입력하세요.",
   "sharedfs.plan.runtime": "템플릿은 VM 생성에 사용한 이미지입니다. 교체해도 기존 VM은 갱신되지 않습니다. 인증 지원 여부는 실행 중인 VM의 관측 결과를 따릅니다. NQN 제한은 암호 인증을 대신할 수 없습니다.",
