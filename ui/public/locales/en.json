@@ -12447,7 +12447,7 @@
   "label.vm.storage.conversion.worker": "Host for storage checks",
   "message.vm.storage.confirm.placement": "Move each selected disk to the indicated pool and offering and apply any format and allocation policy changes.",
   "message.vm.storage.conversion.stopped": "Select a destination pool and disk offering for each disk to convert. Other disks stay on their current pools.",
-  "message.vm.storage.cross.cluster.cpu": "Check CPU compatibility before moving to another cluster.",
+  "message.vm.storage.cross.cluster.cpu": "Check CPU compatibility between hosts before live migration.",
   "message.vm.storage.cross.cluster.guidance": "A host-passthrough VM may fail to restore its CPU state on the destination. If CPU features differ, use cold migration or stop the VM, set guest.cpu.model to a model supported by both hosts and guest.cpu.mode to custom in Settings, then start the VM again.",
   "message.vm.storage.conversion.live": "Choose a pool and offering for each disk to move. Local disks must be on the destination host. Check the final placement for any unselected disks.",
   "message.vm.storage.migration.conversion.target.unsupported": "This pool does not support the format or allocation policy of the selected disk offering. Select a different pool or a compatible disk offering.",

@@ -276,6 +276,7 @@ export default {
       volumeRequest: 0,
       hosts: [],
       selectedHost: {},
+      sourceHost: null,
       searchQuery: '',
       totalCount: 0,
       page: 1,
@@ -336,6 +337,12 @@ export default {
       this.extraConfigExist = true
     }
     this.fetchData()
+    if (this.hasLivePlan && this.resource.hostid && !this.resource.clusterid && this.$store.getters.apis?.listHosts) {
+      const id = this.resource.hostid
+      getAPI('listHosts', { id }, { preserveOnFailure: true }).then(json => {
+        if (this.resource.hostid === id) this.sourceHost = json.listhostsresponse?.host?.find(host => host.id === id)
+      }).catch(() => { this.sourceHost = null })
+    }
   },
   computed: {
     isUserVm () {
@@ -365,10 +372,11 @@ export default {
     },
     crossClusterPlacement () {
       if (!this.useLivePlan || this.sameHostStorage) return false
-      const source = this.resource
+      const source = this.sourceHost?.id && this.sourceHost.id === this.resource.hostid ? this.sourceHost : this.resource
       const target = this.selectedHost
       if (source.clusterid && target.clusterid) return source.clusterid !== target.clusterid
-      return Boolean(source.clustername && target.clustername && source.clustername !== target.clustername)
+      // Missing cluster identifiers cannot establish that both hosts share a cluster.
+      return true
     },
     showStoragePlacement () {
       return this.migrateWithStorage && this.selectedHost.id && this.selectedHost.id !== -1

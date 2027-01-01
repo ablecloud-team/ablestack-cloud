@@ -825,6 +825,13 @@ it('explains CPU compatibility across clusters without relying on duplicate clus
   expect(warn()).toBe(false)
   ctx.selectedHost = { clustername: 'other' }
   expect(warn()).toBe(true)
+  ctx.resource = { hostid: 'src' }
+  ctx.selectedHost = { clusterid: 'b' }
+  expect(warn()).toBe(true)
+  ctx.sourceHost = { id: 'src', clusterid: 'b' }
+  expect(warn()).toBe(false)
+  ctx.sourceHost.id = 'stale'
+  expect(warn()).toBe(true)
   ctx.sameHostStorage = true
   expect(warn()).toBe(false)
 })
