@@ -96,7 +96,7 @@
             class="host-item__radio"
             @click="handleSelectedHostChange(record)"
             :checked="record.id === selectedHost.id"
-            :disabled="!record.suitableformigration"></a-radio>
+            :disabled="loading || !record.suitableformigration"></a-radio>
         </template>
       </template>
     </a-table>
@@ -116,6 +116,13 @@
         <span>{{ props.value }} / {{ $t('label.page') }}</span>
       </template>
     </a-pagination>
+    <a-alert
+      v-if="crossClusterPlacement"
+      class="top-spaced"
+      type="warning"
+      show-icon
+      :message="$t('message.vm.storage.cross.cluster.cpu')"
+      :description="$t('message.vm.storage.cross.cluster.guidance')" />
 
     <a-form-item
       v-if="isUserVm && hasVolumes && !sameHostStorage && !protectedSourceStorage"
@@ -355,6 +362,13 @@ export default {
     },
     explicitStoragePlacementAvailable () {
       return this.hasLivePlan && this.$store.getters.apis?.findHostsForMigration?.params?.some(param => param.name === 'explicitstorageplacement')
+    },
+    crossClusterPlacement () {
+      if (!this.useLivePlan || this.sameHostStorage) return false
+      const source = this.resource
+      const target = this.selectedHost
+      if (source.clusterid && target.clusterid) return source.clusterid !== target.clusterid
+      return Boolean(source.clustername && target.clustername && source.clustername !== target.clustername)
     },
     showStoragePlacement () {
       return this.migrateWithStorage && this.selectedHost.id && this.selectedHost.id !== -1

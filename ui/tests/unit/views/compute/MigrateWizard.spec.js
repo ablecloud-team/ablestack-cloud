@@ -816,3 +816,15 @@ it('keeps a selected offering for same-format storage changes', () => {
   expect(params['migrateto[0].convertformat']).toBe(true)
   expect(params['migrateto[1].diskofferingid']).toBeUndefined()
 })
+
+it('explains CPU compatibility across clusters without relying on duplicate cluster names', () => {
+  const ctx = { useLivePlan: true, resource: { clusterid: 'a', clustername: 'same' }, selectedHost: { clusterid: 'b', clustername: 'same' } }
+  const warn = () => MigrateWizard.computed.crossClusterPlacement.call(ctx)
+  expect(warn()).toBe(true)
+  ctx.selectedHost.clusterid = 'a'
+  expect(warn()).toBe(false)
+  ctx.selectedHost = { clustername: 'other' }
+  expect(warn()).toBe(true)
+  ctx.sameHostStorage = true
+  expect(warn()).toBe(false)
+})
