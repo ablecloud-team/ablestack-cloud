@@ -2521,10 +2521,20 @@ public class StorageSystemDataMotionStrategy implements DataMotionStrategy {
         return allocations;
     }
 
+    VolumeObjectTO prepareLiveAllocationTarget(VolumeInfo volume, Map<String, String> intent) {
+        // VolumeObject.getTO validates pathless RBD images before a transfer object exists.
+        // Record only the intent on the new target. Evidence must come from its own create receipt.
+        intent.forEach((key, value) -> volumeDetailsDao.addDetail(volume.getId(), key, value, false));
+        VolumeObjectTO target = (VolumeObjectTO) volume.getTO();
+        if (intent.isEmpty() || !intent.equals(target.getAllocation())) {
+            throw new CloudRuntimeException("LIVE_MIGRATION_TARGET_ALLOCATION_UNVERIFIED: " + volume.getUuid());
+        }
+        return target;
+    }
+
     private void createLiveAllocationTarget(Host host, VolumeInfo volume, Map<String, String> intent, StoragePool pool)
             throws AgentUnavailableException, OperationTimedoutException {
-        VolumeObjectTO target = (VolumeObjectTO)volume.getTO();
-        target.setAllocation(intent);
+        VolumeObjectTO target = prepareLiveAllocationTarget(volume, intent);
         Answer answer = agentManager.send(host.getId(), new CreateObjectCommand(target));
         if (!(answer instanceof CreateObjectAnswer) || !answer.getResult()
                 || !(((CreateObjectAnswer)answer).getData() instanceof VolumeObjectTO)) {
