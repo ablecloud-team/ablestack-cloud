@@ -8787,7 +8787,7 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
             CloneStorageDisk disk = validateIndividualVolumePlacement(volume, vm, poolId, offeringId);
             String format = disk.intent.get(VolumeAllocationPolicy.FORMAT);
             response.setPlacement(format, disk.intent.get(VolumeAllocationPolicy.POLICY), disk.offering.getUuid(), disk.offering.getName(),
-                    !volume.getFormat().name().equalsIgnoreCase(format));
+                    requiresAllocationConversion(volume, disk));
         } catch (CloudRuntimeException error) {
             response.setReason(error.getMessage());
         }
@@ -8832,7 +8832,7 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
         VMInstanceVO vm = volume.getInstanceId() == null ? null : _vmInstanceDao.findById(volume.getInstanceId());
         CloneStorageDisk disk = validateIndividualVolumePlacement(volume, vm, cmd.getStoragePoolId(), cmd.getNewDiskOfferingId());
         boolean running = vm != null && vm.getState() == State.Running;
-        boolean convert = !volume.getFormat().name().equalsIgnoreCase(disk.intent.get(VolumeAllocationPolicy.FORMAT));
+        boolean convert = requiresAllocationConversion(volume, disk);
         if (running != cmd.isLiveMigrate() || convert != cmd.isConvertFormat() || convert && cmd.getNewDiskOfferingId() == null) {
             throw new InvalidParameterValueException("VOLUME_MIGRATION_PLAN_CHANGED");
         }
@@ -8896,13 +8896,8 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
             throw new InvalidParameterValueException("VOLUME_MIGRATION_TARGET_UNAVAILABLE");
         }
         Map<String, String> details = volumeDetailsDao.listDetailsKeyPairs(source.getId());
-        boolean mixed = VolumeAllocationLifecycle.isRbdLiveMigrationPool(origin) != VolumeAllocationLifecycle.isRbdLiveMigrationPool(target);
-        Map<String, String> intent = mixed ? VolumeAllocationLifecycle.rbdFormatConversionTarget(target) : VolumeAllocationLifecycle.intent(details);
-        boolean supported = mixed ? VolumeAllocationLifecycle.supportsRbdFormatConversion(details, intent, origin, target,
-                source.getFormat(), source.getEncryptFormat()) : supportsUnchangedVolumePlacement(source, origin, target, details);
-        if (!supported) {
-            throw new InvalidParameterValueException("VOLUME_MIGRATION_SOURCE_UNSUPPORTED");
-        }
+        Map<String, String> intent = offlineMigrationIntent(origin, target, source.getFormat(), source.getEncryptFormat(), details,
+                offeringId == null ? null : VolumeAllocationLifecycle.intent(allocationDetailsDao.listDetailsKeyPairs(offeringId)));
 
         Set<StoragePoolVO> after = new HashSet<>();
         after.add(target);
@@ -8924,12 +8919,51 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
         return new OfflineVolumePlacement(new CloneStorageDisk(source, target, offering, intent), sourceHost, targetHost);
     }
 
-    private boolean supportsUnchangedVolumePlacement(VolumeVO source, StoragePoolVO origin, StoragePoolVO target, Map<String, String> details) {
-        if (VolumeAllocationLifecycle.usesRbd(origin, target)) {
-            return VolumeAllocationLifecycle.isRbdLiveMigrationPool(origin) && VolumeAllocationLifecycle.isRbdLiveMigrationPool(target)
-                    && VolumeAllocationLifecycle.supportsRbdLiveMigration(details, origin, target, source.getFormat(), source.getEncryptFormat());
+    private boolean requiresAllocationConversion(VolumeVO volume, CloneStorageDisk disk) {
+        return !VolumeAllocationLifecycle.intent(volumeDetailsDao.listDetailsKeyPairs(volume.getId())).equals(disk.intent);
+    }
+
+    // Offline copies allocate a new image and verify the copy before switching identities.
+    // They do not depend on live block-copy support or on a host seeing both pools.
+    static Map<String, String> offlineMigrationIntent(StoragePool origin, StoragePool target, ImageFormat actualFormat,
+            String encryption, Map<String, String> details, Map<String, String> selected) {
+        Map<String, String> requested = VolumeAllocationLifecycle.intent(details);
+        if (actualFormat == null || StringUtils.isNotBlank(encryption) || !supportsOfflineAllocation(origin, requested)
+                || !actualFormat.name().equalsIgnoreCase(requested.get(VolumeAllocationPolicy.FORMAT))
+                || !VolumeAllocationPolicy.executionBackend(origin.getPoolType()).equals(details.get(VolumeAllocationPolicy.BACKEND))
+                || !"verified".equals(VolumeAllocationPolicy.describe(details, null, actualFormat.name()).get("evidence"))) {
+            throw new InvalidParameterValueException("VOLUME_MIGRATION_SOURCE_UNSUPPORTED");
         }
-        return VolumeAllocationLifecycle.supportsLocalLiveMigration(details, origin, target, source.getFormat(), source.getEncryptFormat());
+        Map<String, String> result = selected == null ? requested : selected;
+        if (selected == null && !supportsOfflineAllocation(target, requested)) {
+            if (VolumeAllocationLifecycle.isRbdLiveMigrationPool(target)) {
+                boolean thick = Set.of("falloc", "full").contains(requested.get(VolumeAllocationPolicy.POLICY));
+                result = VolumeAllocationPolicy.request(thick ? "full" : "off", "raw", null);
+            } else {
+                result = actualFormat == ImageFormat.RAW ? VolumeAllocationPolicy.request("off", "raw", null)
+                        : VolumeAllocationPolicy.request("metadata", "qcow2", null);
+            }
+        }
+        if (!supportsOfflineAllocation(target, result)) {
+            throw new InvalidParameterValueException("VOLUME_MIGRATION_TARGET_OFFERING_UNAVAILABLE");
+        }
+        return result;
+    }
+
+    private static boolean supportsOfflineAllocation(StoragePool pool, Map<String, String> intent) {
+        if (pool == null || pool.isManaged() || intent.isEmpty()) {
+            return false;
+        }
+        String policy = intent.get(VolumeAllocationPolicy.POLICY);
+        boolean raw = "raw".equals(intent.get(VolumeAllocationPolicy.FORMAT));
+        if (VolumeAllocationLifecycle.isRbdLiveMigrationPool(pool)) {
+            return raw && ("off".equals(policy) || "full".equals(policy));
+        }
+        boolean fileDefault = raw ? "off".equals(policy) : "metadata".equals(policy);
+        if (pool.getPoolType() == StoragePoolType.SharedMountPoint) {
+            return fileDefault || "falloc".equals(policy) || "full".equals(policy);
+        }
+        return pool.getPoolType() == StoragePoolType.Filesystem && pool.isLocal() && fileDefault;
     }
 
     private DiskOfferingVO findVolumeMigrationOffering(VolumeVO source, StoragePoolVO pool, HostVO host, Long offeringId,

@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { allocationIntent, allocationForm, allocationParams, allocationOfferingReason, poolAcceptsIntent, readAllocationList, readAllocationCapability, hasExplicitLocalDisk, migrationPolicyLimit } from '@/utils/volumeAllocation'
+import { allocationIntent, allocationForm, allocationParams, allocationOfferingReason, poolAcceptsIntent, readAllocationList, readAllocationCapability, hasExplicitLocalDisk } from '@/utils/volumeAllocation'
 const explicit = (policy = 'full', format = 'raw') => ({ provisioningtype: 'fat', allocation: { contractversion: '1', requestedpolicy: policy, requestedformat: format } })
 test.each(['thin', 'sparse', 'fat'])('legacy %s clone never sends explicit fields', provisioningtype => {
   expect(allocationParams(allocationForm({ provisioningtype }))).toEqual({ provisioningtype })
@@ -102,9 +102,4 @@ test.each([['off', 'raw'], ['metadata', 'qcow2']])('local %s disk blocks backup 
   expect(hasExplicitLocalDisk([{ ...volume, storagetype: 'shared' }], 'vm')).toBe(false)
   expect(hasExplicitLocalDisk([{ ...volume, allocation: null }], 'vm')).toBe(false)
   expect(hasExplicitLocalDisk(null, 'vm')).toBe(false)
-})
-test.each(['off', 'metadata', 'falloc', 'full'])('migration diagnostic is scoped to unsupported %s sources', policy => {
-  const volume = explicit(policy, policy === 'metadata' ? 'qcow2' : 'raw')
-  expect(migrationPolicyLimit('VOLUME_MIGRATION_SOURCE_UNSUPPORTED', volume)).toBe(['falloc', 'full'].includes(policy))
-  expect(migrationPolicyLimit('VOLUME_MIGRATION_TARGET_UNAVAILABLE', volume)).toBe(false)
 })
