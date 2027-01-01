@@ -398,6 +398,8 @@
             <question-circle-outlined />
           </a>
         </template>
+        <a-alert v-if="currentAction.localBackupUnsupported" type="warning" show-icon :message="$t('message.backup.explicit.local')" />
+
         <cluster-action-context v-if="isClusterUi && resource.id && !currentAction.listView" :resource="resource" :impact="currentAction.impact" :destructive="currentAction.danger" />
         <host-action-context v-if="isHostUi && resource.id && !currentAction.listView" :resource="resource" :api="currentAction.api" />
         <VpcActionContext v-if="isVpcUi && !currentAction.listView" :resources="currentAction.invokedAsGroupAction ? selectedItems : [resource]" />
@@ -1024,6 +1026,7 @@ import ResourceView from '@/components/view/ResourceView'
 import VpcDialog from '@/components/network/VpcDialog'
 import VpcActionContext from '@/components/network/VpcActionContext'
 import MoldDialog from '@/components/view/MoldDialog'
+import { hasExplicitLocalDisk, readAllocationList } from '@/utils/volumeAllocation'
 import { backupDialogSize } from '@/utils/backupDialog'
 import HostActionContext from '@/views/infra/HostActionContext.vue'
 import ClusterActionContext from '@/views/infra/ClusterActionContext.vue'
@@ -2189,6 +2192,7 @@ export default {
         !(this.currentAction.invokedAsGroupAction && this.selectedRowKeys.length > 0)
     },
     isSubmitDisabled () {
+      if (this.currentAction?.checkingBackupDisks || this.currentAction?.localBackupUnsupported) return true
       const toolbarKeys = this.currentAction?.listToolbarTargetKeys
       if (toolbarKeys && (this.dataView || toolbarKeys.some((key, index) => key !== this.selectedRowKeys[index]) ||
         toolbarKeys.length !== this.selectedRowKeys.length || !this.canUseListBulkAction(this.currentAction))) return true
@@ -4466,6 +4470,19 @@ export default {
       this.actionConfirmText = ''
       this.resource = action.resource
       this.$emit('change-resource', this.resource)
+      if (action.api === 'assignVirtualMachineToBackupOffering' && action.resource?.id && store.getters.apis.listVolumes) {
+        const dialog = this.currentAction
+        const vmId = action.resource.id
+        const current = () => dialog === this.currentAction && this.resource?.id === vmId
+        dialog.checkingBackupDisks = true
+        readAllocationList(getAPI, 'listVolumes', 'volume', { virtualmachineid: vmId, listall: true }, current)
+          .then(volumes => {
+            if (current()) dialog.localBackupUnsupported = hasExplicitLocalDisk(volumes, vmId)
+          })
+          // If inventory is unavailable, retain the server's authoritative validation.
+          .catch(() => {})
+          .finally(() => { dialog.checkingBackupDisks = false })
+      }
       var paramFields = this.currentAction.params
       paramFields.sort(function (a, b) {
         if (a.name === 'name' && b.name !== 'name') { return -1 }

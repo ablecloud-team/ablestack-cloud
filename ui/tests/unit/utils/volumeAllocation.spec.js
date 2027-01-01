@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { allocationIntent, allocationForm, allocationParams, allocationOfferingReason, poolAcceptsIntent, readAllocationList, readAllocationCapability } from '@/utils/volumeAllocation'
+import { allocationIntent, allocationForm, allocationParams, allocationOfferingReason, poolAcceptsIntent, readAllocationList, readAllocationCapability, hasExplicitLocalDisk, migrationPolicyLimit } from '@/utils/volumeAllocation'
 const explicit = (policy = 'full', format = 'raw') => ({ provisioningtype: 'fat', allocation: { contractversion: '1', requestedpolicy: policy, requestedformat: format } })
 test.each(['thin', 'sparse', 'fat'])('legacy %s clone never sends explicit fields', provisioningtype => {
   expect(allocationParams(allocationForm({ provisioningtype }))).toEqual({ provisioningtype })
@@ -93,4 +93,18 @@ test('permission/transport failures do not masquerade as empty successful capabi
 })
 test('missing contract is not inferred from legacy fat or offering name', () => {
   expect(allocationIntent({ name: 'FULL', provisioningtype: 'fat' })).toBeNull()
+})
+
+test.each([['off', 'raw'], ['metadata', 'qcow2']])('local %s disk blocks backup only for the selected VM', (policy, format) => {
+  const volume = { ...explicit(policy, format), virtualmachineid: 'vm', storagetype: 'local' }
+  expect(hasExplicitLocalDisk([volume], 'vm')).toBe(true)
+  expect(hasExplicitLocalDisk([volume], 'other')).toBe(false)
+  expect(hasExplicitLocalDisk([{ ...volume, storagetype: 'shared' }], 'vm')).toBe(false)
+  expect(hasExplicitLocalDisk([{ ...volume, allocation: null }], 'vm')).toBe(false)
+  expect(hasExplicitLocalDisk(null, 'vm')).toBe(false)
+})
+test.each(['off', 'metadata', 'falloc', 'full'])('migration diagnostic is scoped to unsupported %s sources', policy => {
+  const volume = explicit(policy, policy === 'metadata' ? 'qcow2' : 'raw')
+  expect(migrationPolicyLimit('VOLUME_MIGRATION_SOURCE_UNSUPPORTED', volume)).toBe(['falloc', 'full'].includes(policy))
+  expect(migrationPolicyLimit('VOLUME_MIGRATION_TARGET_UNAVAILABLE', volume)).toBe(false)
 })

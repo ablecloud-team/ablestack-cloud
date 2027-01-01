@@ -161,3 +161,13 @@ export async function readAllocationCapability (api, pool, format, operation = '
   if (!Object.keys(policies).length) throw new Error('message.allocation.capability.failed')
   return { policies, backend: caps[0].backend }
 }
+
+export function hasExplicitLocalDisk (volumes, vmId) {
+  return !!vmId && !!volumes?.some(v => v.virtualmachineid === vmId && allocationIntent(v) &&
+    (v.allocation.appliedbackend === 'LOCAL' || v.storagetype === 'local'))
+}
+
+export function migrationPolicyLimit (reason, volume) {
+  return reason === 'VOLUME_MIGRATION_SOURCE_UNSUPPORTED' &&
+    ['full', 'falloc'].includes(allocationIntent(volume)?.policy)
+}

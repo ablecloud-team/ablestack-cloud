@@ -108,7 +108,7 @@
 import MoldDialogActions from '@/components/view/MoldDialogActions'
 import { postAPI } from '@/api'
 import { getAPI } from '@/utils/storageApi'
-import { allocationIntent, allocationLabel, allocationOfferingReason, readAllocationList } from '@/utils/volumeAllocation'
+import { allocationIntent, allocationLabel, allocationOfferingReason, migrationPolicyLimit, readAllocationList } from '@/utils/volumeAllocation'
 
 export default {
   components: { MoldDialogActions },
@@ -158,6 +158,7 @@ export default {
     },
     retryable (error) { return !error?.response || error.response.status >= 500 || error.response.status === 429 },
     localizedPlanReason (reason) {
+      if (migrationPolicyLimit(reason, this.resource)) return this.$t('message.volume.migration.policy.limit', { policy: allocationIntent(this.resource).policy })
       const key = {
         SAME_HOST_TARGET_OFFERING_UNAVAILABLE: 'offering',
         VOLUME_MIGRATION_TARGET_OFFERING_UNAVAILABLE: 'offering',
@@ -174,6 +175,7 @@ export default {
       return this.$t('message.volume.migration.reason.' + (key || 'unsupported'))
     },
     planAction (reason) {
+      if (migrationPolicyLimit(reason, this.resource)) return this.$t('message.volume.migration.policy.keep')
       if (reason?.includes('OFFERING')) return this.$t('message.volume.migration.choose.offering')
       if (reason?.includes('CAPACITY') || reason === 'VOLUME_MIGRATION_TARGET_UNAVAILABLE') return this.$t('message.volume.migration.choose.pool')
       if (reason === 'VOLUME_MIGRATION_SOURCE_CHANGED') return this.$t('message.volume.migration.open.again')
