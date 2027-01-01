@@ -76,6 +76,8 @@ public class VolumeAllocationLifecycleGuardTest {
         VolumeInfo source = org.mockito.Mockito.mock(VolumeInfo.class);
         when(primary.getPoolType()).thenReturn(com.cloud.storage.Storage.StoragePoolType.RBD);
         when(snapshot.getBaseVolume()).thenReturn(source);
+        when(source.getPassphraseId()).thenReturn(null);
+        when(source.getKmsKeyId()).thenReturn(null);
         when(snapshot.getId()).thenReturn(13L);
         when(snapshot.getUuid()).thenReturn("snap-13");
         when(snapshot.getSize()).thenReturn(1048576L);
