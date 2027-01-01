@@ -1,3 +1,22 @@
+<!--
+ Licensed to the Apache Software Foundation (ASF) under one
+ or more contributor license agreements.  See the NOTICE file
+ distributed with this work for additional information
+ regarding copyright ownership.  The ASF licenses this file
+ to you under the Apache License, Version 2.0 (the
+ "License"); you may not use this file except in compliance
+ with the License.  You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing,
+ software distributed under the License is distributed on an
+ "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ KIND, either express or implied.  See the License for the
+ specific language governing permissions and limitations
+ under the License.
+ -->
+
 # Europa 클러스터 간 VM 및 볼륨 마이그레이션 설계
 
 [개선 이슈 #2462](https://github.com/ablecloud-team/ablestack-cloud/issues/2462) · 제안 단계 · 기준 커밋 `bfeb2fe5f0c`
@@ -53,4 +72,8 @@ UI는 클러스터 → 호스트 → 디스크별 풀·오퍼링 → 검토 순�
 4. 31번 Mold에서 31↔32 양방향 및 각 클러스터 내부, 22번에서 호스트 간 RBD·로컬을 Mold UI로 실행한다. 클러스터 간 시험에서는 같은 Zone과 네트워크 조건부터 확인한다. 각 환경에 존재하는 풀의 방향·정책별로 성공, 실패, 제한, 미구성, 미실시를 분리한다.
 5. UI와 게스트 콘솔에서 원본/대상 호스트 및 풀, UUID·크기·실제 형식·정책, 부팅 ID, 지속 쓰기 순번과 고정 파일 SHA-256, 네트워크 단절 시간, 잔여 객체를 기록한다. 라이브는 재부팅 없이 연결 복구와 기록 유실 없음을 확인한다. 콜드는 대상에서 직접 시작하고 같은 파일을 대조한다. #2461의 기존 경로도 회귀 검증한다.
 
-이 문서는 구현 착수용 설계다. 현재 단계에서 신규 경로를 지원 또는 검증 완료로 집계하지 않는다.
+## 운영 시 CPU 호환성 확인
+
+실행 VM이 host-passthrough를 사용하면 대상이 원본 CPU의 확장 레지스터 상태를 복원하지 못할 수 있다. 스토리지 검사 성공만으로 CPU 호환성이 보장되지는 않는다. 서로 다른 클러스터를 선택하면 UI가 이 제약을 안내한다. 자동으로 VM을 정지하거나 CPU를 변경하지 않는다.
+
+CPU 기능이 다른 호스트에서는 콜드 이동을 선택한다. 이후 라이브 이동이 필요하면 서비스 중단 일정을 잡고 VM을 정지한다. 설정 화면에서 양쪽이 지원하고 게스트가 요구하는 기능을 충족하는 guest.cpu.model과 guest.cpu.mode의 custom 값을 지정하고 부팅한다. 애플리케이션 정상 동작을 확인한 뒤 이동한다. 공유 풀의 스토리지 확인 호스트는 다음 시작 위치를 고정하지 않으므로 특정 호스트로 부팅하려면 시작 창에서도 선택한다.
