@@ -3280,7 +3280,6 @@ public class KVMStorageProcessor implements StorageProcessor {
             pool.createFolder(TemplateConstants.DEFAULT_SNAPSHOT_ROOT_DIR);
             Files.createDirectories(Paths.get(snapshotPath).toAbsolutePath().normalize().getParent());
             boolean rawSource = !srcKey.isSet() && volume.getDataStore() instanceof PrimaryDataStoreTO
-                    && ((PrimaryDataStoreTO) volume.getDataStore()).getPoolType() == StoragePoolType.SharedMountPoint
                     && Gfs2VolumeAllocation.prepareRawPhysicalFile(baseFile, volume);
             convertTheBaseFileToSnapshot(baseFile, snapshotPath, wait, srcKey, rawSource);
         } catch (QemuImgException | LibvirtException | IOException ex) {
