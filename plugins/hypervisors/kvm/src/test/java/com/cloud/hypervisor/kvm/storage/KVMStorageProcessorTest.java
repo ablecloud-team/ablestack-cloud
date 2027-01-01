@@ -328,10 +328,20 @@ public class KVMStorageProcessorTest {
 
     @Test
     public void sharedMountSnapshotForcesRawSourceAndKeepsQcow2Output() throws Exception {
+        assertRawSnapshot(StoragePoolType.SharedMountPoint);
+    }
+
+    @Test
+    public void localAllocatedRawSnapshotPreservesSourceFormat() throws Exception {
+        Mockito.when(volumeObjectToMock.getAllocation()).thenReturn(com.cloud.storage.VolumeAllocationPolicy.request("off", "raw", null));
+        assertRawSnapshot(StoragePoolType.Filesystem);
+    }
+
+    private void assertRawSnapshot(StoragePoolType type) throws Exception {
         Path source = Files.createTempFile("raw-snapshot", ".raw");
         try {
             org.apache.cloudstack.storage.to.PrimaryDataStoreTO store = Mockito.mock(org.apache.cloudstack.storage.to.PrimaryDataStoreTO.class);
-            Mockito.when(store.getPoolType()).thenReturn(StoragePoolType.SharedMountPoint);
+            Mockito.when(store.getPoolType()).thenReturn(type);
             Mockito.when(store.getUuid()).thenReturn("primary");
             Mockito.when(volumeObjectToMock.getDataStore()).thenReturn(store);
             Mockito.when(volumeObjectToMock.getFormat()).thenReturn(Storage.ImageFormat.RAW);

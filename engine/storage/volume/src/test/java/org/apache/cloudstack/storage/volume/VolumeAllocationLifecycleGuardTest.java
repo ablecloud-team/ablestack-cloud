@@ -70,6 +70,30 @@ public class VolumeAllocationLifecycleGuardTest {
     @Test public void directUploadRegistrationCannotInventAllocationEvidence() { blocked(() -> service.registerVolume(volume,store)); }
     @Test public void directBrowserUploadCannotInventAllocationEvidence() { blocked(() -> service.registerVolumeForPostUpload(volume,store)); }
 
+    @Test public void restoreChecksSnapshotReceiptBeforeDispatch() {
+        org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore primary =
+                org.mockito.Mockito.mock(org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore.class);
+        VolumeInfo source = org.mockito.Mockito.mock(VolumeInfo.class);
+        when(primary.getPoolType()).thenReturn(com.cloud.storage.Storage.StoragePoolType.RBD);
+        when(snapshot.getBaseVolume()).thenReturn(source);
+        when(source.getPassphraseId()).thenReturn(null);
+        when(source.getKmsKeyId()).thenReturn(null);
+        when(snapshot.getId()).thenReturn(13L);
+        when(snapshot.getUuid()).thenReturn("snap-13");
+        when(snapshot.getSize()).thenReturn(1048576L);
+        when(volume.getSize()).thenReturn(1048576L);
+        java.util.Map<String,String> target = new java.util.HashMap<>(VolumeAllocationPolicy.request("full", "raw", null));
+        target.put(com.cloud.storage.Volume.SOURCE_SNAPSHOT_DETAIL, "another-snapshot");
+        when(details.listDetailsKeyPairs(1L)).thenReturn(target);
+        blocked(() -> service.createVolumeFromSnapshot(volume, primary, snapshot));
+        target.put(com.cloud.storage.Volume.SOURCE_SNAPSHOT_DETAIL, "snap-13");
+        org.apache.cloudstack.engine.subsystem.api.storage.DataObject onStore =
+                org.mockito.Mockito.mock(org.apache.cloudstack.engine.subsystem.api.storage.DataObject.class);
+        when(primary.create(volume)).thenReturn(onStore);
+        service.createVolumeFromSnapshot(volume, primary, snapshot);
+        verify(motion).copyAsync(org.mockito.ArgumentMatchers.eq(snapshot), org.mockito.ArgumentMatchers.eq(onStore), org.mockito.ArgumentMatchers.any());
+    }
+
     @Test public void qualifiedVmCloneUsesMatchingIntentAndPrimarySnapshot() {
         org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore primary = org.mockito.Mockito.mock(org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore.class);
         VolumeInfo source = org.mockito.Mockito.mock(VolumeInfo.class);

@@ -5151,16 +5151,18 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
         DiskOfferingVO rootDiskOffering = importedRootOffering(_diskOfferingDao.findById(rootDiskOfferingId), owner, customParameters);
         if (!isAllocationImportRoot(customParameters)) validateAllocationOffering(rootDiskOffering, zone);
         if (volume != null || snapshot != null) {
-            if (!isAllocationImportRoot(customParameters)) {
-                com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(allocationDetailsDao.listDetailsKeyPairs(rootDiskOffering.getId()), "existing root or snapshot restore");
-            }
-            Long sourceId = volume != null ? volume.getId() : snapshot.getVolumeId();
-            Map<String, String> sourceAllocation = volumeDetailsDao.listDetailsKeyPairs(sourceId);
-            if (volume == null || !isAllocationImportRoot(customParameters) || sourceAllocation == null || !sourceAllocation.containsKey(com.cloud.storage.VolumeAllocationImport.REQUEST_ID)) {
-                com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(sourceAllocation, "existing root or snapshot restore");
+            Map<String, String> sourceAllocation = volumeDetailsDao.listDetailsKeyPairs(volume != null ? volume.getId() : snapshot.getVolumeId());
+            Map<String, String> targetAllocation = allocationDetailsDao.listDetailsKeyPairs(rootDiskOffering.getId());
+            if (snapshot != null) {
+                if (!com.cloud.storage.VolumeAllocationLifecycle.intent(sourceAllocation).equals(com.cloud.storage.VolumeAllocationLifecycle.intent(targetAllocation))) {
+                    throw new InvalidParameterValueException("ALLOCATION_CONVERSION_UNSUPPORTED: snapshot ROOT policy must match the source");
+                }
+            } else if (!isAllocationImportRoot(customParameters) || sourceAllocation == null || !sourceAllocation.containsKey(com.cloud.storage.VolumeAllocationImport.REQUEST_ID)) {
+                com.cloud.storage.VolumeAllocationClone.requireReusableRoot(sourceAllocation, targetAllocation,
+                        volume.getFormat() == null ? null : volume.getFormat().name(), volume.getSize());
             } else {
                 if (volumeImportAllocationService == null) throw new CloudRuntimeException("ALLOCATION_IMPORT_UNSUPPORTED");
-                volumeImportAllocationService.verifyAllocationForAssembly(sourceId);
+                volumeImportAllocationService.verifyAllocationForAssembly(volume.getId());
             }
         }
         if (rootDiskKmsKeyId != null) {
@@ -13641,9 +13643,11 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
             throw new InvalidParameterValueException("CLONE_RBD_FORMAT_CONVERSION_REQUIRED: this RBD copy requires RAW source and destination disks");
         }
         boolean legacyRbdThin = sourceRbd && sourceIntent.isEmpty() && source.getProvisioningType() == Storage.ProvisioningType.THIN;
-        if ((!legacyRbdThin && !"off".equals(sourceIntent.get(VolumeAllocationPolicy.POLICY))) ||
-                !"off".equals(targetIntent.get(VolumeAllocationPolicy.POLICY)) || source.getEncryptFormat() != null) {
-            throw new InvalidParameterValueException("CLONE_RBD_ALLOCATION_UNSUPPORTED: the RBD copy requires unencrypted RAW with allocation off");
+        String targetPolicy = targetIntent.get(VolumeAllocationPolicy.POLICY);
+        boolean compatiblePolicy = legacyRbdThin ? "off".equals(targetPolicy)
+                : ("off".equals(targetPolicy) || "full".equals(targetPolicy)) && sourceIntent.equals(targetIntent);
+        if (!compatiblePolicy || source.getEncryptFormat() != null) {
+            throw new InvalidParameterValueException("CLONE_RBD_ALLOCATION_UNSUPPORTED: Full copy requires matching unencrypted RAW off or full policies");
         }
         requireRbdCopyAgents(sourceHost, sourcePool, targetHost, targetPool, verifiedRbdEndpoints);
     }

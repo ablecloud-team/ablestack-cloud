@@ -223,7 +223,7 @@ export default {
       const legacyRbdThin = sourceType === 'RBD' && volume.allocation?.policyorigin === 'legacy' &&
         volume.allocation?.requestedpolicy?.toLowerCase() === 'thin'
       const sameRbdFormat = this.resource.state === 'Stopped' && volume.allocation?.actualformat === 'raw' &&
-        (allocationIntent(volume)?.policy === 'off' || legacyRbdThin)
+        (['off', 'full'].includes(allocationIntent(volume)?.policy) || legacyRbdThin)
       return this.pools
         .filter(pool => rbdFormatTarget(volume, sourceType, pool.type) ||
           (!this.conversionOnly && ((pool.type !== 'RBD' && sourceType !== 'RBD') || sameRbdFormat)))
@@ -253,7 +253,7 @@ export default {
         if (conversion && conversion.format === intent.format && conversion.policy === intent.policy &&
             !offering.shareable && !offering.kvdoenable) return true
         return !this.conversionOnly && intent.format === format && (!sourceIntent || sourceIntent.policy === intent.policy) &&
-          (!usesRbd || intent.policy === 'off') && offeringAllocationPolicies(format, local).includes(intent.policy)
+          (!usesRbd || intent.policy === 'off' || (intent.policy === 'full' && sourceIntent?.policy === 'full')) && offeringAllocationPolicies(format, local).includes(intent.policy)
       }).map(offering => {
         const { policy, format } = allocationIntent(offering)
         return { value: offering.id, label: offering.name + ' · ' + format.toUpperCase() + ' · ' + policy }

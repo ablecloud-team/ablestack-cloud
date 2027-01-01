@@ -372,10 +372,20 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
     }
 
     public VolumeVO allocateDuplicateVolumeVO(Volume oldVol, DiskOffering diskOffering, Long templateId) {
-        com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_volDetailDao.listDetailsKeyPairs(oldVol.getId()), "duplicate volume");
-        com.cloud.storage.VolumeAllocationPolicy.requireLegacyExecution(_diskOfferingDetailDao.listDetailsKeyPairs(oldVol.getDiskOfferingId()));
-        if (diskOffering != null) {
-            com.cloud.storage.VolumeAllocationPolicy.requireLegacyExecution(_diskOfferingDetailDao.listDetailsKeyPairs(diskOffering.getId()));
+        Map<String, String> original = _volDetailDao.listDetailsKeyPairs(oldVol.getId());
+        Map<String, String> frozen = VolumeAllocationLifecycle.intent(original);
+        Map<String, String> offering = _diskOfferingDetailDao.listDetailsKeyPairs(oldVol.getDiskOfferingId());
+        Map<String, String> destination = diskOffering == null ? offering : _diskOfferingDetailDao.listDetailsKeyPairs(diskOffering.getId());
+        if (frozen.isEmpty()) {
+            VolumeAllocationPolicy.requireLegacyExecution(offering);
+            VolumeAllocationPolicy.requireLegacyExecution(destination);
+        } else {
+            if (!frozen.equals(VolumeAllocationLifecycle.intent(offering)) || !frozen.equals(VolumeAllocationLifecycle.intent(destination))
+                    || oldVol.getFormat() == null || oldVol.getSize() <= 0 || oldVol.getPassphraseId() != null || oldVol.getKmsKeyId() != null
+                    || (diskOffering != null && diskOffering.getEncrypt())) {
+                throw new InvalidParameterValueException("ALLOCATION_CONVERSION_UNSUPPORTED: duplicate requires the original format and allocation policy");
+            }
+            VolumeAllocationLifecycle.requireMetadataOnly(original, oldVol.getSize(), oldVol.getSize(), oldVol.getFormat().toString());
         }
         VolumeVO newVol = new VolumeVO(oldVol.getVolumeType(), oldVol.getName(), oldVol.getDataCenterId(), oldVol.getDomainId(), oldVol.getAccountId(), oldVol.getDiskOfferingId(),
                 oldVol.getProvisioningType(), oldVol.getSize(), oldVol.getMinIops(), oldVol.getMaxIops(), oldVol.get_iScsiName());
@@ -397,6 +407,14 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
             }
         }
 
+        if (!frozen.isEmpty()) {
+            // Only inherit intent. The new disk must supply its own allocation receipt.
+            return Transaction.execute((TransactionCallback<VolumeVO>) status -> {
+                VolumeVO duplicate = _volsDao.persist(newVol);
+                frozen.forEach((key, value) -> _volDetailDao.addDetail(duplicate.getId(), key, value, false));
+                return duplicate;
+            });
+        }
         return _volsDao.persist(newVol);
     }
 
@@ -1322,9 +1340,15 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
 
     private DiskProfile allocateTemplatedVolume(Type type, String name, DiskOffering offering, Long rootDisksize, Long minIops, Long maxIops, VirtualMachineTemplate template, VirtualMachine vm,
                                                 Account owner, long deviceId, String configurationId, Long kmsKeyId, Volume volume, Snapshot snapshot) {
-        com.cloud.storage.VolumeAllocationPolicy.requireCreationIntent(_diskOfferingDetailDao.listDetailsKeyPairs(offering.getId()));
-        if (volume != null || snapshot != null) {
-            com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_diskOfferingDetailDao.listDetailsKeyPairs(offering.getId()), "restore/attach existing root");
+        Map<String, String> targetIntent = VolumeAllocationPolicy.requireCreationIntent(_diskOfferingDetailDao.listDetailsKeyPairs(offering.getId()));
+        if (snapshot != null) {
+            if (!targetIntent.equals(VolumeAllocationLifecycle.intent(_volDetailDao.listDetailsKeyPairs(snapshot.getVolumeId())))
+                    || (!targetIntent.isEmpty() && (snapshot.getUuid() == null || kmsKeyId != null || offering.getEncrypt()))) {
+                throw new CloudRuntimeException("ALLOCATION_CONVERSION_UNSUPPORTED: snapshot ROOT requires matching unencrypted storage");
+            }
+        } else if (volume != null) {
+            com.cloud.storage.VolumeAllocationClone.requireReusableRoot(_volDetailDao.listDetailsKeyPairs(volume.getId()), targetIntent,
+                    volume.getFormat() == null ? null : volume.getFormat().name(), volume.getSize());
         }
         assert (template.getFormat() != ImageFormat.ISO) : "ISO is not a template.";
 
@@ -1356,7 +1380,9 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
         maxIops = maxIops != null ? maxIops : offering.getMaxIops();
 
         VolumeVO vol = new VolumeVO(type, name, vm.getDataCenterId(), owner.getDomainId(), owner.getId(), offering.getId(), offering.getProvisioningType(), size, minIops, maxIops, null);
-        vol.setFormat(getSupportedImageFormatForCluster(template.getHypervisorType()));
+        vol.setFormat(snapshot != null && !targetIntent.isEmpty()
+                ? ImageFormat.valueOf(targetIntent.get(VolumeAllocationPolicy.FORMAT).toUpperCase(java.util.Locale.ROOT))
+                : getSupportedImageFormatForCluster(template.getHypervisorType()));
         if (vm != null) {
             vol.setInstanceId(vm.getId());
         }
@@ -1405,6 +1431,9 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
             _resourceLimitMgr.incrementVolumeResourceCount(vm.getAccountId(), vol.isDisplayVolume(), vol.getSize(), offering);
         }
         if (snapshot != null) {
+            if (!targetIntent.isEmpty()) {
+                _volDetailDao.addDetail(vol.getId(), Volume.SOURCE_SNAPSHOT_DETAIL, snapshot.getUuid(), false);
+            }
             Object selection = org.apache.cloudstack.context.CallContext.current().getContextParameter("vm.creation.snapshot.targetpool");
             if (selection instanceof Long) {
                 Long target = (Long) selection;

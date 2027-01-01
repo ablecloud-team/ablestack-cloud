@@ -68,6 +68,22 @@ public class Gfs2VolumeAllocationTest {
         runner.register(path, "raw", 65536, 65536);
         KVMPhysicalDisk disk = mock(KVMPhysicalDisk.class); when(disk.getPath()).thenReturn(path.toString()); when(disk.getFormat()).thenReturn(PhysicalDiskFormat.RAW); return disk;
     }
+    @Test public void revertUsesOriginalPolicyAndLeavesOriginalIntactOnBadInput() throws Exception {
+        String path = source().getPath();
+        volume.setPath(volume.getUuid());
+        volume.setFormat(Storage.ImageFormat.RAW);
+        Files.writeString(target(), "original");
+        reject(() -> adapter.revert(volume, pool, path, SIZE), "ALLOCATION_REVERT_FAILED");
+        runner.failCompare = true;
+        reject(() -> adapter.revert(volume, pool, path, 65536L), "compare failed");
+        assertEquals("original", Files.readString(target()));
+        cleanStage();
+        runner.failCompare = false;
+        adapter.revert(volume, pool, path, 65536L);
+        assertTrue(runner.calls.stream().anyMatch(c -> c.contains("preallocation=full")));
+        assertFalse(Files.size(target()) == "original".length());
+        cleanStage();
+    }
     @Test public void allNewGfsDataPoliciesKeepStructuralChecksWithoutComparingContents() throws Exception {
         volume.setVolumeType(Volume.Type.DATADISK);
         runner.failCompare = true;

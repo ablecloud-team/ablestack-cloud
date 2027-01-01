@@ -1000,9 +1000,6 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             if (parentVolume == null) {
                 throw new InvalidParameterValueException("Snapshot source metadata is unavailable; cannot validate encryption and allocation constraints");
             }
-            com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(_volsDetailsDao.listDetailsKeyPairs(parentVolume.getId()), "snapshot restore");
-            if (diskOffering != null) com.cloud.storage.VolumeAllocationPolicy.requireLegacyExecution(_diskOfferingDetailsDao.listDetailsKeyPairs(diskOffering.getId()));
-
             // Don't support creating templates from encrypted volumes (yet)
             if (parentVolume.getPassphraseId() != null || parentVolume.getKmsKeyId() != null) {
                 throw new UnsupportedOperationException("Cannot create new volumes from encrypted volume snapshots");
@@ -1024,7 +1021,20 @@ public class VolumeApiServiceImpl extends ManagerBase implements VolumeApiServic
             if (diskOffering == null || diskOffering.getRemoved() != null) {
                 throw new InvalidParameterValueException("Snapshot disk offering is unavailable for restore");
             }
-            com.cloud.storage.VolumeAllocationPolicy.requireLegacyExecution(_diskOfferingDetailsDao.listDetailsKeyPairs(diskOffering.getId()));
+            Map<String, String> sourceIntent = VolumeAllocationLifecycle.intent(_volsDetailsDao.listDetailsKeyPairs(parentVolume.getId()));
+            Map<String, String> offeringIntent = VolumeAllocationLifecycle.intent(_diskOfferingDetailsDao.listDetailsKeyPairs(diskOffering.getId()));
+            if (!sourceIntent.equals(offeringIntent)) {
+                throw new InvalidParameterValueException("ALLOCATION_CONVERSION_UNSUPPORTED: snapshot and restored volume must have identical allocation policies");
+            }
+            if (!sourceIntent.isEmpty()) {
+                if (diskOffering.getEncrypt() || parentVolume.getFormat() == null ||
+                        !parentVolume.getFormat().name().equalsIgnoreCase(sourceIntent.get(VolumeAllocationPolicy.FORMAT))) {
+                    throw new InvalidParameterValueException("ALLOCATION_OPERATION_UNSUPPORTED: snapshot source format or encryption mismatch");
+                }
+                allocationService.validateCreateForOffering(sourceIntent, diskOffering.getProvisioningType(), zoneId, null,
+                        diskOffering.getTagsArray(), diskOffering.isUseLocalStorage(), null);
+                details.putAll(sourceIntent);
+            }
             _configMgr.checkDiskOfferingAccess(owner, diskOffering, _dcDao.findById(zoneId));
 
             // check snapshot permissions

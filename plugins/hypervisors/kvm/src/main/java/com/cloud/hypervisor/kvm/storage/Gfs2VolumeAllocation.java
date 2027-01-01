@@ -300,6 +300,37 @@ public class Gfs2VolumeAllocation {
         }
     }
 
+    /** Revert only after the replacement has passed the same allocation and content checks as a full copy. */
+    public void revert(VolumeObjectTO volume, KVMStoragePool pool, String snapshotPath, Long snapshotSize) {
+        Map<String, String> intent = VolumeAllocationPolicy.requireCreationIntent(volume.getAllocation());
+        String format = intent.get(VolumeAllocationPolicy.FORMAT);
+        String policy = intent.get(VolumeAllocationPolicy.POLICY);
+        if (intent.isEmpty() || volume.requiresEncryption() || volume.getEncryptFormat() != null || snapshotSize == null || snapshotSize <= 0
+                || volume.getFormat() == null || !volume.getFormat().name().equalsIgnoreCase(format)
+                || !supportedMethods(format, "copy").containsKey(policy) || volume.getUuid() == null
+                || !volume.getUuid().matches("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}") || !volume.getUuid().equals(volume.getPath())) {
+            throw new CloudRuntimeException("ALLOCATION_REVERT_INVALID: volume identity, format or policy mismatch");
+        }
+        try {
+            Path directory = root(pool);
+            Path target = directory.resolve(volume.getUuid());
+            BasicFileAttributes before = Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (!before.isRegularFile() || before.fileKey() == null || Files.isSameFile(target, Path.of(snapshotPath))) {
+                throw new CloudRuntimeException("ALLOCATION_REVERT_INVALID: distinct regular files required");
+            }
+            org.apache.cloudstack.storage.formatinspector.SnapshotImageMetadata image =
+                    org.apache.cloudstack.storage.formatinspector.SnapshotImageMetadata.inspect(new java.io.File(snapshotPath), snapshotSize);
+            KVMPhysicalDisk source = new KVMPhysicalDisk(snapshotPath, Path.of(snapshotPath).getFileName().toString(), pool);
+            source.setFormat(PhysicalDiskFormat.valueOf(image.getFormat().name()));
+            source.setVirtualSize(image.getVirtualSize());
+            source.setSize(image.getFileSize());
+            volume.setSize(snapshotSize);
+            allocate(volume, pool, source, intent, directory, new Context(0), true, format, policy, "copy", before);
+        } catch (IOException failure) {
+            throw new CloudRuntimeException("ALLOCATION_REVERT_FAILED: " + failure.getMessage(), failure);
+        }
+    }
+
     public VolumeObjectTO create(VolumeObjectTO volume, KVMStoragePool pool, KVMPhysicalDisk source, long timeout) {
         Map<String, String> intent = VolumeAllocationPolicy.requireCreationIntent(volume.getAllocation());
         String format = intent.get(VolumeAllocationPolicy.FORMAT), policy = intent.get(VolumeAllocationPolicy.POLICY);
@@ -329,7 +360,7 @@ public class Gfs2VolumeAllocation {
         context.request = backend() + " volume=" + volume.getUuid() + " bytes=" + volume.getSize()
                 + " format=" + format + " policy=" + policy + " operation=" + operation;
         try {
-            return allocate(volume, pool, source, intent, directory, context, allowCreate, format, policy, operation);
+            return allocate(volume, pool, source, intent, directory, context, allowCreate, format, policy, operation, null);
         } catch (IOException | RuntimeException failure) {
             LOG.warn("Allocation failed {} stage={} elapsedMs={} budgetMs={} error={}", context.request,
                     context.stage, context.elapsed(), context.budget, failure.getClass().getSimpleName());
@@ -339,7 +370,7 @@ public class Gfs2VolumeAllocation {
 
     private VolumeObjectTO allocate(VolumeObjectTO volume, KVMStoragePool pool, KVMPhysicalDisk source,
             Map<String, String> intent, Path directory, Context context, boolean allowCreate,
-            String format, String policy, String operation) throws IOException {
+            String format, String policy, String operation, BasicFileAttributes replace) throws IOException {
         Path original = null;
         BasicFileAttributes sourceBefore = null;
         String sourceFormat = "raw";
@@ -367,7 +398,7 @@ public class Gfs2VolumeAllocation {
         boolean blankGfsData = source == null && "GFS2".equals(backend())
                 && volume.getVolumeType() == Volume.Type.DATADISK;
         Path target = directory.resolve(volume.getUuid());
-        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+        if (replace == null && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             context.stage = "receipt";
             requireReceipt(target, fingerprint);
             long used = blankGfsData ? verifyBlankData(context, target, format, policy, volume.getSize())
@@ -431,8 +462,17 @@ public class Gfs2VolumeAllocation {
                 context.stage = "publish";
                 attributes(stage).write(RECEIPT, ByteBuffer.wrap(fingerprint.getBytes(StandardCharsets.UTF_8)));
                 try (FileChannel image = FileChannel.open(stage, StandardOpenOption.WRITE)) { image.force(true); }
-                // link(2) publishes the verified inode atomically and fails EEXIST across hosts; never overwrite.
-                Files.createLink(target, stage);
+                if (replace == null) {
+                    Files.createLink(target, stage);
+                } else {
+                    java.nio.file.attribute.PosixFileAttributes owner = Files.readAttributes(target,
+                            java.nio.file.attribute.PosixFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                    Files.setOwner(stage, owner.owner());
+                    Files.getFileAttributeView(stage, java.nio.file.attribute.PosixFileAttributeView.class).setGroup(owner.group());
+                    Files.setPosixFilePermissions(stage, owner.permissions());
+                    requireSourceUnchanged(target, replace);
+                    Files.move(stage, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
                 try (FileChannel parent = FileChannel.open(directory, StandardOpenOption.READ)) { parent.force(true); }
                 LOG.info("Allocation published {} elapsedMs={} allocatedBytes={}", context.request, context.elapsed(), used);
                 return result(volume, intent, operation, used);

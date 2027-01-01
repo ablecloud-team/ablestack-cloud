@@ -21,6 +21,7 @@
       <template #description><a-button @click="fetchSourceVolumes">{{ $t('label.retry') }}</a-button></template>
     </a-alert>
     <a-alert v-if="hasFullRbdAllocation" type="info" show-icon :message="$t('message.clone.allocation.full.linked')" style="margin-bottom: 16px" />
+    <a-alert v-if="localPlacementRequired" type="info" show-icon :message="$t('message.clone.allocation.local.placement')" style="margin-bottom: 16px" />
     <a-alert v-if="rawSourceRequiresStop" type="warning" show-icon :message="$t('message.clone.allocation.raw.stop')" style="margin-bottom: 16px" />
     <a-alert
       v-if="extraConfigDiskAttached"
@@ -123,7 +124,7 @@
         <a-input-number :min=1 :max=50 :maxlength="2" v-model:value="form.count" />
       </a-form-item>
       <a-form-item v-if="placementSupported" :label="$t('label.clone.placement.title')">
-        <a-switch v-model:checked="placementEnabled" />
+        <a-switch v-model:checked="placementEnabled" :disabled="localPlacementRequired" />
       </a-form-item>
       <a-alert
         v-if="placementEnabled && resource.state === 'Running'"
@@ -221,6 +222,10 @@ export default {
       return this.resource.pooltype === 'RBD' && this.sourceVolumes.some(v =>
         v.allocation?.policyorigin === 'explicit' && v.allocation?.requestedpolicy === 'full')
     },
+    localPlacementRequired () {
+      return this.resource.hypervisor === 'KVM' && this.sourceVolumes.some(v =>
+        (v.storagetype === 'local' || this.resource.pooltype === 'Filesystem') && v.allocation?.policyorigin === 'explicit')
+    },
     rawSourceRequiresStop () {
       return this.resource.pooltype === 'SharedMountPoint' && this.resource.state !== 'Stopped' &&
         this.sourceVolumes.some(v => v.allocation?.policyorigin === 'explicit') &&
@@ -245,6 +250,7 @@ export default {
     },
     cloneBlocked () {
       return this.extraConfigDiskAttached || this.allocationLookupLoading || !!this.allocationLookupError ||
+        (this.localPlacementRequired && (!this.placementSupported || !this.placementEnabled)) ||
         this.rawSourceRequiresStop || (!this.placementEnabled && this.hasFullRbdAllocation && this.form.clonetype === 'linked') ||
         (this.placementEnabled && !this.placement.params)
     }
@@ -283,6 +289,7 @@ export default {
         if (!volumes) return
         if (!volumes.length) throw new Error('No source volumes')
         this.sourceVolumes = volumes
+        if (this.localPlacementRequired && this.placementSupported) this.placementEnabled = true
       } catch (error) {
         this.allocationLookupError = this.$t('message.clone.allocation.lookup.failed')
       } finally {
@@ -415,7 +422,7 @@ export default {
       this.batchRequest = null
       this.batchResult = null
       this.batchError = ''
-      this.placementEnabled = false
+      this.placementEnabled = this.localPlacementRequired && this.placementSupported
       this.initForm()
     },
     closeAction () {
