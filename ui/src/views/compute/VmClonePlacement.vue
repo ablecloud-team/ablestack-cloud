@@ -114,6 +114,7 @@ export default {
       return this.fixedHostId ? 'message.vm.storage.conversion.live' : 'message.vm.storage.conversion.stopped'
     },
     showRbdScope () {
+      if (this.conversionOnly) return false
       return this.pools.some(pool => pool.type === 'RBD') || Object.values(this.sourcePools).includes('RBD')
     },
     capacityExceeded () {

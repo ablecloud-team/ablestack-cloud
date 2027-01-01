@@ -64,3 +64,9 @@ test('a new selection invalidates consent and same-format rows send their target
   Migration.methods.migrateVm.call(context, 'migrateVirtualMachineWithVolume', null, mappings)
   expect(postAPI.mock.calls[0][1]).toMatchObject({ 'migrateto[0].diskofferingid': 'ro', 'migrateto[0].convertformat': true })
 })
+
+test('the clone policy notice is not shown in storage migration', () => {
+  const context = { pools, sourcePools: {}, conversionOnly: true }
+  expect(Placement.computed.showRbdScope.call(context)).toBe(false)
+  expect(Placement.computed.showRbdScope.call({ ...context, conversionOnly: false })).toBe(true)
+})

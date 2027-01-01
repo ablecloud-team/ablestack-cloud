@@ -29,7 +29,7 @@
           <div v-if="record.allocation?.actualformat && record.allocation.actualformat !== 'unknown'" class="volume-detail">
             {{ $t('label.allocation.actual.format') }} · {{ record.allocation.actualformat.toUpperCase() }}
           </div>
-          <div v-if="mappingFor(record)?.convertsFormat" class="volume-detail">
+          <div v-if="mappingFor(record)?.targetOffering" class="volume-detail">
             {{ $t('label.vm.storage.operation.target.allocation') }} · {{ allocationLabel(mappingFor(record).targetOffering, $t) }}
             <div>{{ mappingFor(record).targetOffering.name }}</div>
           </div>
