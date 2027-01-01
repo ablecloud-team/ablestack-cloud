@@ -91,10 +91,10 @@ test.each([DiskForm, ComputeForm])('child policy controls survive parent ref fil
   }
 })
 
-test('explicit allocation migration shows the backend limit and cannot query or submit a copy', () => {
+test('explicit allocation migration without a plan API shows the detached limit and cannot query or submit a copy', () => {
   getAPI.mockClear()
   const w = shallowMount(MigrateVolume, { props: { resource: { id: 'v', allocation: request } }, global: { ...globals, provide: { parentFetchData: () => {} } } })
-  expect(w.find('a-alert-stub').attributes('message')).toBe('message.allocation.lifecycle.unsupported')
+  expect(w.find('a-alert-stub').attributes('message')).toBe('message.volume.operation.move.explicit.detached')
   expect(getAPI).not.toHaveBeenCalled()
   w.vm.submitForm()
   expect(w.vm.isSubmitted).toBe(false)

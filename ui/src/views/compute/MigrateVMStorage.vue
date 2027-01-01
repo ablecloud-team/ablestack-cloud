@@ -57,6 +57,7 @@
     <vm-clone-placement
       v-else
       conversion-only
+      offline-placement
       :resource="resource"
       :volumes="volumes"
       :count="1"
@@ -69,6 +70,9 @@
       :mappings="migrateMode === 3 ? conversion.mappings : volumeToPoolSelection"
       :unresolved-target="migrateMode === 3 ? 'label.vm.storage.operation.keep' :
         migrateMode === 2 && volumeToPoolSelection.length ? 'label.auto.assign' : 'label.vm.storage.operation.unassigned'" />
+    <a-checkbox v-if="migrateMode === 3 && conversion.params" v-model:checked="confirmedPlacement" :disabled="submitting">
+      {{ $t('message.vm.storage.confirm.placement') }}
+    </a-checkbox>
     <mold-dialog-actions :busy="submitting">
       <a-button @click="closeModal">{{ $t('label.cancel') }}</a-button>
       <a-button type="primary" :loading="submitting" :disabled="!formSubmitAllowed" @click="submitForm">{{ $t('label.ok') }}</a-button>
@@ -106,6 +110,7 @@ export default {
       migrateMode: 1,
       selectedPool: {},
       volumeToPoolSelection: [],
+      confirmedPlacement: false,
       conversion: { params: null, mappings: [] },
       volumes: [],
       volumesLoading: false,
@@ -138,7 +143,7 @@ export default {
     },
     formSubmitAllowed () {
       if (this.submitting || this.volumesLoading || this.lookupError) return false
-      if (this.migrateMode === 3) return this.conversionAvailable && !!this.conversion.params
+      if (this.migrateMode === 3) return this.conversionAvailable && !!this.conversion.params && this.confirmedPlacement
       return this.migrateMode === 2 ? this.volumeToPoolSelection.length > 0 : Boolean(this.selectedPool.id)
     }
   },
@@ -162,6 +167,7 @@ export default {
       this.migrateMode = value
       this.selectedPool = {}
       this.volumeToPoolSelection = []
+      this.confirmedPlacement = false
       this.conversion = { params: null, mappings: [] }
     },
     handleStoragePoolChange (storagePool) {
@@ -171,6 +177,7 @@ export default {
       this.volumeToPoolSelection = volumeToPool
     },
     handleConversionChange (conversion) {
+      this.confirmedPlacement = false
       this.conversion = conversion
     },
     handleKeyboardSubmit () {
@@ -196,7 +203,7 @@ export default {
           const mapping = volumeToPool[i]
           params['migrateto[' + i + '].volume'] = mapping.volume
           params['migrateto[' + i + '].pool'] = mapping.pool
-          if (mapping.convertsFormat) {
+          if (this.migrateMode === 3 || mapping.convertsFormat) {
             params['migrateto[' + i + '].convertformat'] = true
             params['migrateto[' + i + '].diskofferingid'] = mapping.targetOffering.id
           }

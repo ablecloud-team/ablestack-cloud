@@ -84,7 +84,7 @@ class="placement-selector"
 </template>
 <script>
 import { getAPI } from '@/api'
-import { allocationIntent, offeringAllocationPolicies, rbdFormatTarget, readAllocationList } from '@/utils/volumeAllocation'
+import { allocationIntent, offeringAllocationPolicies, poolAcceptsIntent, rbdFormatTarget, readAllocationList } from '@/utils/volumeAllocation'
 
 export default {
   name: 'VmClonePlacement',
@@ -92,6 +92,7 @@ export default {
     resource: { type: Object, required: true },
     volumes: { type: Array, required: true },
     count: { type: Number, required: true },
+    offlinePlacement: { type: Boolean, default: false },
     conversionOnly: { type: Boolean, default: false },
     fixedHostId: { type: String, default: null }
   },
@@ -113,6 +114,7 @@ export default {
       return this.fixedHostId ? 'message.vm.storage.conversion.live' : 'message.vm.storage.conversion.stopped'
     },
     showRbdScope () {
+      if (this.conversionOnly) return false
       return this.pools.some(pool => pool.type === 'RBD') || Object.values(this.sourcePools).includes('RBD')
     },
     capacityExceeded () {
@@ -219,6 +221,11 @@ export default {
       return !!target && target.format !== volume.allocation?.actualformat
     },
     poolOptions (volume) {
+      if (this.offlinePlacement) {
+        if (!allocationIntent(volume)) return []
+        return this.pools.filter(pool => pool.id !== volume.storageid)
+          .map(pool => ({ value: pool.id, label: pool.name }))
+      }
       const sourceType = this.sourcePoolType(volume)
       const legacyRbdThin = sourceType === 'RBD' && volume.allocation?.policyorigin === 'legacy' &&
         volume.allocation?.requestedpolicy?.toLowerCase() === 'thin'
@@ -250,6 +257,10 @@ export default {
         if (!intent || offering.encrypt || (offering.storagetype === 'local') !== local) return false
         const size = Number(offering.disksize || 0)
         if (size && size * 1024 ** 3 !== Number(volume.size)) return false
+        if (this.offlinePlacement) {
+          return !offering.shareable && !offering.kvdoenable && poolAcceptsIntent(pool, offering) &&
+            offeringAllocationPolicies(intent.format, local).includes(intent.policy)
+        }
         if (conversion && conversion.format === intent.format && conversion.policy === intent.policy &&
             !offering.shareable && !offering.kvdoenable) return true
         return !this.conversionOnly && intent.format === format && (!sourceIntent || sourceIntent.policy === intent.policy) &&

@@ -98,9 +98,12 @@ test('detached migration omits replacement and explicit allocation never queries
   getAPI.mockClear(); postAPI.mockClear()
   const explicit = mount(Migration, { ...volume, allocation: { contractversion: '1', requestedformat: 'raw', requestedpolicy: 'full' } }); await flushPromises(); await explicit.vm.submitForm(); expect(getAPI).not.toHaveBeenCalled(); expect(postAPI).not.toHaveBeenCalled(); explicit.unmount()
 })
-test('qualified live migration sends the selected pool and requires confirmation for format conversion', async () => {
-  const allocation = { contractversion: '1', requestedformat: 'qcow2', requestedpolicy: 'metadata' }
-  const wrapper = mount(Migration, { ...volume, allocation, virtualmachineid: 'vm', vmstate: 'Running' },
+test.each([
+  ['Running', 'qcow2', 'metadata'],
+  [undefined, 'raw', 'full']
+])('requires approval for a format or policy change from %s %s %s', async (vmstate, requestedformat, requestedpolicy) => {
+  const allocation = { contractversion: '1', requestedformat, requestedpolicy }
+  const wrapper = mount(Migration, { ...volume, allocation, virtualmachineid: vmstate ? 'vm' : undefined, vmstate },
     { getVolumeMigrationPlan: {} })
   await flushPromises()
   getAPI.mockImplementation(async (cmd, args) => ({
@@ -117,7 +120,7 @@ test('qualified live migration sends the selected pool and requires confirmation
   expect(postAPI).not.toHaveBeenCalled()
   wrapper.vm.confirmConversion = true
   await wrapper.vm.submitForm()
-  expect(postAPI.mock.calls[0][1]).toEqual({ volumeid: 'v', storageid: 'p', livemigrate: true, sourcepoolid: 'source', newdiskofferingid: 'rbd', convertformat: true })
+  expect(postAPI.mock.calls[0][1]).toEqual({ volumeid: 'v', storageid: 'p', livemigrate: !!vmstate, sourcepoolid: 'source', newdiskofferingid: 'rbd', convertformat: true })
   wrapper.unmount()
 })
 test('a qualified plan restriction gives a next action without a retry or POST', async () => {

@@ -65,7 +65,7 @@ public class LibvirtSameHostStorageMigrationWrapper extends CommandWrapper<SameH
     @Override
     public Answer execute(SameHostStorageMigrationCommand command, LibvirtComputingResource resource) {
         if (command.getAction() == SameHostStorageMigrationCommand.Action.Probe) {
-            return new SameHostStorageMigrationAnswer(command, Map.of());
+            return new SameHostStorageMigrationAnswer(command, Map.of(), true);
         }
         if (command.getVmUuid() == null || command.getVmName() == null) {
             return new Answer(command, false, "SAME_HOST_DISK_PLAN_INVALID");
@@ -187,7 +187,7 @@ public class LibvirtSameHostStorageMigrationWrapper extends CommandWrapper<SameH
         if (!Files.isRegularFile(target) || !target.toRealPath().equals(target)) {
             throw new IllegalStateException("SAME_HOST_TARGET_FILE_UNVERIFIED");
         }
-        return "<disk type='file' device='disk'><driver name='qemu' type='qcow2'/>"
+        return "<disk type='file' device='disk'><driver name='qemu' type='" + (disk.isTargetRaw() ? "raw" : "qcow2") + "'/>"
                 + "<source file='" + disk.getTarget() + "'/></disk>";
     }
 
@@ -238,18 +238,18 @@ public class LibvirtSameHostStorageMigrationWrapper extends CommandWrapper<SameH
             }
             Element mirror = directChild(attached, "mirror");
             if (mirror == null && matchesDiskPath(disk.getTarget(), attached, disk.isTargetKrbd())) {
-                verifyDiskFormat(attached, disk.isTargetKrbd());
+                verifyDiskFormat(attached, disk.isTargetKrbd(), disk.isTargetRaw());
                 if (domain.isPersistent() == 1) {
                     Element inactive = builder.parse(new InputSource(new StringReader(domain.getXMLDesc(Domain.XMLFlags.INACTIVE)))).getDocumentElement();
                     Element persistent = findDisk(inactive, disk.getDevice());
                     if (!matchesDiskPath(disk.getTarget(), persistent, disk.isTargetKrbd())) {
                         throw new IllegalStateException("SAME_HOST_PERSISTENT_DISK_UNVERIFIED");
                     }
-                    verifyDiskFormat(persistent, disk.isTargetKrbd());
+                    verifyDiskFormat(persistent, disk.isTargetKrbd(), disk.isTargetRaw());
                 }
                 result.put(disk.getDevice(), new Observation(State.TARGET, 0, 0));
             } else if (matchesDiskPath(disk.getSource(), attached, disk.isSourceKrbd())) {
-                verifyDiskFormat(attached, disk.isSourceKrbd());
+                verifyDiskFormat(attached, disk.isSourceKrbd(), disk.isSourceRaw());
                 if (mirror == null) {
                     result.put(disk.getDevice(), new Observation(State.SOURCE, 0, 0));
                 } else {
@@ -282,11 +282,11 @@ public class LibvirtSameHostStorageMigrationWrapper extends CommandWrapper<SameH
         throw new IllegalStateException("SAME_HOST_DISK_NOT_FOUND");
     }
 
-    private void verifyDiskFormat(Element disk, boolean krbd) {
+    private void verifyDiskFormat(Element disk, boolean krbd, boolean raw) {
         Element driver = directChild(disk, "driver");
         Element backing = directChild(disk, "backingStore");
         if (!(krbd ? "block" : "file").equals(disk.getAttribute("type"))
-                || driver == null || !(krbd ? "raw" : "qcow2").equals(driver.getAttribute("type"))
+                || driver == null || !(raw ? "raw" : "qcow2").equals(driver.getAttribute("type"))
                 || backing != null && (backing.hasAttribute("type") || directChild(backing, "source") != null)) {
             throw new IllegalStateException("SAME_HOST_DISK_FORMAT_UNVERIFIED");
         }
