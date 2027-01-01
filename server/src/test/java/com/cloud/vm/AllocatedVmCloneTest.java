@@ -82,6 +82,19 @@ public class AllocatedVmCloneTest {
         try { call.run(); fail("must fail before clone mutation"); }
         catch (RuntimeException e) { assertTrue(e.getMessage(), e.getMessage().contains(reason)); }
     }
+    @Test public void storedUserDataDoesNotTravelInCloneRequestUrl() {
+        org.apache.cloudstack.userdata.UserDataManager validator = mock(org.apache.cloudstack.userdata.UserDataManager.class);
+        ReflectionTestUtils.setField(manager, "userDataManager", validator);
+        String data = "QUJD".repeat(1100);
+        when(source.getUserData()).thenReturn(data);
+        when(cmd.getHttpMethod()).thenReturn(org.apache.cloudstack.api.BaseCmd.HTTPMethod.GET);
+        when(validator.validateUserData(data, org.apache.cloudstack.api.BaseCmd.HTTPMethod.POST))
+                .thenThrow(new com.cloud.exception.InvalidParameterValueException("configured limit"));
+        rejects("configured limit", () -> manager.validateCloneAllocation(cmd, source));
+        verify(validator).validateUserData(data, org.apache.cloudstack.api.BaseCmd.HTTPMethod.POST);
+        verifyNoInteractions(allocation);
+    }
+
     @Test public void explicitStoppedRbdReachesQualifiedExecutionWithoutChangingDetails() {
         manager.validateCloneAllocation(cmd, source);
         verify(allocation).validateClone(VolumeAllocationPolicy.request("off", "raw", null), root.getProvisioningType(), 1L, 30L, false);
