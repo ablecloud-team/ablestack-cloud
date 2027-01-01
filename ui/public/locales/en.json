@@ -12395,6 +12395,7 @@
   "message.snapshot.policy.bulk.success": "Confirmed deletion of {0} selected policies. Existing snapshots are preserved.",
   "message.clone.allocation.lookup.failed": "Unable to verify source volume allocation policies. Retry the lookup before cloning.",
   "message.clone.allocation.full.linked": "A volume requests Full allocation. Select Full clone to preserve each volume policy. A Linked COW image cannot guarantee per-image Full allocation.",
+  "message.clone.allocation.local.placement": "Stop the source VM and use an administrator account to select the destination host, storage and matching disk offering for a full copy of local disks.",
   "message.clone.allocation.raw.stop": "Stop the source VM before making a verified independent copy of GFS2 RAW volumes. Source format and policies are preserved.",
   "label.clone.placement.title": "Choose destination storage",
   "message.live.migration.checking": "Checking destination host and disks",
