@@ -33,6 +33,34 @@ public final class VolumeAllocationLifecycle {
         return result;
     }
 
+    /** Only for host-to-host copies with an explicitly selected destination offering. */
+    public static boolean supportsLivePlacement(Map<String, String> details, Map<String, String> targetIntent,
+            StoragePool source, StoragePool target, Storage.ImageFormat actualFormat, String encryption) {
+        if (actualFormat == null || (encryption != null && !encryption.isBlank()) ||
+                !isRbdLiveMigrationEndpoint(source) || !isRbdLiveMigrationEndpoint(target)) {
+            return false;
+        }
+        Map<String, String> requested = intent(details);
+        return acceptsPlacement(source, requested) && acceptsPlacement(target, targetIntent)
+                && actualFormat.name().equalsIgnoreCase(requested.get(VolumeAllocationPolicy.FORMAT))
+                && VolumeAllocationPolicy.executionBackend(source.getPoolType()).equals(details.get(VolumeAllocationPolicy.BACKEND))
+                && "verified".equals(VolumeAllocationPolicy.describe(details, null, actualFormat.name()).get("evidence"));
+    }
+
+    private static boolean acceptsPlacement(StoragePool pool, Map<String, String> requested) {
+        String format = requested.get(VolumeAllocationPolicy.FORMAT);
+        String policy = requested.get(VolumeAllocationPolicy.POLICY);
+        boolean raw = "raw".equals(format);
+        if (isRbdLiveMigrationPool(pool)) {
+            return raw && ("off".equals(policy) || "full".equals(policy));
+        }
+        if (!raw && !"qcow2".equals(format)) {
+            return false;
+        }
+        return (raw ? "off" : "metadata").equals(policy) ||
+                (pool.getPoolType() == Storage.StoragePoolType.SharedMountPoint && ("falloc".equals(policy) || "full".equals(policy)));
+    }
+
     /** File-backed Local and shared GFS2 live migration preserves the verified format and policy. */
     public static boolean supportsLocalLiveMigration(Map<String, String> details, StoragePool source, StoragePool destination,
             Storage.ImageFormat actualFormat, String encryption) {

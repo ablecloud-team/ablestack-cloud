@@ -166,11 +166,15 @@
       :key="selectedHost.id"
       :fixed-host-id="selectedHost.id"
       conversion-only
+      live-placement
       :resource="resource"
       :volumes="volumes"
       :count="1"
       @change="handleConversionChange" />
 
+    <a-checkbox v-if="showStoragePlacement && migrateMode === 3 && volumeToPoolSelection.length" v-model:checked="placementConfirmed" :disabled="submitting">
+      {{ $t('message.vm.storage.confirm.placement') }}
+    </a-checkbox>
     <a-alert
       v-if="isUserVm && !sameHostStorage && selectedHost.requiresStorageMotion && !migrateWithStorage"
       type="info"
@@ -310,6 +314,7 @@ export default {
       sameHostStorage: false,
       migrateWithStorage: false,
       migrateMode: 1,
+      placementConfirmed: false,
       volumeToPoolSelection: [],
       volumes: [],
       extraConfigExist: false
@@ -406,6 +411,7 @@ export default {
       if (this.useLivePlan && (this.planLoading || this.planError || !this.migrationPlan?.supported)) return false
       if (this.sameHostStorage) return this.volumeToPoolSelection.length > 0
       if (!this.migrateWithStorage) return true
+      if (this.migrateMode === 3 && !this.placementConfirmed) return false
       return this.volumeToPoolSelection.length > 0 || (this.migrateMode === 2 && this.selectedHost.requiresStorageMotion === true)
     }
   },
@@ -513,6 +519,7 @@ export default {
       this.volumeToPoolSelection = volumeToPool
     },
     handleConversionChange (conversion) {
+      this.placementConfirmed = false
       this.volumeToPoolSelection = conversion.params ? conversion.mappings : []
     },
     async fetchVolumes () {
@@ -542,7 +549,7 @@ export default {
       mappings.forEach((mapping, index) => {
         params['migrateto[' + index + '].volume'] = mapping.volume
         params['migrateto[' + index + '].pool'] = mapping.pool
-        if (mapping.convertsFormat) {
+        if (mapping.targetOffering?.id) {
           params['migrateto[' + index + '].convertformat'] = true
           params['migrateto[' + index + '].diskofferingid'] = mapping.targetOffering.id
         }
@@ -625,7 +632,7 @@ export default {
           volume: row.id,
           pool: row.targetpoolid
         }))
-        if (selected.some(row => row.convertsFormat && !moves.some(move => move.volume === row.volume && move.convertsFormat))) {
+        if (selected.some(row => row.targetOffering && !moves.some(move => move.volume === row.volume && move.targetOffering?.id === row.targetOffering.id))) {
           this.planError = this.$t('message.live.migration.changed')
           this.submitting = false
           return

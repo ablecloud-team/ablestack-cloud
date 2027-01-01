@@ -2105,15 +2105,15 @@ public class StorageSystemDataMotionStrategy implements DataMotionStrategy {
 
                 Map<String, String> allocation = explicitAllocations.get(srcVolumeInfo.getId());
                 Long targetOffering = conversionOfferings.get(srcVolumeInfo.getId());
-                boolean convertsFormat = targetOffering != null;
-                if (!convertsFormat && allocation != null && sourceStoragePool.isLocal() != destStoragePool.isLocal()) {
+                boolean selectedOffering = targetOffering != null;
+                if (!selectedOffering && allocation != null && sourceStoragePool.isLocal() != destStoragePool.isLocal()) {
                     targetOffering = getSuitableDiskOfferingForVolumeOnPool(srcVolume, destStoragePool, allocation);
                     if (targetOffering == null) {
                         throw new CloudRuntimeException("LIVE_MIGRATION_ALLOCATION_OFFERING_UNAVAILABLE");
                     }
                 }
                 VolumeVO destVolume = duplicateVolumeOnAnotherStorage(srcVolume, destStoragePool, targetOffering);
-                if (convertsFormat) {
+                if (selectedOffering) {
                     destVolume.setFormat(ImageFormat.valueOf(allocation.get(VolumeAllocationPolicy.FORMAT).toUpperCase(java.util.Locale.ROOT)));
                     destVolume.setProvisioningType(_diskOfferingDao.findById(targetOffering).getProvisioningType());
                     if (!_volumeDao.update(destVolume.getId(), destVolume)) {
@@ -2186,9 +2186,11 @@ public class StorageSystemDataMotionStrategy implements DataMotionStrategy {
                             connectHostToVolume(destHost, destVolumeInfo.getPoolId(), volumeIdentifier));
                 } else {
                     String backingPath = MigrationOptions.Type.LinkedClone.equals(migrationType) ? generateBackingPath(destStoragePool, destVolumeInfo) : null;
-                    if (convertsFormat && destVolumeInfo.getFormat() == ImageFormat.QCOW2) {
+                    if (selectedOffering && !VolumeAllocationLifecycle.isRbdLiveMigrationPool(destStoragePool)) {
+                        MigrateDiskInfo.DriverType driver = destVolumeInfo.getFormat() == ImageFormat.RAW
+                                ? MigrateDiskInfo.DriverType.RAW : MigrateDiskInfo.DriverType.QCOW2;
                         migrateDiskInfo = new MigrateDiskInfo(srcVolumeInfo.getPath(), MigrateDiskInfo.DiskType.FILE,
-                                MigrateDiskInfo.DriverType.QCOW2, MigrateDiskInfo.Source.FILE, destPath);
+                                driver, MigrateDiskInfo.Source.FILE, destPath);
                     } else {
                         migrateDiskInfo = configureMigrateDiskInfo(srcVolumeInfo, destPath, backingPath);
                         migrateDiskInfo = updateMigrateDiskInfoForBlockDevice(migrateDiskInfo, destStoragePool);
@@ -2196,7 +2198,7 @@ public class StorageSystemDataMotionStrategy implements DataMotionStrategy {
                     migrateDiskInfo.setSourceDiskOnStorageFileSystem(isStoragePoolTypeOfFile(sourceStoragePool));
                     migrateDiskInfoList.add(migrateDiskInfo);
                 }
-                migrateDiskInfo.setConvertFormat(convertsFormat);
+                migrateDiskInfo.setConvertFormat(selectedOffering && srcVolumeInfo.getFormat() != destVolumeInfo.getFormat());
                 migrateDiskInfo.setSourcePoolType(sourceStoragePool.getPoolType());
                 migrateDiskInfo.setDestPoolType(destVolumeInfo.getStoragePoolType());
                 prepareDiskWithSecretConsumerDetail(vmTO, srcVolumeInfo, destVolumeInfo.getPath());
@@ -2488,7 +2490,7 @@ public class StorageSystemDataMotionStrategy implements DataMotionStrategy {
                     throw new CloudRuntimeException("LIVE_MIGRATION_RBD_FORMAT_SELECTION_INVALID");
                 }
                 Map<String, String> target = VolumeAllocationLifecycle.intent(diskOfferingDetailsDao.listDetailsKeyPairs(conversionOffering));
-                if (!VolumeAllocationLifecycle.supportsRbdFormatConversion(details, target, sourcePool, targetPool,
+                if (!VolumeAllocationLifecycle.supportsLivePlacement(details, target, sourcePool, targetPool,
                         volume.getFormat(), volume.getEncryptFormat())) {
                     throw new CloudRuntimeException("LIVE_MIGRATION_RBD_FORMAT_SELECTION_INVALID");
                 }

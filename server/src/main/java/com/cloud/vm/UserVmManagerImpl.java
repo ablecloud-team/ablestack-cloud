@@ -10397,7 +10397,17 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
         }
         _accountMgr.checkAccess(_accountDao.findById(vm.getAccountId()), offering, _entityMgr.findById(DataCenter.class, vm.getDataCenterId()));
         Map<String, String> intent = VolumeAllocationLifecycle.intent(allocationDetailsDao.listDetailsKeyPairs(offering.getId()));
-        requireRbdConversionSource(vm.getId(), volume, source, target, volumeDetailsDao.listDetailsKeyPairs(volume.getId()), intent);
+        requireOfflineSourceOffering(volume);
+        if (!VolumeAllocationLifecycle.supportsLivePlacement(volumeDetailsDao.listDetailsKeyPairs(volume.getId()), intent,
+                source, target, volume.getFormat(), volume.getEncryptFormat()) || volume.getPassphraseId() != null ||
+                volume.getKmsKeyId() != null || CollectionUtils.isNotEmpty(_snapshotDao.listByVolumeId(volume.getId())) ||
+                CollectionUtils.isNotEmpty(_vmSnapshotDao.findByVm(vm.getId()))) {
+            throw new InvalidParameterValueException("LIVE_MIGRATION_RBD_FORMAT_SELECTION_INVALID");
+        }
+        DrVmOperationGuard.check(vm.getId(), Operation.MIGRATE);
+        DrVolumeOperationGuard.check(volume.getId(), null, DrVolumeOperationGuard.Operation.MIGRATE);
+        ablestackBackupOperationGuard.checkLiveMigration(vm.getId());
+        ablestackBackupOperationGuard.checkVolumeOperation(volume, "migrate the volume");
         allocationService.validateCreateForOffering(intent, offering.getProvisioningType(), vm.getDataCenterId(), target.getId(),
                 offering.getTagsArray(), target.isLocal(), host.getId());
         return offering;

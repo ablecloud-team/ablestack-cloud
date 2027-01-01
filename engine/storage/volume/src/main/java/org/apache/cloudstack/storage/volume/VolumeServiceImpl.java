@@ -158,6 +158,7 @@ import com.cloud.storage.dao.SnapshotDetailsVO;
 import com.cloud.storage.dao.VMTemplateDao;
 import com.cloud.storage.dao.VMTemplatePoolDao;
 import com.cloud.storage.dao.VolumeDao;
+import org.apache.cloudstack.resourcedetail.dao.DiskOfferingDetailsDao;
 import com.cloud.storage.dao.VolumeDetailsDao;
 import com.cloud.storage.resource.StorageProcessor;
 import com.cloud.storage.snapshot.SnapshotApiService;
@@ -230,6 +231,8 @@ public class VolumeServiceImpl implements VolumeService {
     private ClusterDao clusterDao;
     @Inject
     private VolumeDetailsDao _volumeDetailsDao;
+    @Inject
+    private DiskOfferingDetailsDao diskOfferingDetailsDao;
     @Inject
     private SnapshotDetailsDao snapshotDetailsDao;
     @Inject
@@ -2887,11 +2890,18 @@ public class VolumeServiceImpl implements VolumeService {
             }
             StoragePoolVO source = volume.getPoolId() == null ? null : storagePoolDao.findById(volume.getPoolId());
             StoragePoolVO target = storagePoolDao.findById(placement.getValue().getId());
+            Long selectedOffering = conversions.get(volume.getId());
+            if (selectedOffering != null) {
+                if (!kvm || source == null || target == null || source.getId() == target.getId()
+                        || !VolumeAllocationLifecycle.supportsLivePlacement(details,
+                                VolumeAllocationLifecycle.intent(diskOfferingDetailsDao.listDetailsKeyPairs(selectedOffering)),
+                                source, target, volume.getFormat(), volume.getEncryptFormat())) {
+                    throw new CloudRuntimeException("LIVE_MIGRATION_RBD_FORMAT_SELECTION_INVALID");
+                }
+                continue;
+            }
             if (VolumeAllocationLifecycle.usesRbd(source, target)) {
-                boolean supported = conversions.containsKey(volume.getId()) ?
-                        VolumeAllocationLifecycle.supportsRbdFormatConversion(details, VolumeAllocationLifecycle.rbdFormatConversionTarget(target),
-                                source, target, volume.getFormat(), volume.getEncryptFormat()) :
-                        VolumeAllocationLifecycle.supportsRbdLiveMigration(details, source, target, volume.getFormat(), volume.getEncryptFormat());
+                boolean supported = VolumeAllocationLifecycle.supportsRbdLiveMigration(details, source, target, volume.getFormat(), volume.getEncryptFormat());
                 if (!kvm || !supported) {
                     throw new CloudRuntimeException("LIVE_MIGRATION_RBD_ALLOCATION_UNSUPPORTED");
                 }

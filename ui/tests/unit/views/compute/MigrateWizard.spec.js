@@ -806,3 +806,13 @@ describe('Views > compute > MigrateWizard.vue', () => {
     })
   })
 })
+
+it('keeps a selected offering for same-format storage changes', () => {
+  const params = MigrateWizard.methods.migrationMappingParams([
+    { volume: 'root', pool: 'local', convertsFormat: false, targetOffering: { id: 'local-off' } },
+    { volume: 'data', pool: 'shared' }
+  ])
+  expect(params['migrateto[0].diskofferingid']).toBe('local-off')
+  expect(params['migrateto[0].convertformat']).toBe(true)
+  expect(params['migrateto[1].diskofferingid']).toBeUndefined()
+})
