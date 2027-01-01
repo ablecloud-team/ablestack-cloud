@@ -14008,6 +14008,11 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
 
     protected void validateCloneAllocation(CloneVMCmd cmd, UserVm vm) {
         if (vm == null) { throw new InvalidParameterValueException("Source VM no longer exists"); }
+        // The URL contains only the VM identifier. Validate stored data before copying any disks.
+        String storedUserData = vm.getUserData();
+        if (StringUtils.isNotBlank(storedUserData)) {
+            userDataManager.validateUserData(storedUserData, HTTPMethod.POST);
+        }
         if (cmd.getTargetHostId() != null || !cmd.getDiskTargets().isEmpty()) {
             validateCloneStoragePlacement(cmd, vm);
             requireCloneStagingStore(vm.getDataCenterId());
@@ -16240,12 +16245,12 @@ public class UserVmManagerImpl extends ManagerBase implements UserVmManager, Vir
             logger.info("Clone VM >> creating a clone virtual machine");
             if (dataCenter.getNetworkType() == NetworkType.Basic) {
                 vmResult = createBasicSecurityGroupVirtualMachine(dataCenter, serviceOffering, template, securityGroupIdList, curAccount, name, displayName, null,
-                        size, null, group, hypervisorType, cmd.getHttpMethod(), userData, null, null, null, ipToNetoworkMap, addr, isDisplayVM, keyboard, affinityGroupIdList,
+                        size, null, group, hypervisorType, HTTPMethod.POST, userData, null, null, null, ipToNetoworkMap, addr, isDisplayVM, keyboard, affinityGroupIdList,
                         customParameters, null, null,
                         null, new HashMap<>(), dynamicScalingEnabled, cloneRootOfferingId, null, null);
             } else {
                 vmResult = createAdvancedVirtualMachine(dataCenter, serviceOffering, template, networkIds, curAccount, name, displayName, null, size, null, group,
-                        hypervisorType, cmd.getHttpMethod(), userData, null, null, null, ipToNetoworkMap, addr, isDisplayVM, keyboard, affinityGroupIdList, customParameters,
+                        hypervisorType, HTTPMethod.POST, userData, null, null, null, ipToNetoworkMap, addr, isDisplayVM, keyboard, affinityGroupIdList, customParameters,
                         null, new HashMap<>(), null, new HashMap<>(), dynamicScalingEnabled, null, cloneRootOfferingId, null, null, null);
             }
         } catch (CloudRuntimeException e) {
