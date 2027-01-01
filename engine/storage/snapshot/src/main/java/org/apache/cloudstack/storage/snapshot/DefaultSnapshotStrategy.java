@@ -653,7 +653,7 @@ public class DefaultSnapshotStrategy extends SnapshotStrategyBase {
                 return StrategyPriority.DEFAULT;
             }
 
-            if (isSnapshotStoredOnSecondaryForCLVMVolume(snapshot, volumeVO)) {
+            if (isAllocatedRawFileBackup(snapshot, volumeVO) || isSnapshotStoredOnSecondaryForCLVMVolume(snapshot, volumeVO)) {
                 return StrategyPriority.DEFAULT;
             }
 
@@ -693,6 +693,24 @@ public class DefaultSnapshotStrategy extends SnapshotStrategyBase {
         }
 
         return StrategyPriority.DEFAULT;
+    }
+
+    protected boolean isAllocatedRawFileBackup(Snapshot snapshot, VolumeVO volume) {
+        if (volume == null || volume.getFormat() != ImageFormat.RAW || snapshot.getHypervisorType() != HypervisorType.KVM
+                || volume.getPoolId() == null || volume.getPassphraseId() != null || volume.getKmsKeyId() != null) {
+            return false;
+        }
+        StoragePool pool = (StoragePool) dataStoreMgr.getDataStore(volume.getPoolId(), DataStoreRole.Primary);
+        if (pool == null || (pool.getPoolType() != StoragePoolType.SharedMountPoint && pool.getPoolType() != StoragePoolType.Filesystem)) {
+            return false;
+        }
+        if (!"raw".equalsIgnoreCase(com.cloud.storage.VolumeAllocationLifecycle.intent(
+                _volumeDetailsDaoImpl.listDetailsKeyPairs(volume.getId())).get(com.cloud.storage.VolumeAllocationPolicy.FORMAT))) {
+            return false;
+        }
+        List<SnapshotDataStoreVO> stores = snapshotStoreDao.listReadyBySnapshot(snapshot.getId(), DataStoreRole.Image);
+        return CollectionUtils.isNotEmpty(stores) && stores.stream().anyMatch(s -> Objects.equals(
+                dataStoreMgr.getStoreZoneId(s.getDataStoreId(), s.getRole()), volume.getDataCenterId()));
     }
 
     protected boolean isSnapshotStoredOnSameZoneStoreForQCOW2Volume(Snapshot snapshot, VolumeVO volumeVO) {

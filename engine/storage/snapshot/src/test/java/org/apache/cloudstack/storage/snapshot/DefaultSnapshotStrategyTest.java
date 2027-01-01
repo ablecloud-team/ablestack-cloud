@@ -586,4 +586,32 @@ public class DefaultSnapshotStrategyTest {
         Assert.assertTrue(defaultSnapshotStrategySpy.deleteSnapshotInfos(snapshotVoMock, null));
     }
 
+
+    @Test
+    public void rawFileRevertRequiresExplicitPolicyAndSameZoneBackup() {
+        Snapshot snapshot = Mockito.mock(Snapshot.class);
+        Mockito.when(snapshot.getHypervisorType()).thenReturn(Hypervisor.HypervisorType.KVM);
+        Mockito.when(snapshot.getId()).thenReturn(1L);
+        VolumeVO volume = Mockito.mock(VolumeVO.class);
+        Mockito.when(volume.getFormat()).thenReturn(Storage.ImageFormat.RAW);
+        Mockito.when(volume.getPassphraseId()).thenReturn(null);
+        Mockito.when(volume.getKmsKeyId()).thenReturn(null);
+        Mockito.when(volume.getPoolId()).thenReturn(10L);
+        Mockito.when(volume.getDataCenterId()).thenReturn(3L);
+        StoragePool pool = Mockito.mock(StoragePool.class, Mockito.withSettings().extraInterfaces(DataStore.class));
+        Mockito.when(dataStoreManager.getDataStore(10L, DataStoreRole.Primary)).thenReturn((DataStore) pool);
+        Mockito.when(pool.getPoolType()).thenReturn(Storage.StoragePoolType.SharedMountPoint);
+        SnapshotDataStoreVO backup = Mockito.mock(SnapshotDataStoreVO.class);
+        Mockito.when(backup.getRole()).thenReturn(DataStoreRole.Image);
+        Mockito.when(backup.getDataStoreId()).thenReturn(201L);
+        Mockito.when(snapshotDataStoreDao.listReadyBySnapshot(1L, DataStoreRole.Image)).thenReturn(java.util.List.of(backup));
+        Mockito.when(dataStoreManager.getStoreZoneId(201L, DataStoreRole.Image)).thenReturn(3L);
+        Assert.assertFalse(defaultSnapshotStrategySpy.isAllocatedRawFileBackup(snapshot, volume));
+        Mockito.when(volumeDetailsDaoMock.listDetailsKeyPairs(volume.getId())).thenReturn(com.cloud.storage.VolumeAllocationPolicy.request("off", "raw", null));
+        Assert.assertTrue(defaultSnapshotStrategySpy.isAllocatedRawFileBackup(snapshot, volume));
+        Mockito.when(pool.getPoolType()).thenReturn(Storage.StoragePoolType.Filesystem);
+        Assert.assertTrue(defaultSnapshotStrategySpy.isAllocatedRawFileBackup(snapshot, volume));
+        Mockito.when(dataStoreManager.getStoreZoneId(201L, DataStoreRole.Image)).thenReturn(4L);
+        Assert.assertFalse(defaultSnapshotStrategySpy.isAllocatedRawFileBackup(snapshot, volume));
+    }
 }
