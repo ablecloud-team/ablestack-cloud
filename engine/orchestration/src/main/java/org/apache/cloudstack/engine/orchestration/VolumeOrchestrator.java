@@ -1376,9 +1376,6 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
         }
         long size = resolveRootVolumeSize(name, template, vm, rootDisksize, snapshot);
 
-        if (snapshot != null && !targetIntent.isEmpty() && !Long.valueOf(size).equals(snapshot.getSize())) {
-            throw new CloudRuntimeException("ALLOCATION_RESTORE_SIZE: restore the original size before expanding ROOT");
-        }
         minIops = minIops != null ? minIops : offering.getMinIops();
         maxIops = maxIops != null ? maxIops : offering.getMaxIops();
 
