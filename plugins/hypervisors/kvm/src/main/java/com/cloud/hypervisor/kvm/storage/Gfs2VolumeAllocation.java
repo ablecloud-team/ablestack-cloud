@@ -430,7 +430,20 @@ public class Gfs2VolumeAllocation {
             RuntimeException pending = null;
             try {
                 context.run("qemu-img", "create", "-f", format, "-o", options, stage.toString(), volume.getSize().toString());
-                if (sparseRoot && freshZeroTarget(context, stage, volume.getSize())) {
+                if (source == null && volume.getVolumeType() == Volume.Type.ROOT && "GFS2".equals(backend()) && "falloc".equals(policy)) {
+                    // A live mirror starts with a private, blank target. Reserved GFS2 extents alone
+                    // cannot prove zero contents. Write the entire range without discarding blocks.
+                    Path zero = work.resolve("mirror-zero.raw");
+                    try {
+                        Files.createFile(zero, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+                        try (RandomAccessFile file = new RandomAccessFile(zero.toFile(), "rw")) {
+                            file.setLength(volume.getSize());
+                        }
+                        context.run("qemu-img", "convert", "-n", "-S", "0", "-f", "raw", "-O", format, zero.toString(), stage.toString());
+                    } finally {
+                        Files.deleteIfExists(zero);
+                    }
+                } else if (sparseRoot && freshZeroTarget(context, stage, volume.getSize())) {
                     // The private, newly created image has no backing and its entire logical map reads zero.
                     // Omitting --target-is-zero would discard preallocated clusters on sparse writes.
                     context.run("qemu-img", "convert", "-n", "--target-is-zero", "-S", "4096",

@@ -309,6 +309,25 @@ public class Gfs2VolumeAllocationTest {
         reject(() -> new RbdVolumeAllocation((a,t) -> { throw new AssertionError("No CLI call allowed"); }).create(volume, pool, null, 60000), "REQUEST_UNSUPPORTED");
     }
 
+    @Test public void blankRootMirrorInitializesFallocAndStillVerifiesContents() throws Exception {
+        volume.setVolumeType(Volume.Type.ROOT);
+        for (String format : List.of("raw", "qcow2")) {
+            volume.setUuid(java.util.UUID.randomUUID().toString());
+            volume.setAllocation(VolumeAllocationPolicy.request("falloc", format, null));
+            runner.calls.clear();
+            VolumeObjectTO answer = adapter.create(volume, pool, null, 60000);
+            assertEquals("falloc", answer.getAllocation().get(VolumeAllocationPolicy.FIXED_POLICY));
+            assertTrue(runner.calls.stream().anyMatch(c -> c.contains("convert") && c.contains("-n") && c.contains("-S")
+                    && "0".equals(c.get(c.indexOf("-S") + 1)) && c.get(c.size() - 2).endsWith("mirror-zero.raw")));
+            assertTrue(runner.calls.stream().anyMatch(c -> c.contains("compare")));
+        }
+        volume.setUuid(java.util.UUID.randomUUID().toString());
+        runner.failCompare = true;
+        reject(() -> adapter.create(volume, pool, null, 60000), "compare failed");
+        assertFalse(Files.exists(target()));
+        cleanStage();
+    }
+
     @Test public void fallocMismatchRetriesFreshInodesAndPreservesFirstFailure() throws Exception {
         volume.setAllocation(VolumeAllocationPolicy.request("falloc", "raw", null)); runner.mismatches = 2;
         VolumeObjectTO answer = adapter.create(volume, pool, null, 60000);
