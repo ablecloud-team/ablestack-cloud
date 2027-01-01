@@ -1846,8 +1846,17 @@ public class VolumeServiceImpl implements VolumeService {
 
     @Override
     public AsyncCallFuture<VolumeApiResult> createVolumeFromSnapshot(VolumeInfo volume, DataStore store, SnapshotInfo snapshot) {
-        requireQualifiedAllocationLifecycle(volume.getId(), "snapshot restore target");
-        requireQualifiedAllocationLifecycle(snapshot.getVolumeId(), "snapshot restore source");
+        Map<String, String> requested = VolumeAllocationLifecycle.intent(_volumeDetailsDao.listDetailsKeyPairs(volume.getId()));
+        Map<String, String> original = VolumeAllocationLifecycle.intent(_volumeDetailsDao.listDetailsKeyPairs(snapshot.getVolumeId()));
+        if (!requested.equals(original) || (!requested.isEmpty() &&
+                (!(store instanceof org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore)
+                || VolumeAllocationPolicy.executionBackend(((org.apache.cloudstack.engine.subsystem.api.storage.PrimaryDataStore) store).getPoolType()) == null
+                || snapshot.getBaseVolume() == null || snapshot.getBaseVolume().getPassphraseId() != null || snapshot.getBaseVolume().getKmsKeyId() != null
+                || volume.getSize() == null || !volume.getSize().equals(snapshot.getSize()) || snapshot.getId() <= 0
+                || !java.util.Objects.equals(snapshot.getUuid(), _volumeDetailsDao.listDetailsKeyPairs(volume.getId()).get(Volume.SOURCE_SNAPSHOT_DETAIL))
+                || snapshot.getUuid() == null))) {
+            throw new com.cloud.exception.InvalidParameterValueException("ALLOCATION_OPERATION_UNSUPPORTED: snapshot identity, size, encryption or allocation policy mismatch");
+        }
         AsyncCallFuture<VolumeApiResult> future = new AsyncCallFuture<>();
 
         try {

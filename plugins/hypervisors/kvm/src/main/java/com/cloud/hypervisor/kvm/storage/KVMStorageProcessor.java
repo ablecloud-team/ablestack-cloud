@@ -3536,6 +3536,8 @@ public class KVMStorageProcessor implements StorageProcessor {
 
     @Override
     public Answer createVolumeFromSnapshot(final CopyCommand cmd) {
+        Answer restored = restoreAllocatedSnapshot(cmd);
+        if (restored != null) { return restored; }
         Answer qualifiedClone = copyAllocatedRbdSnapshot(cmd);
         if (qualifiedClone != null) { return qualifiedClone; }
         Answer allocation = rejectUnqualifiedAllocationCopy(cmd);
@@ -3591,6 +3593,63 @@ public class KVMStorageProcessor implements StorageProcessor {
             return new CopyCmdAnswer(e.toString());
         } finally {
             volume.clearPassphrase();
+        }
+    }
+
+    protected Answer restoreAllocatedSnapshot(CopyCommand command) {
+        if (!(command.getSrcTO() instanceof SnapshotObjectTO) || !(command.getDestTO() instanceof VolumeObjectTO)) {
+            return null;
+        }
+        SnapshotObjectTO snapshot = (SnapshotObjectTO) command.getSrcTO();
+        VolumeObjectTO source = snapshot.getVolume();
+        VolumeObjectTO target = (VolumeObjectTO) command.getDestTO();
+        if (target.getAllocation().isEmpty() || target.getVmCloneType() != null || target.getVmCloneSourceVolumeId() != null) {
+            return null;
+        }
+        try {
+            if (source == null || source.requiresEncryption() || target.requiresEncryption() || snapshot.getId() <= 0
+                    || target.getSize() == null || !target.getSize().equals(snapshot.getSize())
+                    || !(target.getDataStore() instanceof PrimaryDataStoreTO)
+                    || !com.cloud.storage.VolumeAllocationLifecycle.intent(source.getAllocation()).equals(
+                            com.cloud.storage.VolumeAllocationLifecycle.intent(target.getAllocation()))) {
+                throw new CloudRuntimeException("ALLOCATION_OPERATION_UNSUPPORTED: invalid snapshot restore identity or allocation");
+            }
+            PrimaryDataStoreTO store = (PrimaryDataStoreTO) target.getDataStore();
+            String path = snapshot.getPath();
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            if (!name.matches("[A-Za-z0-9_-][A-Za-z0-9_.-]*") || Arrays.asList(path.split("/")).contains("..")) {
+                throw new CloudRuntimeException("Invalid snapshot path");
+            }
+            KVMStoragePool pool = storagePoolMgr.getStoragePool(store.getPoolType(), store.getUuid());
+            if (snapshot.getDataStore() instanceof NfsTO) {
+                NfsTO backup = (NfsTO) snapshot.getDataStore();
+                String parent = path.substring(0, path.length() - name.length());
+                KVMStoragePool mount = storagePoolMgr.getStoragePoolByURI(backup.getUrl() + File.separator + parent);
+                try {
+                    KVMPhysicalDisk disk = mount.getPhysicalDisk(name);
+                    org.apache.cloudstack.storage.formatinspector.SnapshotImageMetadata metadata =
+                            org.apache.cloudstack.storage.formatinspector.SnapshotImageMetadata.inspect(new File(disk.getPath()), snapshot.getSize());
+                    disk.setFormat(PhysicalDiskFormat.valueOf(metadata.getFormat().name()));
+                    disk.setVirtualSize(metadata.getVirtualSize());
+                    disk.setSize(metadata.getFileSize());
+                    return new CopyCmdAnswer(createExplicitAllocation(target, pool, disk, command.getWaitInMillSeconds()));
+                } finally {
+                    mount.delete();
+                }
+            }
+            if (snapshot.getDataStore() instanceof PrimaryDataStoreTO && store.getPoolType() == StoragePoolType.RBD
+                    && store.getUuid().equals(((PrimaryDataStoreTO) snapshot.getDataStore()).getUuid())) {
+                KVMPhysicalDisk disk = pool.getPhysicalDisk(source.getPath());
+                if (disk.getFormat() != PhysicalDiskFormat.RAW) { throw new CloudRuntimeException("RAW RBD snapshot required"); }
+                disk.setPath(disk.getPath() + "@" + name);
+                return new CopyCmdAnswer(createExplicitAllocation(target, pool, disk, command.getWaitInMillSeconds()));
+            }
+            throw new CloudRuntimeException("ALLOCATION_OPERATION_UNSUPPORTED: verified backup or native RBD snapshot required");
+        } catch (Exception failure) {
+            return new CopyCmdAnswer("Snapshot allocation failed: " + failure.getMessage());
+        } finally {
+            if (source != null) { source.clearPassphrase(); }
+            target.clearPassphrase();
         }
     }
 

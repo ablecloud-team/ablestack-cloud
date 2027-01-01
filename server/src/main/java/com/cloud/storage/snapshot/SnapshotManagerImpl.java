@@ -393,7 +393,14 @@ public class SnapshotManagerImpl extends MutualExclusiveIdsManagerBase implement
     private void validateAllocationRevert(Long snapshotId) {
         SnapshotVO snapshot = _snapshotDao.findById(snapshotId);
         if (snapshot != null) {
-            com.cloud.storage.VolumeAllocationPolicy.requireUnqualifiedLifecycle(allocationDetailsDao.listDetailsKeyPairs(snapshot.getVolumeId()), "snapshot revert");
+            Map<String, String> details = allocationDetailsDao.listDetailsKeyPairs(snapshot.getVolumeId());
+            if (com.cloud.storage.VolumeAllocationLifecycle.intent(details).isEmpty()) { return; }
+            VolumeVO source = _volsDao.findById(snapshot.getVolumeId());
+            if (source == null || source.getFormat() == null || source.getPassphraseId() != null || source.getKmsKeyId() != null
+                    || snapshot.getHypervisorType() != HypervisorType.KVM || snapshot.getSize() <= 0) {
+                throw new InvalidParameterValueException("ALLOCATION_REVERT_INVALID: an unencrypted KVM volume and a valid snapshot are required");
+            }
+            com.cloud.storage.VolumeAllocationLifecycle.requireMetadataOnly(details, source.getSize(), source.getSize(), source.getFormat().toString());
         }
     }
 

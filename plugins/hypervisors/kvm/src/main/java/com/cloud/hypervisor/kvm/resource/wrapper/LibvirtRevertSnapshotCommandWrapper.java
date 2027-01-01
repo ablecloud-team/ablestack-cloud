@@ -180,7 +180,12 @@ public class LibvirtRevertSnapshotCommandWrapper extends CommandWrapper<RevertSn
         logger.debug(String.format("Reverting volume [%s] to snapshot [%s].", volumeObjectTo, snapshotToPrint));
 
         try {
-            replaceVolumeWithSnapshot(volumePath, snapshotPath);
+            if (volumeObjectTo.getAllocation().isEmpty()) {
+                replaceVolumeWithSnapshot(volumePath, snapshotPath);
+            } else {
+                com.cloud.hypervisor.kvm.storage.Gfs2VolumeAllocation.forFilePool(kvmStoragePoolPrimary)
+                        .revert(volumeObjectTo, kvmStoragePoolPrimary, snapshotPath, snapshotToPrint.getSize());
+            }
             if (volumeObjectTo.getChainInfo() != null && poolTypesToDeleteChainInfo.contains(kvmStoragePoolPrimary.getType()) &&
                     volumeObjectTo.getFormat() == Storage.ImageFormat.QCOW2 && deleteChain) {
                 logger.debug("Deleting leftover backup delta at [{}].", volumeObjectTo.getChainInfo());

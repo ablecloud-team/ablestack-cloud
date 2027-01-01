@@ -100,6 +100,7 @@
             <div><dt>{{ $t('label.diskofferingid') }}</dt><dd>{{ snapshotRestore.diskofferingname }}</dd></div>
           </dl>
           <p>{{ $t('message.snapshot.volume.inheritance') }}</p>
+          <AllocationSummary v-if="snapshotIntent" :resource="snapshotAllocation" compact />
         </template>
         <a-alert v-else-if="!snapshotSafetyLoading" type="error" show-icon :message="$t('message.snapshot.volume.inheritance.unavailable')">
           <template #description><a-button type="link" size="small" @click="refreshSnapshotSafety">{{ $t('label.retry') }}</a-button></template>
@@ -110,7 +111,7 @@
       <p v-if="explicitAllocation && !createOnStorage" class="volume-storage-error">{{ $t('message.allocation.target.pending') }}</p>
       <a-alert v-if="allocationError || allocationOwnerMismatch || localStorageDisabled" type="error" show-icon :message="$t(allocationMessage)" />
       <a-button v-if="allocationError" size="small" @click="queryAllocation">{{ $t('label.retry') }}</a-button>
-      <a-alert v-if="createVolumeFromSnapshot && allocationBlocked" type="error" show-icon :message="$t('message.allocation.snapshot.unsupported')" />
+      <a-alert v-if="createVolumeFromSnapshot && !snapshotAllocationLoading && allocationBlocked" type="error" show-icon :message="$t('message.allocation.snapshot.unsupported')" />
       <span v-if="customDiskOffering">
         <a-form-item ref="size" name="size">
           <template #label>
@@ -353,6 +354,7 @@ export default {
     }
   },
   computed: {
+    snapshotIntent () { return allocationIntent(this.snapshotAllocation) },
     snapshotRestore () { return snapshotRestoreInheritance(this.snapshotSafetyContext) },
     snapshotRestoreBlocked () { return this.createVolumeFromSnapshot && !this.snapshotRestore },
     explicitAllocation () { return allocationIntent(this.selectedDiskOffering) },
@@ -372,7 +374,7 @@ export default {
     },
     allocationBlocked () {
       return this.localStorageDisabled || this.allocationOwnerMismatch || (this.createOnStorage && !!this.explicitAllocation && (this.allocationLoading || this.allocationError || !this.allocationCap?.policies[this.explicitAllocation.policy])) ||
-        (this.createVolumeFromSnapshot && (this.snapshotAllocationLoading || (this.snapshotAllocationError && this.snapshotSafetyContext?.source.sourceavailable !== false) || !!this.explicitAllocation || !!allocationIntent(this.snapshotAllocation)))
+        (this.createVolumeFromSnapshot && (this.snapshotAllocationLoading || (this.snapshotAllocationError && this.snapshotSafetyContext?.source.sourceavailable !== false)))
     },
     eligibleStoragePools () { return offeringStoragePools(this.storagePools, this.selectedDiskOffering).filter(pool => poolAcceptsIntent(pool, this.selectedDiskOffering)) },
     hasRuleStoragePools () { return storageTags(this.selectedDiskOffering?.tags).length > 0 && this.storagePools.some(pool => pool.state === 'Up' && pool.istagarule) },
