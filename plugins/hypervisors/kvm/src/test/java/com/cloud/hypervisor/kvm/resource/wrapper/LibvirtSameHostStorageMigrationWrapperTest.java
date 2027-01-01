@@ -87,6 +87,30 @@ public class LibvirtSameHostStorageMigrationWrapperTest {
     }
 
     @Test
+    public void rawFileTargetUsesRawDriver() throws Exception {
+        String target = targets.newFile().getCanonicalPath();
+        when(domain.getXMLDesc(0)).thenReturn(layout(ROOT.getSource(), DATA.getSource(), null));
+        var start = new SameHostStorageMigrationCommand(Action.Start, NAME, UUID,
+                List.of(new Disk("sda", ROOT.getSource(), target, SIZE, null, null, false, true)), "raw-target");
+        assertTrue(wrapper.execute(start, resource).getResult());
+        verify(domain).blockCopy(eq("sda"), argThat(xml -> xml.contains(target) && xml.contains("type='raw'")),
+                argThat(parameters -> parameters.length == 1 && "bandwidth".equals(parameters[0].field)),
+                eq(Domain.BlockCopyFlags.REUSE_EXT | Domain.BlockCopyFlags.TRANSIENT_JOB));
+    }
+
+    @Test
+    public void rawFileRequiresExplicitFormatAndAllocationProbe() throws Exception {
+        var probe = SameHostStorageMigrationCommand.probeAllocation();
+        assertEquals(SameHostStorageMigrationCommand.ALLOCATION_CAPABILITY, wrapper.execute(probe, resource).getDetails());
+        assertEquals(SameHostStorageMigrationCommand.FORMAT_CONVERSION_CAPABILITY,
+                wrapper.execute(SameHostStorageMigrationCommand.probeConversion(), resource).getDetails());
+        when(domain.getXMLDesc(0)).thenReturn(layout(ROOT.getSource(), DATA.getSource(), null).replace("type='qcow2'", "type='raw'"));
+        var raw = new Disk("sda", ROOT.getSource(), ROOT.getTarget(), SIZE, null, null, true, false);
+        assertTrue(wrapper.execute(new SameHostStorageMigrationCommand(Action.Inspect, NAME, UUID, List.of(raw)), resource).getResult());
+        assertFalse(wrapper.execute(new SameHostStorageMigrationCommand(Action.Inspect, NAME, UUID, List.of(ROOT)), resource).getResult());
+    }
+
+    @Test
     public void resumesOnlyTheUnswitchedDiskAfterALostResponse() throws Exception {
         when(domain.getXMLDesc(0)).thenReturn(layout(ROOT.getTarget(), DATA.getSource(), "yes"), layout(ROOT.getTarget(), DATA.getTarget(), null));
         var reply = (SameHostStorageMigrationAnswer)wrapper.execute(command(Action.Pivot), resource);

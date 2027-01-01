@@ -67,12 +67,12 @@ public class OfflineVolumeMigrationTest {
                 Map<String, String> details = evidence(origin, source);
                 matrix.forEach((destination, targets) -> {
                     for (String target : targets.split(" ")) {
-                        assertEquals(intent(target), UserVmManagerImpl.offlineMigrationIntent(origin, destination, actual, null, details, intent(target)));
+                        assertEquals(intent(target), UserVmManagerImpl.verifiedMigrationIntent(origin, destination, actual, null, details, intent(target)));
                     }
                     String fallback = destination == rbd ? (source.matches("(full|falloc):.*") ? "full:raw" : "off:raw")
                             : actual == ImageFormat.RAW ? "off:raw" : "metadata:qcow2";
                     assertEquals(intent(targets.contains(source) ? source : fallback),
-                            UserVmManagerImpl.offlineMigrationIntent(origin, destination, actual, null, details, null));
+                            UserVmManagerImpl.verifiedMigrationIntent(origin, destination, actual, null, details, null));
                 });
             }
         });
@@ -82,19 +82,19 @@ public class OfflineVolumeMigrationTest {
     public void invalidSourceAndIncompatibleSelectionsAreRejected() {
         Map<String, String> details = evidence(rbd, "full:raw");
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, local, ImageFormat.RAW, null, details, intent("full:raw")));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, local, ImageFormat.RAW, null, details, intent("full:raw")));
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, gfs, ImageFormat.RAW, null, details, Map.of()));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, gfs, ImageFormat.RAW, null, details, Map.of()));
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, gfs, ImageFormat.QCOW2, null, details, null));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, gfs, ImageFormat.QCOW2, null, details, null));
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, gfs, ImageFormat.RAW, "luks", details, null));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, gfs, ImageFormat.RAW, "luks", details, null));
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(gfs, local, ImageFormat.RAW, null, details, null));
+                UserVmManagerImpl.verifiedMigrationIntent(gfs, local, ImageFormat.RAW, null, details, null));
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, local, ImageFormat.RAW, null, intent("full:raw"), null));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, local, ImageFormat.RAW, null, intent("full:raw"), null));
         when(gfs.isManaged()).thenReturn(true);
         assertThrows(InvalidParameterValueException.class, () ->
-                UserVmManagerImpl.offlineMigrationIntent(rbd, gfs, ImageFormat.RAW, null, details, null));
+                UserVmManagerImpl.verifiedMigrationIntent(rbd, gfs, ImageFormat.RAW, null, details, null));
     }
 }
