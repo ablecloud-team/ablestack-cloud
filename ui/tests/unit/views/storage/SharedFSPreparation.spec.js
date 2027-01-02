@@ -43,7 +43,7 @@ describe('initial DATA preparation UI safety', () => {
   })
   it('retains new NFS POSIX defaults while reusing prepared DATA mount', async () => {
     const observe = jest.fn().mockResolvedValue({ storagenfsexport: { id: 'nfs' } })
-    const ctx = { initialBackingVolumeId: () => 'data', isSetupServiceSelected: (s, p) => p === 'NFS', observeInitialFileShare: observe, toCapacityBytes: () => undefined, extractCreatedId: () => 'nfs' }
+    const ctx = { observeSetupStage: jest.fn(), initialBackingVolumeId: () => 'data', isSetupServiceSelected: (s, p) => p === 'NFS', observeInitialFileShare: observe, toCapacityBytes: () => undefined, extractCreatedId: () => 'nfs' }
     await Create.methods.createInitialFileServices.call(ctx, { id: 'instance' }, { preparation: { status: 'PREPARED' } }, { name: 'new', nfsrootsquash: true })
     expect(observe.mock.calls[0][3]).toMatchObject({ importmode: 'MOUNT_EXISTING', owneruid: 65534, ownergid: 65534, mode: '0775' })
   })
@@ -174,4 +174,19 @@ describe('initial DATA preparation UI safety', () => {
     expect(ctx.configureInitialStorageServices).toHaveBeenCalled()
     expect(ctx.savePendingCreation).toHaveBeenCalledWith(null)
   })
+})
+
+test('only a fresh missing journal for a new DATA offers safe cancellation', () => {
+  const resource = { creationstage: 'OBSERVATION_PENDING', backingmode: 'NEW' }
+  const state = { observationAvailable: true, status: 'OBSERVATION_PENDING', phase: 'NOT_OBSERVED', errorCode: 'JOURNAL_MISSING' }
+  const visible = (changes, overrides = {}) => Create.computed.missingInitialJournal.call({
+    resource: { ...resource, ...overrides }, preparationObservation: { ...state, ...changes }
+  })
+  expect(visible({})).toBe(true)
+  expect(visible({ observationAvailable: false })).toBe(false)
+  expect(visible({ status: 'RUNNING' })).toBe(false)
+  expect(visible({ formatStartedAt: '2026-01-01' })).toBe(false)
+  expect(visible({ filesystemUuid: 'existing' })).toBe(false)
+  expect(visible({}, { backingmode: 'EXISTING' })).toBe(false)
+  expect(visible({}, { creationstage: 'CANCELLED' })).toBe(false)
 })
