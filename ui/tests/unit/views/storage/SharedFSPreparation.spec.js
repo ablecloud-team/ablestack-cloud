@@ -190,3 +190,15 @@ test('only a fresh missing journal for a new DATA offers safe cancellation', () 
   expect(visible({}, { backingmode: 'EXISTING' })).toBe(false)
   expect(visible({}, { creationstage: 'CANCELLED' })).toBe(false)
 })
+
+test('SharedFS excludes domain-wide and foreign shared networks', () => {
+  const shared = { type: 'Shared', acltype: 'Account', domainid: 'root', account: 'owner' }
+  const eligible = (values, owner = { account: 'owner', domainid: 'root' }) => Create.methods.eligibleNetwork.call({ owner }, { ...shared, ...values })
+  expect(eligible({})).toBe(true)
+  expect(eligible({ acltype: 'Domain' })).toBe(false)
+  expect(eligible({ account: 'other' })).toBe(false)
+  expect(eligible({ domainid: 'other' })).toBe(false)
+  expect(eligible({ projectid: 'p' }, { projectid: 'p' })).toBe(true)
+  expect(eligible({ projectid: 'p' }, { projectid: 'q' })).toBe(false)
+  expect(eligible({ type: 'Isolated' })).toBe(true)
+})

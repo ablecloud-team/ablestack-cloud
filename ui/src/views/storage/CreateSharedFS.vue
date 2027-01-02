@@ -1197,7 +1197,7 @@ export default {
       return this.resource?.creationstage === 'OBSERVATION_PENDING' && this.resource?.backingmode === 'NEW' &&
         observation?.observationAvailable === true && observation.status === 'OBSERVATION_PENDING' &&
         observation.phase === 'NOT_OBSERVED' && observation.errorCode === 'JOURNAL_MISSING' &&
-        !observation.formatStartedAt && !observation.filesystemUuid
+        !observation.formatEverStarted && !observation.formatStartedAt && !observation.filesystemUuid
     },
     preparationResumable () {
       return canResumePreparation(this.preparationObservation) &&
@@ -1899,6 +1899,12 @@ export default {
         this.storagePoolLoading = false
       })
     },
+    eligibleNetwork (network) {
+      if (network.type !== 'Shared') return true
+      if (network.acltype !== 'Account' || (this.owner.domainid && this.owner.domainid !== network.domainid)) return false
+      if (this.owner.projectid) return this.owner.projectid === network.projectid
+      return !network.projectid && !!this.owner.account && this.owner.account === network.account
+    },
     fetchNetworks () {
       this.networkLoading = true
       this.form.networkid = null
@@ -1913,8 +1919,8 @@ export default {
         params.account = this.owner.account
       }
       getAPI('listNetworks', params).then(json => {
-        this.networks = json.listnetworksresponse.network || []
-        this.form.networkid = this.networks[0].id || ''
+        this.networks = (json.listnetworksresponse.network || []).filter(network => this.eligibleNetwork(network))
+        this.form.networkid = this.networks[0]?.id || ''
       }).finally(() => {
         this.networkLoading = false
       })
