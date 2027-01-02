@@ -88,3 +88,10 @@ test('labels preparation, failure and cancellation without exposing raw markers'
   expect(transferStage({ ...n2k, migrationstep: 'phase1_failed', workspacestatus: 'Failed' })).toBe('label.import.transfer.phase1Failed')
   expect(transferStage({ ...n2k, migrationstep: 'run-phase2', workspacestatus: 'Cancelled' })).toBe('label.import.workspace.status.Cancelled')
 })
+
+test('uses the active N2K patch stage until the round is committed', () => {
+  const active = { ...n2k, currentphase: 'phase2', migrationstep: 'Phase2_In_Progress', displaystep: 'Final Sync', syncprogresslabel: 'incr' }
+  expect(transferStage(active)).toBe('label.import.transfer.final')
+  expect(transferStage({ ...active, syncprogresslabel: 'final' })).toBe('label.import.transfer.cutover')
+  expect(transferStage({ ...active, displaystep: 'Incr Sync', syncprogresslabel: null })).toBe('label.import.transfer.incremental')
+})

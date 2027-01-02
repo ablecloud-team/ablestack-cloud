@@ -80,6 +80,12 @@ export function transferStage (task) {
     typeof steps[observed] === 'string' && !['base', 'incremental', 'final'].includes(steps[observed])) {
     return 'label.import.transfer.' + steps[observed]
   }
+  // N2K keeps the phase marker during patch rounds. Use the active worker
+  // step only until its matching committed-byte label catches up.
+  if (task.migrationtool === 'ablestack_n2k' && status === 'Running' && step === 'phase2_in_progress') {
+    if (observed === 'final sync' && task.syncprogresslabel !== 'final') return 'label.import.transfer.final'
+    if (observed === 'incr sync' && task.syncprogresslabel !== 'incr') return 'label.import.transfer.incremental'
+  }
   // A phase marker cannot identify the current sub-step. displaystep can
   // still hold the last completed sync while registration is in progress.
   if (step === 'phase2_in_progress') return 'label.import.transfer.cutover'
