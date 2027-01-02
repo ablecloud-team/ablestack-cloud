@@ -59,7 +59,18 @@ test('stopped CSI blocks mixed selections but allows a running cluster or non-CS
 })
 test('only retry permits a single managed destroying cluster and stale selection fails closed', () => {
   const row = { ...stopped, state: 'Destroying' }
-  expect(clusterDeleteCheck([row], ['a'], true).reason).toBe('')
+  expect(clusterDeleteCheck([row], ['a'], true).reason).toBe('busy')
+  expect(clusterDeleteCheck([{ ...row, recoveryjobid: 'failed' }], ['a'], true).reason).toBe('')
   expect(clusterDeleteCheck([row], ['b'], true).reason).toBe('selection')
   expect(clusterDeleteCheck([stopped], ['a'], true).reason).toBe('busy')
+})
+
+test.each(['Starting', 'Destroying'])('requires server verified failure for %s and rejects group recovery', state => {
+  const retry = state === 'Destroying'
+  const row = { ...stopped, state, jobstatus: 2 }
+  const failed = { ...row, recoveryjobid: 'last-failed-job' }
+  expect(clusterDeleteCheck([row], ['a'], retry).reason).toBe('busy')
+  expect(clusterDeleteCheck([failed], ['a'], retry).rows[0].recovery).toBe(true)
+  expect(clusterDeleteCheck([failed, { ...failed, id: 'b' }], ['a', 'b'], retry).reason).toBe('busy')
+  expect(clusterDeleteCheck([{ ...failed, clustertype: 'ExternalManaged' }], ['a'], retry).reason).toBe('busy')
 })

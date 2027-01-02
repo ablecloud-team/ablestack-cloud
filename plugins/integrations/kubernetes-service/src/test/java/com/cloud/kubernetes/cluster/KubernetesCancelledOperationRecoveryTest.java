@@ -169,4 +169,51 @@ public class KubernetesCancelledOperationRecoveryTest {
         recoveryDoesNotClearArtifactPinsOrNativeMappings();
     }
 
+
+    @Test public void failedCreateOnlyWithoutActiveOrLaterStart() {
+        Mockito.when(job.getCmd()).thenReturn(org.apache.cloudstack.api.command.user.kubernetes.cluster.CreateKubernetesClusterCmd.class.getName());
+        Mockito.when(job.getUuid()).thenReturn("creation");
+        KubernetesCluster.State starting = KubernetesCluster.State.Starting;
+        Assert.assertEquals("creation", KubernetesClusterManagerImpl.verifiedRecoveryJob(starting, java.util.List.of(job), null));
+        AsyncJobVO later = Mockito.mock(AsyncJobVO.class);
+        Mockito.when(later.getId()).thenReturn(9L);
+        Mockito.when(later.getCmd()).thenReturn(org.apache.cloudstack.api.command.user.kubernetes.cluster.StartKubernetesClusterCmd.class.getName());
+        Mockito.when(later.getStatus()).thenReturn(JobInfo.Status.IN_PROGRESS, JobInfo.Status.SUCCEEDED);
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(starting, java.util.List.of(later, job), null));
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(starting, java.util.List.of(job, later), null));
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(KubernetesCluster.State.Running, java.util.List.of(job), null));
+    }
+
+    @Test public void retrySkipsOnlyItsOwnJobAndRequiresFailedDelete() {
+        String delete = org.apache.cloudstack.api.command.user.kubernetes.cluster.DeleteKubernetesClusterCmd.class.getName();
+        KubernetesCluster.State state = KubernetesCluster.State.Destroying;
+        Mockito.when(job.getCmd()).thenReturn(delete);
+        Mockito.when(job.getUuid()).thenReturn("previous");
+        AsyncJobVO active = Mockito.mock(AsyncJobVO.class);
+        Mockito.when(active.getId()).thenReturn(9L);
+        Mockito.when(active.getCmd()).thenReturn(delete);
+        Mockito.when(active.getStatus()).thenReturn(JobInfo.Status.IN_PROGRESS);
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(state, java.util.List.of(job, active), null));
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(state, java.util.List.of(job, active), 8L));
+        Assert.assertEquals("previous", KubernetesClusterManagerImpl.verifiedRecoveryJob(state, java.util.List.of(job, active), 9L));
+        Mockito.when(active.getStatus()).thenReturn(JobInfo.Status.SUCCEEDED);
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(state, java.util.List.of(active, job), null));
+        Assert.assertNull(KubernetesClusterManagerImpl.verifiedRecoveryJob(state, java.util.List.of(), null));
+    }
+
+    @Test public void concurrentCleanupCannotEnterWorker() {
+        KubernetesClusterManagerImpl manager = Mockito.spy(new KubernetesClusterManagerImpl());
+        com.cloud.utils.db.GlobalLock lock = Mockito.mock(com.cloud.utils.db.GlobalLock.class);
+        Mockito.doReturn(lock).when(manager).lifecycleLock(54L);
+        Mockito.when(lock.lock(1)).thenReturn(false);
+        try {
+            manager.lockedDestroy(cluster, true, null);
+            Assert.fail("Concurrent cleanup must stop");
+        } catch (com.cloud.utils.exception.CloudRuntimeException expected) {
+            Assert.assertTrue(expected.getMessage().contains("in progress"));
+        }
+        Mockito.verify(manager, Mockito.never()).destroyUnderLock(Mockito.any(), Mockito.anyBoolean());
+        Mockito.verify(lock).releaseRef();
+        Mockito.verify(lock, Mockito.never()).unlock();
+    }
 }

@@ -979,6 +979,7 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         ApiResponseHelper.populateOwner(response, kubernetesCluster);
         response.setKeypair(kubernetesCluster.getKeyPair());
         response.setState(kubernetesCluster.getState().toString());
+        response.setRecoveryJobId(deleteRecoveryJob(kubernetesCluster, null));
         response.setScaleNetworkCleanupPending(kubernetesClusterDetailsDao.findDetail(kubernetesClusterId, "operation.cleanup.network.pending") != null);
         response.setCores(String.valueOf(kubernetesCluster.getCores()));
         response.setMemory(String.valueOf(kubernetesCluster.getMemory()));
@@ -2252,7 +2253,7 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         if (id == null || id < 1L) {
             throw new InvalidParameterValueException("Invalid Kubernetes cluster ID provided");
         }
-        GlobalLock startLock = GlobalLock.getInternLock("KubernetesCluster.Start." + id);
+        GlobalLock startLock = lifecycleLock(id);
         try {
             if (!startLock.lock(1)) {
                 throw new CloudRuntimeException("Another start or controller credential rotation is already in progress for this cluster");
@@ -2702,7 +2703,7 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         }
         accountManager.checkAccess(CallContext.current().getCallingAccount(), SecurityChecker.AccessType.OperateEntry, false, cluster);
         if (cluster.getClusterType() == KubernetesCluster.ClusterType.CloudManaged) {
-            return destroyKubernetesCluster(cluster);
+            return lockedDestroy(cluster, true, cmd);
         } else {
             boolean cleanup = cmd.getCleanup();
             boolean expunge = cmd.getExpunge();
@@ -3365,6 +3366,105 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
     }
 
     protected boolean destroyKubernetesCluster(KubernetesCluster kubernetesCluster, boolean deleteProjectAccount) {
+        return lockedDestroy(kubernetesCluster, deleteProjectAccount, null);
+    }
+
+    static String verifiedRecoveryJob(KubernetesCluster.State state, List<AsyncJobVO> jobs, Long ownJob) {
+        if (state != KubernetesCluster.State.Starting && state != KubernetesCluster.State.Destroying) {
+            return null;
+        }
+        String command = state == KubernetesCluster.State.Starting ? CreateKubernetesClusterCmd.class.getName()
+                : DeleteKubernetesClusterCmd.class.getName();
+        AsyncJobVO latest = null;
+        for (AsyncJobVO job : jobs) {
+            if (Objects.equals(ownJob, job.getId())) {
+                continue;
+            }
+            if (job.getStatus() == JobInfo.Status.IN_PROGRESS) {
+                return null;
+            }
+            if (state == KubernetesCluster.State.Starting && DeleteKubernetesClusterCmd.class.getName().equals(job.getCmd())) {
+                continue;
+            }
+            if (latest == null || latest.getId() < job.getId()) {
+                latest = job;
+            }
+        }
+        return latest != null && command.equals(latest.getCmd()) && latest.getStatus() == JobInfo.Status.FAILED
+                && StringUtils.isNotBlank(latest.getUuid()) ? latest.getUuid() : null;
+    }
+
+    protected String deleteRecoveryJob(KubernetesClusterVO cluster, Long ownJob) {
+        if (cluster.getClusterType() != KubernetesCluster.ClusterType.CloudManaged
+                || (cluster.getState() != KubernetesCluster.State.Starting && cluster.getState() != KubernetesCluster.State.Destroying)) {
+            return null;
+        }
+        SearchBuilder<AsyncJobVO> builder = asyncJobDao.createSearchBuilder();
+        builder.and("cluster", builder.entity().getInstanceId(), SearchCriteria.Op.EQ);
+        builder.and("type", builder.entity().getInstanceType(), SearchCriteria.Op.EQ);
+        builder.and("command", builder.entity().getCmd(), SearchCriteria.Op.IN);
+        builder.done();
+        SearchCriteria<AsyncJobVO> sc = builder.create();
+        sc.setParameters("cluster", cluster.getId());
+        sc.setParameters("type", ApiCommandResourceType.KubernetesCluster.toString());
+        sc.setParameters("command", CreateKubernetesClusterCmd.class.getName(),
+                StartKubernetesClusterCmd.class.getName(), DeleteKubernetesClusterCmd.class.getName());
+        List<AsyncJobVO> jobs = asyncJobDao.searchIncludingRemoved(sc, null, Boolean.FALSE, false);
+        String failed = verifiedRecoveryJob(cluster.getState(), jobs, ownJob);
+        if (failed != null && cluster.getState() == KubernetesCluster.State.Starting) {
+            // A later start can lack an instance id. Never treat it as the original failed create.
+            AsyncJobVO legacy;
+            try {
+                legacy = findLegacyInterruptedOperation(cluster, true);
+            } catch (IllegalStateException incomplete) {
+                return null;
+            }
+            if (legacy != null && (legacy.getStatus() == JobInfo.Status.IN_PROGRESS
+                    || jobs.stream().anyMatch(j -> failed.equals(j.getUuid()) && legacy.getId() > j.getId()))) {
+                return null;
+            }
+        }
+        return failed;
+    }
+
+    protected GlobalLock lifecycleLock(long id) {
+        return GlobalLock.getInternLock("KubernetesCluster.Start." + id);
+    }
+
+    protected boolean lockedDestroy(KubernetesCluster original, boolean deleteProjectAccount, DeleteKubernetesClusterCmd cmd) {
+        // Start, API deletion, account cleanup and GC must not operate on the same nodes concurrently.
+        GlobalLock lock = lifecycleLock(original.getId());
+        try {
+            if (!lock.lock(1)) {
+                throw new CloudRuntimeException("Cluster start or cleanup is already in progress");
+            }
+            try {
+                KubernetesClusterVO fresh = kubernetesClusterDao.findById(original.getId());
+                if (fresh == null || fresh.getState() != original.getState() || !Objects.equals(fresh.getUuid(), original.getUuid())) {
+                    throw new CloudRuntimeException("Cluster changed before cleanup. Refresh and retry.");
+                }
+                if (cmd != null) {
+                    accountManager.checkAccess(CallContext.current().getCallingAccount(), SecurityChecker.AccessType.OperateEntry, false, fresh);
+                    org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext context =
+                            org.apache.cloudstack.framework.jobs.AsyncJobExecutionContext.getCurrent();
+                    Long current = context == null || context.getJob() == null ? null : context.getJob().getId();
+                    String expected = deleteRecoveryJob(fresh, current);
+                    if (!Objects.equals(expected, cmd.getRecoveryJobId())
+                            || (expected == null && (fresh.getState() == KubernetesCluster.State.Starting
+                            || fresh.getState() == KubernetesCluster.State.Destroying))) {
+                        throw new CloudRuntimeException("Cleanup requires a matching failed job and no active operation. Refresh and retry.");
+                    }
+                }
+                return destroyUnderLock(fresh, deleteProjectAccount);
+            } finally {
+                lock.unlock();
+            }
+        } finally {
+            lock.releaseRef();
+        }
+    }
+
+    protected boolean destroyUnderLock(KubernetesCluster kubernetesCluster, boolean deleteProjectAccount) {
         KubernetesClusterDestroyWorker destroyWorker = new KubernetesClusterDestroyWorker(kubernetesCluster,
                 KubernetesClusterManagerImpl.this);
         destroyWorker = ComponentContext.inject(destroyWorker);
@@ -3511,6 +3611,10 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
     }
 
     protected AsyncJobVO findLegacyInterruptedOperation(KubernetesClusterVO cluster) {
+        return findLegacyInterruptedOperation(cluster, false);
+    }
+
+    private AsyncJobVO findLegacyInterruptedOperation(KubernetesClusterVO cluster, boolean requireComplete) {
         // Older upgrade/scale commands omitted getApiResourceId(). Match their persisted request
         // UUID exactly, including removed restart-cancelled jobs, and fail closed on an incomplete page.
         SearchBuilder<AsyncJobVO> sb = asyncJobDao.createSearchBuilder();
@@ -3526,6 +3630,9 @@ public class KubernetesClusterManagerImpl extends ManagerBase implements Kuberne
         sc.setParameters("created", cluster.getCreated());
         List<AsyncJobVO> candidates = asyncJobDao.searchIncludingRemoved(sc, new Filter(AsyncJobVO.class, "created", false, 0L, 1000L), Boolean.FALSE, false);
         if (candidates == null || candidates.size() >= 1000) {
+            if (requireComplete) {
+                throw new IllegalStateException("Incomplete legacy job history");
+            }
             return null;
         }
         AsyncJobVO latest = null;

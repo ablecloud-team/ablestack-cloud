@@ -1127,7 +1127,7 @@ export default {
           label: 'recovery.cluster.retry',
           message: 'recovery.cluster.confirm',
           dataView: true,
-          show: record => record.clustertype === 'CloudManaged' && record.state === 'Destroying',
+          show: record => record.clustertype === 'CloudManaged' && record.state === 'Destroying' && !!record.recoveryjobid,
           popup: true,
           args: []
         },

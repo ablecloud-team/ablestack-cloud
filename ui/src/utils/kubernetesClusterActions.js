@@ -48,13 +48,15 @@ export function clusterDeleteCheck (rows, ids, retry) {
     const managed = row.clustertype === 'CloudManaged'
     const csi = managed && [true, 'true'].includes(row.csienabled)
     let reason = ''
-    if (retry ? (!managed || row.state !== 'Destroying' || rows.length !== 1)
-      : !['Running', 'Stopped', 'Alert', 'Created', 'Error'].includes(row.state)) {
+    const recovery = managed && rows.length === 1 && !!row.recoveryjobid &&
+      row.state === (retry ? 'Destroying' : 'Starting')
+    if (retry ? !recovery
+      : !recovery && !['Running', 'Stopped', 'Alert', 'Created', 'Error'].includes(row.state)) {
       reason = 'busy'
     } else if (csi && row.state === 'Stopped') {
       reason = 'start'
     }
-    return { ...row, reason, csi }
+    return { ...row, reason, csi, recovery }
   })
   return { rows: targets, reason: targets.find(row => row.reason)?.reason || '' }
 }

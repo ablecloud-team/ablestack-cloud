@@ -39,6 +39,14 @@ public class KubernetesClusterResponse extends BaseResponseWithAnnotations imple
         scaleNetworkCleanupPending = value;
     }
 
+    @SerializedName("recoveryjobid")
+    @Param(description = "Failed job verified for creation cleanup or interrupted deletion")
+    private String recoveryJobId;
+
+    public void setRecoveryJobId(String id) {
+        recoveryJobId = id;
+    }
+
     @SerializedName("cleanupstatus")
     @Param(description = "Cluster cleanup status; Blocked preserves nodes for retry")
     private String cleanupStatus;

@@ -5515,6 +5515,8 @@
   "message.iso.desc": "Disc image containing data or bootable media for OS.",
   "message.kubeconfig.cluster.not.available": "Kubernetes cluster kubeconfig not available currently.",
   "recovery.check.selection": "Refresh the list and select the targets again.",
+  "recovery.check.failedCreate": "Creation failed. The server will verify the failed job before cleaning up this cluster.",
+  "recovery.check.failedDelete": "Deletion failed. The server will verify the failed job and remaining resources before retrying.",
   "recovery.check.busy": "Deletion is unavailable in this state. Refresh after the operation finishes.",
   "recovery.check.start": "Start the cluster to check CSI volumes. Retry deletion when it is running.",
   "recovery.check.csi": "CSI volumes with the Delete reclaim policy will be deleted. Cleanup stops if the control node is unreachable.",

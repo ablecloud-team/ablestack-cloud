@@ -440,7 +440,8 @@
                 <strong>{{ target.name || target.id }}</strong> · {{ target.project || target.account }} · {{ $t('state.' + target.state.toLowerCase()) }}
                 <div>{{ $t('label.network') }} · {{ target.associatednetworkname || '—' }}</div>
                 <a-alert v-if="target.reason" type="warning" show-icon :message="$t('recovery.check.' + target.reason)" />
-                <a-alert v-else-if="target.csi" type="warning" show-icon :message="$t('recovery.check.csi')" />
+                <a-alert v-else-if="target.recovery" type="warning" show-icon :message="$t(target.state === 'Starting' ? 'recovery.check.failedCreate' : 'recovery.check.failedDelete')" />
+                <a-alert v-if="!target.reason && target.csi" type="warning" show-icon :message="$t('recovery.check.csi')" />
               </div>
             </div>
             <VmPowerImpact v-if="currentAction.vmPowerTargets" :targets="currentAction.vmPowerTargets" :api="currentAction.api" />
@@ -5061,6 +5062,11 @@ export default {
       trackedBackup.restorejobstep = 'REQUESTED'
     },
     async postSnapshotAwareAction (action, params) {
+      if (action.api === 'deleteKubernetesCluster') {
+        const target = this.clusterDeletePlan?.rows?.[0]
+        if (!target || target.id !== params.id || target.reason) throw new Error(this.$t('recovery.check.selection'))
+        if (target.recovery) return postAPI(action.api, { ...params, recoveryjobid: target.recoveryjobid })
+      }
       if (action.api !== 'createVMSnapshot') return postAPI(action.api, params)
       const security = JSON.stringify([this.$store.getters.userInfo?.id, this.$store.getters.project?.id, this.$store.state?.user?.token])
       const id = action.resource.id

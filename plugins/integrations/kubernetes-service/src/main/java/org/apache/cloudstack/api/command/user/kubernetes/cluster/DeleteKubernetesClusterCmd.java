@@ -73,6 +73,14 @@ public class DeleteKubernetesClusterCmd extends BaseAsyncCmd {
     /////////////////// Accessors ///////////////////////
     /////////////////////////////////////////////////////
 
+    @Parameter(name = "recoveryjobid", type = CommandType.STRING,
+            description = "Failed job UUID returned for the exact interrupted operation")
+    private String recoveryJobId;
+
+    public String getRecoveryJobId() {
+        return recoveryJobId;
+    }
+
     public Long getId() {
         return id;
     }

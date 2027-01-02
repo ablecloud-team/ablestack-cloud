@@ -913,7 +913,10 @@ public class KubernetesClusterDestroyWorker extends KubernetesClusterResourceMod
             logger.info("Destroying Kubernetes cluster : {}", kubernetesCluster);
         }
         prepareNodeRemoval();
-        stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.DestroyRequested);
+        if (kubernetesCluster.getState() != KubernetesCluster.State.Destroying
+                && !stateTransitTo(kubernetesCluster.getId(), KubernetesCluster.Event.DestroyRequested)) {
+            throw new CloudRuntimeException("Cluster state changed before node removal");
+        }
         boolean vmsDestroyed = destroyClusterVMs();
         if (cleanupNetwork && hasUnclaimedNetworkResources()) {
             cleanupNetwork = false;
