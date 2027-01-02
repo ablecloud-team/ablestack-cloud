@@ -434,6 +434,15 @@
             <VmSnapshotSummary v-if="currentAction.api === 'createVMSnapshot'" vm-only :snapshot="{ virtualmachineid: currentAction.resource.id, virtualmachinename: currentAction.resource.displayname || currentAction.resource.name, virtualmachineinstancename: currentAction.resource.instancename, virtualmachinestate: currentAction.resource.state }" />
             <SharedFSImpact v-if="['stopSharedFileSystem', 'restartSharedFileSystem'].includes(currentAction.api)" :key="currentAction.api" :targets="currentAction.invokedAsGroupAction ? selectedItems : [currentAction.resource || resource]" />
             <InstanceGroupDeleteSummary v-if="currentAction.api === 'deleteInstanceGroup'" :groups="currentAction.vmGroupTargets || []" />
+            <div v-if="clusterDeletePlan" class="mold-dialog-summary">
+              <a-alert v-if="!clusterDeletePlan.rows.length" type="error" show-icon :message="$t('recovery.check.selection')" />
+              <div v-for="target in clusterDeletePlan.rows" :key="target.id" style="margin-bottom: 12px; overflow-wrap: anywhere">
+                <strong>{{ target.name || target.id }}</strong> · {{ target.project || target.account }} · {{ $t('state.' + target.state.toLowerCase()) }}
+                <div>{{ $t('label.network') }} · {{ target.associatednetworkname || '—' }}</div>
+                <a-alert v-if="target.reason" type="warning" show-icon :message="$t('recovery.check.' + target.reason)" />
+                <a-alert v-else-if="target.csi" type="warning" show-icon :message="$t('recovery.check.csi')" />
+              </div>
+            </div>
             <VmPowerImpact v-if="currentAction.vmPowerTargets" :targets="currentAction.vmPowerTargets" :api="currentAction.api" />
             <span v-else-if="currentAction.message">
               <div v-if="selectedRowKeys.length > 0 && currentAction.invokedAsGroupAction">
@@ -1074,6 +1083,7 @@ import { cniHistoryRouteKey } from '@/utils/cniHistory'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import DetailsInput from '@/components/widgets/DetailsInput'
 import AdvisoriesView from '@/components/view/AdvisoriesView'
+import { clusterDeleteCheck } from '@/utils/kubernetesClusterActions'
 import SharedFSImpact from '@/components/view/SharedFSImpact'
 import InstanceGroupDeleteSummary from '@/components/view/InstanceGroupDeleteSummary'
 import InstanceGroupQueryStatus from '@/components/view/InstanceGroupQueryStatus'
@@ -2191,7 +2201,15 @@ export default {
       return !!this.currentAction?.requireNameConfirmation &&
         !(this.currentAction.invokedAsGroupAction && this.selectedRowKeys.length > 0)
     },
+    clusterDeletePlan () {
+      const action = this.currentAction
+      if (action?.api !== 'deleteKubernetesCluster') return null
+      const target = action.resource || this.resource
+      return clusterDeleteCheck(action.invokedAsGroupAction ? this.selectedItems : [target],
+        action.invokedAsGroupAction ? this.selectedRowKeys : [target?.id], action.label === 'recovery.cluster.retry')
+    },
     isSubmitDisabled () {
+      if (this.clusterDeletePlan?.reason) return true
       if (this.currentAction?.checkingBackupDisks || this.currentAction?.localBackupUnsupported) return true
       const toolbarKeys = this.currentAction?.listToolbarTargetKeys
       if (toolbarKeys && (this.dataView || toolbarKeys.some((key, index) => key !== this.selectedRowKeys[index]) ||

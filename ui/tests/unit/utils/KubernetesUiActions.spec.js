@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { externalClusterParams, kubernetesNodeActions } from '@/utils/kubernetesClusterActions'
+import { clusterDeleteCheck, externalClusterParams, kubernetesNodeActions } from '@/utils/kubernetesClusterActions'
 import { validPortRange, validForwardPorts, loadBalancerIsProtected, selectedBackendMap } from '@/utils/networkRuleForm'
 
 test('external registration excludes every deployment field and uses one ownership scope', () => {
@@ -44,4 +44,22 @@ test('backend payload uses selected VM and NIC addresses only, including VPC net
   const selection = { vmA: { ips: ['10.0.0.2', '10.0.0.3'] }, vmB: { ips: ['10.0.0.4'] } }
   expect(selectedBackendMap(selection, true, 'tier')).toEqual({ 'vmidipmap[0].vmid': 'vmA', 'vmidipmap[0].vmip': '10.0.0.2', 'vmidipmap[0].vmnetworkid': 'tier', 'vmidipmap[1].vmid': 'vmA', 'vmidipmap[1].vmip': '10.0.0.3', 'vmidipmap[1].vmnetworkid': 'tier', 'vmidipmap[2].vmid': 'vmB', 'vmidipmap[2].vmip': '10.0.0.4', 'vmidipmap[2].vmnetworkid': 'tier' })
   expect(selectedBackendMap({}, false)).toEqual({})
+})
+
+const stopped = { id: 'a', state: 'Stopped', csienabled: true, clustertype: 'CloudManaged' }
+test.each(['Starting', 'Stopping', 'Scaling', 'Upgrading', 'Destroying', 'Destroyed'])('blocks deletion while %s', state => {
+  expect(clusterDeleteCheck([{ ...stopped, state }], ['a']).reason).toBe('busy')
+})
+test('stopped CSI blocks mixed selections but allows a running cluster or non-CSI cleanup', () => {
+  const running = { ...stopped, id: 'b', state: 'Running' }
+  expect(clusterDeleteCheck([running, stopped], ['a', 'b']).reason).toBe('start')
+  expect(clusterDeleteCheck([running], ['b']).reason).toBe('')
+  expect(clusterDeleteCheck([{ ...stopped, csienabled: false }], ['a']).reason).toBe('')
+  expect(clusterDeleteCheck([{ ...stopped, state: 'Error' }], ['a']).reason).toBe('')
+})
+test('only retry permits a single managed destroying cluster and stale selection fails closed', () => {
+  const row = { ...stopped, state: 'Destroying' }
+  expect(clusterDeleteCheck([row], ['a'], true).reason).toBe('')
+  expect(clusterDeleteCheck([row], ['b'], true).reason).toBe('selection')
+  expect(clusterDeleteCheck([stopped], ['a'], true).reason).toBe('busy')
 })
