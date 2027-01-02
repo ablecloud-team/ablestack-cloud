@@ -5475,7 +5475,7 @@
   "message.iso.arch": "ISO 아키텍처를 선택하세요",
   "message.iso.desc": "데이터 또는 OS 부팅 가능 미디어를 포함한 디스크 이미지",
   "message.kubeconfig.cluster.not.available": "현재 쿠버네티스 클러스터 kubeconfig를 사용할 수 없습니다.",
-  "message.kubernetes.cluster.delete": "클러스터를 삭제할 것인지 확인하십시오.",
+  "message.kubernetes.cluster.delete": "클러스터를 삭제하시겠습니까? CSI를 사용하는 중지된 클러스터는 먼저 시작하세요. 제어 노드에서 볼륨 회수 정책을 확인할 수 없으면 삭제가 중단됩니다. Delete 정책의 볼륨은 삭제 대상입니다.",
   "message.kubernetes.cluster.scale": "원하는 클러스터 구성을 선택하십시오.",
   "message.kubernetes.cluster.start": "클러스터를 시작할 것인지 확인하십시오.",
   "message.kubernetes.cluster.stop": "클러스터를 중지 할 것인지 확인하십시오.",
