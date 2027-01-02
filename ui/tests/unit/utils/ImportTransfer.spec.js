@@ -82,3 +82,9 @@ test.each([v2k, n2k])('keeps measured zero distinct from stale and missing rates
   expect(liveTransferRate({ ...sample, workspacestatus: 'Failed' }, 91000)).toBeNull()
   expect(liveTransferRate({ ...sample, transferbytespersecond: null }, 91000)).toBeNull()
 })
+
+test('labels preparation, failure and cancellation without exposing raw markers', () => {
+  expect(transferStage({ ...n2k, migrationstep: 'Phase1_In_Progress' })).toBe('label.import.transfer.preparing')
+  expect(transferStage({ ...n2k, migrationstep: 'phase1_failed', workspacestatus: 'Failed' })).toBe('label.import.transfer.phase1Failed')
+  expect(transferStage({ ...n2k, migrationstep: 'run-phase2', workspacestatus: 'Cancelled' })).toBe('label.import.workspace.status.Cancelled')
+})

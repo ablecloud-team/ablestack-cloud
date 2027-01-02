@@ -1608,6 +1608,8 @@
   "label.import.workspace.operation.manage-vm": "Manage instance",
   "label.import.workspace.operation.unmanage-vm": "Unmanage instance",
   "label.import.workspace.operation.unmanage-volume": "Unmanage volume",
+  "label.import.transfer.preparing": "Preparing migration",
+  "label.import.transfer.phase1Failed": "Phase 1 failed",
   "label.import.transfer.preflight": "Preflight",
   "label.import.transfer.baseSnapshot": "Base snapshot",
   "label.import.transfer.logical": "Logical {percent}%",

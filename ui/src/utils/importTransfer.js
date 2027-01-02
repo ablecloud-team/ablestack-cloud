@@ -23,6 +23,9 @@ export function isImportTransfer (task) {
 }
 
 const steps = {
+  init: 'preparing',
+  phase1_in_progress: 'preparing',
+  phase1_failed: 'phase1Failed',
   preflight: 'preflight',
   base_snap: 'baseSnapshot',
   snapshot_base: 'baseSnapshot',
@@ -66,7 +69,7 @@ const steps = {
 
 export function transferStage (task) {
   const status = task.workspacestatus
-  if (status === 'Completed' || status === 'Waiting' || status === 'Queued') {
+  if (status === 'Completed' || status === 'Waiting' || status === 'Queued' || status === 'Cancelled') {
     return 'label.import.workspace.status.' + status
   }
   const step = (task.migrationstep || '').toLowerCase().replace(/-/g, '_')

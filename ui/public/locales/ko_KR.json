@@ -1562,6 +1562,8 @@
   "label.import.workspace.operation.manage-vm": "관리 지정",
   "label.import.workspace.operation.unmanage-vm": "관리 해제",
   "label.import.workspace.operation.unmanage-volume": "볼륨 관리 해제",
+  "label.import.transfer.preparing": "이관 준비",
+  "label.import.transfer.phase1Failed": "1단계 이관 실패",
   "label.import.transfer.preflight": "사전 점검",
   "label.import.transfer.baseSnapshot": "기본 스냅샷",
   "label.import.transfer.logical": "논리 {percent}%",
