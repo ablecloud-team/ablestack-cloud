@@ -62,6 +62,8 @@ final class ImportTaskDisplay {
         }
         response.setDisplayStep(resolveN2KCutoverDisplayStep(task,
                 StringUtils.defaultIfBlank(payload.get("displaystep"), response.getDisplayStep())));
+        response.setTransferPhase(payload.get("transferphase"));
+        response.setTransferAverageBytesPerSecond(parseLong(payload.get("transferaveragebytespersecond")));
         response.setTransferBytes(parseLong(payload.get("transferbytes")));
         response.setTransferBytesPerSecond(parseLong(payload.get("transferbytespersecond")));
         response.setTransferSampledMs(parseLong(payload.get("transfersampledms")));

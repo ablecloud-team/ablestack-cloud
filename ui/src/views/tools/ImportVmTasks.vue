@@ -42,8 +42,9 @@
           :show-tooltip="false"
           display-text />
         <template v-else-if="column.key === 'progress' && isImportTransfer(record) && record.workspacestatus !== 'Completed'">
-          <a-tooltip v-if="hasTransferSample(record) && record.workspacestatus === 'Running' && transferStage(record) === 'label.import.transfer.base'" :title="transferHint(record)">
+          <a-tooltip v-if="showTransfer(record)" :title="transferHint(record)">
             <span tabindex="0" class="import-meter">
+              <small v-if="record.transferaveragebytespersecond != null">{{ $t(sampleStage(record)) }} · {{ $t('label.import.transfer.average') }}</small>
               <span>{{ formatBytes(record.transferbytes) }} · {{ rateText(record) }}</span>
               <small v-if="confirmedBaseCopy(record)">{{ $t('label.import.transfer.logical', { percent: confirmedBaseCopy(record).percent }) }}</small>
             </span>
@@ -227,7 +228,7 @@
         <a-descriptions-item :label="$t('label.created')">{{ $toLocaleDate(selectedTask.created) }}</a-descriptions-item>
       </a-descriptions>
       <a-descriptions v-else-if="selectedTask" size="small" bordered :column="1">
-        <a-descriptions-item v-if="hasTransferSample(selectedTask)" :label="$t('label.import.transfer.base')">{{ transferHint(selectedTask) }}</a-descriptions-item>
+        <a-descriptions-item v-if="hasTransferSample(selectedTask)" :label="$t(sampleStage(selectedTask))">{{ transferHint(selectedTask) }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.name')">{{ selectedTask.displayname || selectedTask.sourcevmname }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.migration.tool')">{{ getMigrationToolLabel(selectedTask.migrationtool) }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.source.provider')">{{ getSourceProviderLabel(selectedTask.sourceprovider) }}</a-descriptions-item>
@@ -387,7 +388,7 @@
 </template>
 
 <script>
-import { confirmedBaseCopy, hasTransferSample, liveTransferRate, isImportTransfer, transferStage, transferProgress } from '@/utils/importTransfer'
+import { confirmedBaseCopy, hasTransferSample, liveTransferRate, isImportTransfer, sampleStage, showTransfer, transferStage, transferProgress } from '@/utils/importTransfer'
 import scrollActivity, { tableScrollSelector } from '@/utils/scrollActivity'
 import { getAPI, postAPI } from '@/api'
 import { Empty } from 'ant-design-vue'
@@ -639,13 +640,14 @@ export default {
     isImportTransfer,
     transferProgress,
     hasTransferSample,
-    transferStage,
+    sampleStage,
+    showTransfer,
     rateText (record) {
-      const rate = liveTransferRate(record, this.sampleClock)
+      const rate = record.transferaveragebytespersecond ?? liveTransferRate(record, this.sampleClock)
       return rate === null ? '—' : (rate / 1048576).toFixed(2) + ' MiB/s'
     },
     transferHint (record) {
-      return this.$t('message.import.transfer.sample', { bytes: record.transferbytes, time: new Date(record.transfersampledms).toLocaleTimeString() })
+      return this.$t('message.import.transfer.sample', { phase: this.$t(sampleStage(record)), bytes: record.transferbytes, speed: this.rateText(record), time: new Date(record.transfersampledms).toLocaleTimeString() })
     },
     logicalCopyHint (record) {
       const copy = confirmedBaseCopy(record)

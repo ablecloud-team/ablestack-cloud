@@ -36,8 +36,10 @@ public class LibvirtAblestackV2KStatusCommandWrapperTest {
     public void transferBytesAreIndependentOfLogicalProgress() throws Exception {
         var result = statusWithRegistrationCheckpoint("target-vm");
         var sample = com.google.gson.JsonParser.parseString("{\"transfer\":{\"bytes\":8589934592,"
-                + "\"bytespersecond\":0,\"sampledms\":1798897000000},\"sync_progress\":{\"done_bytes\":123}}").getAsJsonObject();
+                + "\"phase\":\"final\",\"average\":2048,\"bytespersecond\":0,\"sampledms\":1798897000000},\"sync_progress\":{\"done_bytes\":123}}").getAsJsonObject();
         ReflectionTestUtils.invokeMethod(new LibvirtAblestackV2KStatusCommandWrapper(), "applyStructuredProgress", result, sample);
+        Assert.assertEquals("final", result.getTransferPhase());
+        Assert.assertEquals(Long.valueOf(2048), result.getTransferAverageBytesPerSecond());
         Assert.assertEquals(Long.valueOf(8589934592L), result.getTransferBytes());
         Assert.assertEquals(Long.valueOf(0), result.getTransferBytesPerSecond());
         Assert.assertEquals(Long.valueOf(123), result.getSyncDoneBytes());

@@ -1064,7 +1064,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                 StringUtils.trimToNull(status.getSyncPhysical()), ImportTaskDisplay.normalizeDisplayStep(status.getDisplayStep(), status.getMigrationStep()),
                 StringUtils.trimToNull(status.getSyncProgressLabel()), status.getSyncDoneBytes(), status.getSyncTotalBytes(), status.getSyncPercent(),
                 status.getSyncCumulativeDoneBytes(), status.getSyncCumulativeKnownBytes(), status.getSyncCumulativePercent())
-                .withTransfer(status.getTransferBytes(), status.getTransferBytesPerSecond(), status.getTransferSampledMs());
+                .withTransfer(status.getTransferBytes(), status.getTransferBytesPerSecond(), status.getTransferSampledMs(),
+                        status.getTransferPhase(), status.getTransferAverageBytesPerSecond());
     }
 
     private ImportVmTaskStatus normalizeN2KStatus(AblestackN2KStatusAnswer status) {
@@ -1073,7 +1074,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                 StringUtils.trimToNull(status.getSyncPhysical()), ImportTaskDisplay.normalizeDisplayStep(status.getDisplayStep(), status.getMigrationStep()),
                 StringUtils.trimToNull(status.getSyncProgressLabel()), status.getSyncDoneBytes(), status.getSyncTotalBytes(), status.getSyncPercent(),
                 status.getSyncCumulativeDoneBytes(), status.getSyncCumulativeKnownBytes(), status.getSyncCumulativePercent())
-                .withTransfer(status.getTransferBytes(), status.getTransferBytesPerSecond(), status.getTransferSampledMs());
+                .withTransfer(status.getTransferBytes(), status.getTransferBytesPerSecond(), status.getTransferSampledMs(),
+                        status.getTransferPhase(), status.getTransferAverageBytesPerSecond());
     }
 
     private ImportVmTaskStatus normalizeN2KStatusForTask(ImportVMTaskVO task, AblestackN2KStatusAnswer status) {
@@ -1090,7 +1092,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                     "Migration Completed", normalizedStatus.getSyncProgressLabel(), normalizedStatus.getSyncDoneBytes(), normalizedStatus.getSyncTotalBytes(),
                     normalizedStatus.getSyncPercent(), normalizedStatus.getSyncCumulativeDoneBytes(), normalizedStatus.getSyncCumulativeKnownBytes(),
                     normalizedStatus.getSyncCumulativePercent())
-                    .withTransfer(normalizedStatus.getTransferBytes(), null, normalizedStatus.getTransferSampledMs());
+                    .withTransfer(normalizedStatus.getTransferBytes(), null, normalizedStatus.getTransferSampledMs(),
+                            normalizedStatus.getTransferPhase(), normalizedStatus.getTransferAverageBytesPerSecond());
         }
         if (ImportVmTask.V2KStep.Phase2_In_Progress.name().equals(v2kStep)) {
             return new ImportVmTaskStatus(ImportVmTask.MigrationPhase.Phase2.getValue(),
@@ -1099,7 +1102,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                     ImportTaskDisplay.resolveN2KCutoverDisplayStep(task, normalizedStatus.getDisplayStep()), normalizedStatus.getSyncProgressLabel(),
                     normalizedStatus.getSyncDoneBytes(), normalizedStatus.getSyncTotalBytes(), normalizedStatus.getSyncPercent(),
                     normalizedStatus.getSyncCumulativeDoneBytes(), normalizedStatus.getSyncCumulativeKnownBytes(), normalizedStatus.getSyncCumulativePercent())
-                    .withTransfer(normalizedStatus.getTransferBytes(), null, normalizedStatus.getTransferSampledMs());
+                    .withTransfer(normalizedStatus.getTransferBytes(), normalizedStatus.getTransferBytesPerSecond(), normalizedStatus.getTransferSampledMs(),
+                            normalizedStatus.getTransferPhase(), normalizedStatus.getTransferAverageBytesPerSecond());
         }
         if (ImportVmTask.V2KStep.Phase2_Completed.name().equals(v2kStep)) {
             return new ImportVmTaskStatus(ImportVmTask.MigrationPhase.Phase2.getValue(),
@@ -1109,7 +1113,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
                     normalizedStatus.getSyncProgressLabel(), normalizedStatus.getSyncDoneBytes(), normalizedStatus.getSyncTotalBytes(),
                     normalizedStatus.getSyncPercent(), normalizedStatus.getSyncCumulativeDoneBytes(), normalizedStatus.getSyncCumulativeKnownBytes(),
                     normalizedStatus.getSyncCumulativePercent())
-                    .withTransfer(normalizedStatus.getTransferBytes(), null, normalizedStatus.getTransferSampledMs());
+                    .withTransfer(normalizedStatus.getTransferBytes(), null, normalizedStatus.getTransferSampledMs(),
+                            normalizedStatus.getTransferPhase(), normalizedStatus.getTransferAverageBytesPerSecond());
         }
         return normalizedStatus;
     }
@@ -1187,6 +1192,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
         payload.put("workdir", status.getWorkdir());
         payload.put("syncphysical", status.getSyncPhysical());
         payload.put("displaystep", status.getDisplayStep());
+        payload.put("transferphase", status.getTransferPhase());
+        payload.put("transferaveragebytespersecond", status.getTransferAverageBytesPerSecond() == null ? null : String.valueOf(status.getTransferAverageBytesPerSecond()));
         payload.put("transferbytes", status.getTransferBytes() == null ? null : String.valueOf(status.getTransferBytes()));
         payload.put("transferbytespersecond", status.getTransferBytesPerSecond() == null ? null : String.valueOf(status.getTransferBytesPerSecond()));
         payload.put("transfersampledms", status.getTransferSampledMs() == null ? null : String.valueOf(status.getTransferSampledMs()));
@@ -1205,6 +1212,8 @@ public class ImportVmTasksManagerImpl implements ImportVmTasksManager {
             return;
         }
         response.setDisplayStep(StringUtils.defaultIfBlank(status.getDisplayStep(), ImportTaskDisplay.normalizeDisplayStep(status.getMigrationStep(), status.getMigrationStep())));
+        response.setTransferPhase(status.getTransferPhase());
+        response.setTransferAverageBytesPerSecond(status.getTransferAverageBytesPerSecond());
         response.setTransferBytes(status.getTransferBytes());
         response.setTransferBytesPerSecond(status.getTransferBytesPerSecond());
         response.setTransferSampledMs(status.getTransferSampledMs());

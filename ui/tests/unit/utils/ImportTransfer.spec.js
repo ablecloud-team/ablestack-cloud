@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { liveTransferRate, confirmedBaseCopy, isImportTransfer, transferProgress, transferStage } from '@/utils/importTransfer'
+import { showTransfer, liveTransferRate, confirmedBaseCopy, isImportTransfer, transferProgress, transferStage } from '@/utils/importTransfer'
 
 const v2k = { operation: 'vmware', migrationtool: 'ablestack_v2k', workspacestatus: 'Running', migrationstep: 'BASE_SYNC', syncprogresslabel: 'base' }
 const n2k = { operation: 'nutanix', migrationtool: 'ablestack_n2k', workspacestatus: 'Running', migrationstep: 'sync-base' }
@@ -94,4 +94,13 @@ test('uses the active N2K patch stage until the round is committed', () => {
   expect(transferStage(active)).toBe('label.import.transfer.final')
   expect(transferStage({ ...active, syncprogresslabel: 'final' })).toBe('label.import.transfer.cutover')
   expect(transferStage({ ...active, displaystep: 'Incr Sync', syncprogresslabel: null })).toBe('label.import.transfer.incremental')
+})
+
+test.each([v2k, n2k])('keeps patch rates and completed round averages separate', task => {
+  const sample = { ...task, currentphase: 'phase2', migrationstep: 'FINAL_SYNC', transferphase: 'final', transferbytes: 512, transfersampledms: 90000, transferbytespersecond: 256 }
+  expect(liveTransferRate(sample, 92000)).toBe(256)
+  expect(showTransfer({ ...sample, transferphase: 'base' })).toBe(false)
+  expect(showTransfer({ ...sample, transferphase: 'incr', transferaveragebytespersecond: 5 })).toBe(false)
+  expect(liveTransferRate({ ...sample, transferaveragebytespersecond: 10 }, 92000)).toBeNull()
+  expect(showTransfer({ ...sample, transferphase: 'incr', transferaveragebytespersecond: 0, workspacestatus: 'Waiting' })).toBe(true)
 })

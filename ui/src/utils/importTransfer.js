@@ -83,6 +83,7 @@ export function transferStage (task) {
   // N2K keeps the phase marker during patch rounds. Use the active worker
   // step only until its matching committed-byte label catches up.
   if (task.migrationtool === 'ablestack_n2k' && status === 'Running' && step === 'phase2_in_progress') {
+    if (observed === 'incr sync' && task.transferphase === 'incr' && task.transferaveragebytespersecond == null) return 'label.import.transfer.incremental'
     if (observed === 'final sync' && task.syncprogresslabel !== 'final') return 'label.import.transfer.final'
     if (observed === 'incr sync' && task.syncprogresslabel !== 'incr') return 'label.import.transfer.incremental'
   }
@@ -121,8 +122,24 @@ export function hasTransferSample (task) {
     Number.isSafeInteger(task.transfersampledms) && task.transfersampledms > 0
 }
 
+export function sampleStage (task) {
+  if (task.transferphase === 'incr') return 'label.import.transfer.incremental'
+  if (task.transferphase === 'final') return 'label.import.transfer.final'
+  return 'label.import.transfer.base'
+}
+
+export function showTransfer (task) {
+  if (!hasTransferSample(task)) return false
+  const patch = ['incr', 'final'].includes(task.transferphase)
+  if (patch && Number.isSafeInteger(task.transferaveragebytespersecond)) {
+    return ['Waiting', 'Running'].includes(task.workspacestatus) &&
+      !(task.transferphase === 'incr' && transferStage(task) === 'label.import.transfer.final')
+  }
+  return task.workspacestatus === 'Running' && sampleStage(task) === transferStage(task)
+}
+
 export function liveTransferRate (task, now) {
-  if (!hasTransferSample(task) || task.workspacestatus !== 'Running' || transferStage(task) !== 'label.import.transfer.base') return null
+  if (!showTransfer(task) || task.workspacestatus !== 'Running' || Number.isSafeInteger(task.transferaveragebytespersecond)) return null
   const age = now - task.transfersampledms
   if (age < -2000 || age > 10000 || !Number.isSafeInteger(task.transferbytespersecond) || task.transferbytespersecond < 0) return null
   return task.transferbytespersecond

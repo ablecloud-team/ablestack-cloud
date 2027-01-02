@@ -134,6 +134,8 @@ public class LibvirtAblestackN2KStatusCommandWrapper extends CommandWrapper<Able
         answer.setDisplayStep(StringUtils.defaultIfBlank(getString(status, "display_step"), answer.getMigrationStep()));
         JsonObject transfer = getObject(status, "transfer");
         if (transfer != null) {
+            answer.setTransferPhase(getString(transfer, "phase"));
+            answer.setTransferAverageBytesPerSecond(getLong(transfer, "average"));
             answer.setTransferBytes(getLong(transfer, "bytes"));
             answer.setTransferBytesPerSecond(getLong(transfer, "bytespersecond"));
             answer.setTransferSampledMs(getLong(transfer, "sampledms"));

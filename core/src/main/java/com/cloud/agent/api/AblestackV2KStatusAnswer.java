@@ -40,6 +40,8 @@ public class AblestackV2KStatusAnswer extends Answer {
     private Long transferBytesPerSecond;
 
     private Long transferSampledMs;
+    private String transferPhase;
+    private Long transferAverageBytesPerSecond;
 
     public AblestackV2KStatusAnswer(Command command, boolean success, String details) {
         super(command, success, details);
@@ -196,5 +198,21 @@ public class AblestackV2KStatusAnswer extends Answer {
 
     public void setTransferSampledMs(Long value) {
         transferSampledMs = value;
+    }
+
+    public String getTransferPhase() {
+        return transferPhase;
+    }
+
+    public void setTransferPhase(String value) {
+        transferPhase = value;
+    }
+
+    public Long getTransferAverageBytesPerSecond() {
+        return transferAverageBytesPerSecond;
+    }
+
+    public void setTransferAverageBytesPerSecond(Long value) {
+        transferAverageBytesPerSecond = value;
     }
 }
