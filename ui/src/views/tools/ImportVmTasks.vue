@@ -42,7 +42,13 @@
           :show-tooltip="false"
           display-text />
         <template v-else-if="column.key === 'progress' && isImportTransfer(record) && record.workspacestatus !== 'Completed'">
-          <a-tooltip v-if="record.workspacestatus === 'Running'" :title="logicalCopyHint(record)">
+          <a-tooltip v-if="hasTransferSample(record) && record.workspacestatus === 'Running' && transferStage(record) === 'label.import.transfer.base'" :title="transferHint(record)">
+            <span tabindex="0" class="import-meter">
+              <span>{{ formatBytes(record.transferbytes) }} · {{ rateText(record) }}</span>
+              <small v-if="confirmedBaseCopy(record)">{{ $t('label.import.transfer.logical', { percent: confirmedBaseCopy(record).percent }) }}</small>
+            </span>
+          </a-tooltip>
+          <a-tooltip v-else-if="record.workspacestatus === 'Running'" :title="logicalCopyHint(record)">
             <span v-if="confirmedBaseCopy(record)" tabindex="0">
               {{ $t('label.import.transfer.logical', { percent: confirmedBaseCopy(record).percent }) }}
             </span>
@@ -221,6 +227,7 @@
         <a-descriptions-item :label="$t('label.created')">{{ $toLocaleDate(selectedTask.created) }}</a-descriptions-item>
       </a-descriptions>
       <a-descriptions v-else-if="selectedTask" size="small" bordered :column="1">
+        <a-descriptions-item v-if="hasTransferSample(selectedTask)" :label="$t('label.import.transfer.base')">{{ transferHint(selectedTask) }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.name')">{{ selectedTask.displayname || selectedTask.sourcevmname }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.migration.tool')">{{ getMigrationToolLabel(selectedTask.migrationtool) }}</a-descriptions-item>
         <a-descriptions-item :label="$t('label.source.provider')">{{ getSourceProviderLabel(selectedTask.sourceprovider) }}</a-descriptions-item>
@@ -380,7 +387,7 @@
 </template>
 
 <script>
-import { confirmedBaseCopy, isImportTransfer, transferStage, transferProgress } from '@/utils/importTransfer'
+import { confirmedBaseCopy, hasTransferSample, liveTransferRate, isImportTransfer, transferStage, transferProgress } from '@/utils/importTransfer'
 import scrollActivity, { tableScrollSelector } from '@/utils/scrollActivity'
 import { getAPI, postAPI } from '@/api'
 import { Empty } from 'ant-design-vue'
@@ -529,6 +536,7 @@ export default {
       }
     ]
     return {
+      sampleClock: Date.now(),
       selectedRowKeys: [],
       eventRequest: 0,
       columns,
@@ -555,6 +563,12 @@ export default {
       actionTask: null,
       selectedAction: null
     }
+  },
+  mounted () {
+    if (this.workspace) this.sampleTimer = setInterval(() => { this.sampleClock = Date.now() }, 1000)
+  },
+  beforeUnmount () {
+    clearInterval(this.sampleTimer)
   },
   computed: {
     tableScrollSelector () { return tableScrollSelector },
@@ -595,7 +609,7 @@ export default {
         ['label.destination', 'targetvmname', 176],
         ['label.state', 'state', 109],
         ['label.currentstep', 'step', 172],
-        ['label.progress', 'progress', 115],
+        ['label.progress', 'progress', this.tasks?.some(hasTransferSample) ? 185 : 115],
         ['label.created', 'created', 145]
       ].map(([label, key, width]) => {
         const order = this.sortKey === key ? this.sortOrder : null
@@ -624,6 +638,15 @@ export default {
     confirmedBaseCopy,
     isImportTransfer,
     transferProgress,
+    hasTransferSample,
+    transferStage,
+    rateText (record) {
+      const rate = liveTransferRate(record, this.sampleClock)
+      return rate === null ? '—' : (rate / 1048576).toFixed(2) + ' MiB/s'
+    },
+    transferHint (record) {
+      return this.$t('message.import.transfer.sample', { bytes: record.transferbytes, time: new Date(record.transfersampledms).toLocaleTimeString() })
+    },
     logicalCopyHint (record) {
       const copy = confirmedBaseCopy(record)
       if (!copy) return this.$t('message.import.transfer.unmeasured')
@@ -1416,6 +1439,12 @@ export default {
 </style>
 
 <style scoped>
+.import-meter {
+  display: inline-flex;
+  flex-direction: column;
+  font-variant-numeric: tabular-nums;
+}
+
 .workspace-task-overlays {
   display: contents;
 }

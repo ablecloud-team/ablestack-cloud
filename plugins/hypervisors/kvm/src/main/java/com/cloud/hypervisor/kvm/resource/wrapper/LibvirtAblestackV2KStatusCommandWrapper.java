@@ -169,6 +169,12 @@ public class LibvirtAblestackV2KStatusCommandWrapper extends CommandWrapper<Able
 
     private void applyStructuredProgress(AblestackV2KStatusAnswer answer, JsonObject status) {
         answer.setDisplayStep(StringUtils.defaultIfBlank(getString(status, "display_step"), getString(status, "step")));
+        JsonObject transfer = getObject(status, "transfer");
+        if (transfer != null) {
+            answer.setTransferBytes(getLong(transfer, "bytes"));
+            answer.setTransferBytesPerSecond(getLong(transfer, "bytespersecond"));
+            answer.setTransferSampledMs(getLong(transfer, "sampledms"));
+        }
         JsonObject syncProgress = getObject(status, "sync_progress");
         if (syncProgress != null) {
             answer.setSyncProgressLabel(getString(syncProgress, "mode"));

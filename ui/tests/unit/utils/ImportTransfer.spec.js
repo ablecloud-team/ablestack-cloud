@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { confirmedBaseCopy, isImportTransfer, transferProgress, transferStage } from '@/utils/importTransfer'
+import { liveTransferRate, confirmedBaseCopy, isImportTransfer, transferProgress, transferStage } from '@/utils/importTransfer'
 
 const v2k = { operation: 'vmware', migrationtool: 'ablestack_v2k', workspacestatus: 'Running', migrationstep: 'BASE_SYNC', syncprogresslabel: 'base' }
 const n2k = { operation: 'nutanix', migrationtool: 'ablestack_n2k', workspacestatus: 'Running', migrationstep: 'sync-base' }
@@ -73,4 +73,12 @@ test.each([v2k, n2k])('uses the new logical counter instead of allocated bytes',
   const sample = { ...task, syncprogresslabel: 'base-logical', syncdonebytes: 16, synctotalbytes: 72, syncpercent: 89 }
   expect(confirmedBaseCopy(sample).percent).toBe(22)
   expect(transferStage({ ...task, currentphase: 'phase2', displaystep: 'guest_address_pending' })).toBe('label.import.transfer.addressPending')
+})
+
+test.each([v2k, n2k])('keeps measured zero distinct from stale and missing rates', task => {
+  const sample = { ...task, transferbytes: 4096, transferbytespersecond: 0, transfersampledms: 90000 }
+  expect(liveTransferRate(sample, 91000)).toBe(0)
+  expect(liveTransferRate(sample, 101000)).toBeNull()
+  expect(liveTransferRate({ ...sample, workspacestatus: 'Failed' }, 91000)).toBeNull()
+  expect(liveTransferRate({ ...sample, transferbytespersecond: null }, 91000)).toBeNull()
 })

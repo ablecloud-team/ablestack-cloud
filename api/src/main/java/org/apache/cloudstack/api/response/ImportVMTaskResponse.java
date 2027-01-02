@@ -188,6 +188,18 @@ public class ImportVMTaskResponse extends BaseResponse {
     @Param(description = "the cumulative sync percent from base sync through the current sync step")
     private Integer syncCumulativePercent;
 
+    @SerializedName("transferbytes")
+    @Param(description = "the acknowledged base copy bytes across the latest disk attempts")
+    private Long transferBytes;
+
+    @SerializedName("transferbytespersecond")
+    @Param(description = "the rolling write bytes per second for active base copies")
+    private Long transferBytesPerSecond;
+
+    @SerializedName("transfersampledms")
+    @Param(description = "the worker sample time in milliseconds since the Unix epoch")
+    private Long transferSampledMs;
+
     @SerializedName("workdir")
     @Param(description = "the current WORKDIR from ablestack-v2k status")
     private String workdir;
@@ -610,4 +622,28 @@ public class ImportVMTaskResponse extends BaseResponse {
     public void setWorkspaceSourceHost(String workspaceSourceHost) { this.workspaceSourceHost = workspaceSourceHost; }
     public void setWorkspaceTargetHost(String workspaceTargetHost) { this.workspaceTargetHost = workspaceTargetHost; }
     public void setResultResourceId(String resultResourceId) { this.resultResourceId = resultResourceId; }
+
+    public Long getTransferBytes() {
+        return transferBytes;
+    }
+
+    public void setTransferBytes(Long value) {
+        transferBytes = value;
+    }
+
+    public Long getTransferBytesPerSecond() {
+        return transferBytesPerSecond;
+    }
+
+    public void setTransferBytesPerSecond(Long value) {
+        transferBytesPerSecond = value;
+    }
+
+    public Long getTransferSampledMs() {
+        return transferSampledMs;
+    }
+
+    public void setTransferSampledMs(Long value) {
+        transferSampledMs = value;
+    }
 }

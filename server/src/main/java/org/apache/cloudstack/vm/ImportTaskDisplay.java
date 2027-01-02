@@ -62,6 +62,9 @@ final class ImportTaskDisplay {
         }
         response.setDisplayStep(resolveN2KCutoverDisplayStep(task,
                 StringUtils.defaultIfBlank(payload.get("displaystep"), response.getDisplayStep())));
+        response.setTransferBytes(parseLong(payload.get("transferbytes")));
+        response.setTransferBytesPerSecond(parseLong(payload.get("transferbytespersecond")));
+        response.setTransferSampledMs(parseLong(payload.get("transfersampledms")));
         response.setSyncProgressLabel(payload.get("syncprogresslabel"));
         response.setSyncDoneBytes(parseLong(payload.get("syncdonebytes")));
         response.setSyncTotalBytes(parseLong(payload.get("synctotalbytes")));
@@ -148,6 +151,9 @@ final class ImportTaskDisplay {
         }
         if (normalized.contains("final") && (normalized.contains("snap") || normalized.contains("recovery-point"))) {
             return "Final Snap";
+        }
+        if (StringUtils.equalsAny(normalized, "shutdown_source", "winpe", "winpe_done")) {
+            return normalized;
         }
         if (normalized.contains("shutdown")) {
             return "Guest Shutdown";

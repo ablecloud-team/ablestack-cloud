@@ -31,6 +31,9 @@ public class ImportVmTaskStatus {
     private final Long syncCumulativeDoneBytes;
     private final Long syncCumulativeKnownBytes;
     private final Integer syncCumulativePercent;
+    private Long transferBytes;
+    private Long transferBytesPerSecond;
+    private Long transferSampledMs;
 
     public ImportVmTaskStatus(String currentPhase, String migrationState, String migrationStep, String workdir, String syncPhysical) {
         this(currentPhase, migrationState, migrationStep, workdir, syncPhysical, null, null, null, null, null, null, null, null);
@@ -104,5 +107,26 @@ public class ImportVmTaskStatus {
 
     public Integer getSyncCumulativePercent() {
         return syncCumulativePercent;
+    }
+
+    public ImportVmTaskStatus withTransfer(Long bytes, Long bytesPerSecond, Long sampledMs) {
+        if (bytes != null && bytes >= 0 && sampledMs != null && sampledMs > 0) {
+            transferBytes = bytes;
+            transferBytesPerSecond = bytesPerSecond != null && bytesPerSecond >= 0 ? bytesPerSecond : null;
+            transferSampledMs = sampledMs;
+        }
+        return this;
+    }
+
+    public Long getTransferBytes() {
+        return transferBytes;
+    }
+
+    public Long getTransferBytesPerSecond() {
+        return transferBytesPerSecond;
+    }
+
+    public Long getTransferSampledMs() {
+        return transferSampledMs;
     }
 }

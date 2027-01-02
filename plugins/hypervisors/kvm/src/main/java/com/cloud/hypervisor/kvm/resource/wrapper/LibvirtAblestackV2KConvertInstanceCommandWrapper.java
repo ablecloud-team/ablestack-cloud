@@ -203,6 +203,7 @@ public class LibvirtAblestackV2KConvertInstanceCommandWrapper extends CommandWra
                 Files.writeString(certificate, cmd.getCloudCaCertificate(), StandardCharsets.US_ASCII);
                 environment.put("V2K_CLOUD_CA_FILE", certificate.toString());
             }
+            environment.put("MIGRATION_MEASURE_WRITES", "1");
             if (StringUtils.contains(cmd.getCloudNicSelectionJson(), "\"targetmac\"")) {
                 if (!java.nio.file.Files.isRegularFile(java.nio.file.Paths.get(
                         "/usr/local/lib/ablestack-qemu-exec-tools/v2k/guest_configuration_macs.py"))) {

@@ -106,3 +106,15 @@ export function confirmedBaseCopy (task) {
   if (!Number.isSafeInteger(done) || !Number.isSafeInteger(total) || done <= 0 || done >= total) return null
   return { done, total, percent: Math.floor(100 * done / total) }
 }
+
+export function hasTransferSample (task) {
+  return isImportTransfer(task) && Number.isSafeInteger(task.transferbytes) && task.transferbytes >= 0 &&
+    Number.isSafeInteger(task.transfersampledms) && task.transfersampledms > 0
+}
+
+export function liveTransferRate (task, now) {
+  if (!hasTransferSample(task) || task.workspacestatus !== 'Running' || transferStage(task) !== 'label.import.transfer.base') return null
+  const age = now - task.transfersampledms
+  if (age < -2000 || age > 10000 || !Number.isSafeInteger(task.transferbytespersecond) || task.transferbytespersecond < 0) return null
+  return task.transferbytespersecond
+}
