@@ -104,4 +104,43 @@ public class MigrationWindowsNetworkPolicyTest {
         p.remove("hash");p.addProperty("hash", MigrationDiskControllerPolicy.hash(p));
         assertEquals(1, MigrationGuestConfigurationPolicy.parse(MigrationDiskControllerPolicy.canonical(p)).get("version").getAsInt());
     }
+
+    @Test public void acceptsBoundReplacementAndExplicitDhcpWithoutLease() throws Exception {
+        var f = fixture();
+        var plan = f.getAsJsonObject("plan");
+        var report = f.getAsJsonObject("report");
+        var binding = f.getAsJsonObject("binding");
+        var network = plan.getAsJsonObject("network");
+        var want = network.getAsJsonArray("interfaces").get(0).getAsJsonObject();
+        var found = report.getAsJsonObject("network").getAsJsonArray("interfaces").get(0).getAsJsonObject();
+        var observed = found.getAsJsonObject("observed");
+        String replacement = "02:00:00:00:00:01";
+        want.addProperty("target_mac", replacement);
+        found.addProperty("target_mac", replacement);
+        binding.getAsJsonArray("nics").get(0).getAsJsonObject().addProperty("mac", replacement);
+        for (var nic : List.of(want, found, observed.getAsJsonObject("intent"))) {
+            nic.getAsJsonObject("ipv4").addProperty("dhcp", true);
+            nic.getAsJsonObject("ipv4").add("addresses", new com.google.gson.JsonArray());
+            nic.add("default_routes", new com.google.gson.JsonArray());
+            nic.getAsJsonObject("dns").addProperty("mode", "dhcp");
+            nic.getAsJsonObject("dns").add("servers", new com.google.gson.JsonArray());
+        }
+        observed.add("dns_servers", new com.google.gson.JsonArray());
+        observed.add("routes", new com.google.gson.JsonArray());
+        var address = observed.getAsJsonArray("addresses").get(0).getAsJsonObject();
+        address.addProperty("address", "169.254.1.2");
+        address.addProperty("origin", "WellKnown");
+        MigrationWindowsNetworkPolicy.validate(network);
+        try {
+            MigrationWindowsNetworkPolicy.verifyReport(plan, report, binding);
+            fail("Missing lease observation");
+        } catch (IllegalArgumentException expected) {}
+        observed.addProperty("dhcp_lease", "NO_LEASE");
+        MigrationWindowsNetworkPolicy.verifyReport(plan, report, binding);
+        address.addProperty("origin", "Manual");
+        try {
+            MigrationWindowsNetworkPolicy.verifyReport(plan, report, binding);
+            fail("Manual address accepted as DHCP");
+        } catch (IllegalArgumentException expected) {}
+    }
 }

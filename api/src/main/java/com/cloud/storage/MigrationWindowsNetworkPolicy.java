@@ -78,6 +78,7 @@ public final class MigrationWindowsNetworkPolicy {
                 && integer(network, "version", 1, 1) == 1);
         var nics = network.getAsJsonArray("interfaces");
         require(nics.size() >= 1 && nics.size() <= 8);
+        Set<String> targets = new HashSet<>();
         Set<String> macs = new HashSet<>(), guids = new HashSet<>(), pnps = new HashSet<>();
         Set<Long> addresses = new HashSet<>();
         int defaults = 0;
@@ -87,7 +88,7 @@ public final class MigrationWindowsNetworkPolicy {
                     "target_mac", "target_network_uuid", "admin_enabled", "ipv4",
                     "default_routes", "interface_metric", "dns");
             String m = mac(nic.get("source_mac").getAsString());
-            require(macs.add(m) && m.equals(mac(nic.get("target_mac").getAsString())));
+            require(macs.add(m) && targets.add(mac(nic.get("target_mac").getAsString())));
             require(guids.add(UUID.fromString(nic.get("source_interface_guid").getAsString()).toString()));
             UUID.fromString(nic.get("target_network_uuid").getAsString());
             String pnp = nic.get("source_pnp_id").getAsString();
@@ -198,8 +199,10 @@ public final class MigrationWindowsNetworkPolicy {
                         && "Up".equals(observed.get("admin_status").getAsString())
                         && "Up".equals(observed.get("link_status").getAsString()));
                 var addresses = observed.getAsJsonArray("addresses");
+                boolean noLease = false;
                 if (want.getAsJsonObject("ipv4").get("dhcp").getAsBoolean()) {
                     boolean leased = false;
+                    require(addresses != null);
                     for (var a : addresses) {
                         var address = a.getAsJsonObject();
                         if ("Dhcp".equals(address.get("origin").getAsString())
@@ -207,7 +210,20 @@ public final class MigrationWindowsNetworkPolicy {
                             ip(address.get("address").getAsString()); leased = true;
                         }
                     }
-                    require(leased);
+                    // An isolated L2 can preserve DHCP intent without a DHCP server.
+                    // Never infer this from missing legacy evidence or a static address.
+                    if (!leased) {
+                        require("NO_LEASE".equals(observed.get("dhcp_lease").getAsString()));
+                        for (var a : addresses) {
+                            var address = a.getAsJsonObject();
+                            require(address.get("address").getAsString().startsWith("169.254.")
+                                    && !"Manual".equals(address.get("origin").getAsString())
+                                    && "Preferred".equals(address.get("state").getAsString()));
+                        }
+                        noLease = true;
+                    } else if (observed.has("dhcp_lease")) {
+                        require("LEASED".equals(observed.get("dhcp_lease").getAsString()));
+                    }
                 } else for (var a : want.getAsJsonObject("ipv4").getAsJsonArray("addresses")) {
                     var address = a.getAsJsonObject(); int count = 0;
                     for (var b : addresses) {
@@ -233,7 +249,7 @@ public final class MigrationWindowsNetworkPolicy {
                 var dns = want.getAsJsonObject("dns");
                 var servers = observed.getAsJsonArray("dns_servers");
                 if ("dhcp".equals(dns.get("mode").getAsString())) {
-                    require(servers.size() > 0); for (var server : servers) ip(server.getAsString());
+                    require(noLease || servers.size() > 0); for (var server : servers) ip(server.getAsString());
                 } else require(servers.equals(dns.get("servers")));
             }
         } catch (RuntimeException invalid) {

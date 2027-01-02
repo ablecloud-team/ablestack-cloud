@@ -3891,9 +3891,11 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
             String workdir = buildAblestackV2KWorkdir(sourceVMName, persistedImportTask.getCreated());
             importVmTasksManager.updateImportVMTaskV2KContext(importVMTask, destinationCluster.getId(), serviceOffering.getId(),
                     targetStoragePool.getId(), clusterName, sourceHostName, existingVcenterId, username, null, serviceOfferingDetails,
-                    buildNicSelectionMap(nicNetworkMap, nicIpAddressMap), targetStoragePlan.getTargetProfile(),
+                    buildNicSelectionMap(nicNetworkMap, nicIpAddressMap, sourceVMwareInstance, forced), targetStoragePlan.getTargetProfile(),
                     targetStoragePlan.getTargetFormat(), targetStoragePlan.getTargetStorage(), displayName,
                     workdir, importTargetContext(targetStoragePlan, guestMode, Boolean.TRUE.equals(cmd.getKeepSourceVmRunning()), cmd, owner, sourceVMwareInstance, null));
+            // The timestamp lookup returned a separate VO before the context was persisted.
+            persistedImportTask.setNicNetworkMap(((ImportVMTaskVO) importVMTask).getNicNetworkMap());
             importVmTasksManager.updateImportVMTaskV2KStep(importVMTask, ImportVmTask.V2KStep.Phase1_In_Progress);
             startVmwareInstanceToKVMUsingAblestackV2K(sourceVMName, sourceVMwareInstance, convertHost, targetStorageLocation,
                     vcenter, username, password, cmd.getSplitMode(), persistedImportTask.getCreated(), workdir, targetStoragePlan,
@@ -3949,8 +3951,9 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
         return new AblestackSourceGuestCredentials(cmd.getSourceGuestUsername(), cmd.getSourceGuestPassword(), null, null, null);
     }
 
-    private Map<String, Map<String, String>> buildNicSelectionMap(Map<String, Long> nicNetworkMap,
-                                                                  Map<String, Network.IpAddresses> nicIpAddressMap) {
+    Map<String, Map<String, String>> buildNicSelectionMap(Map<String, Long> nicNetworkMap,
+                                                                  Map<String, Network.IpAddresses> nicIpAddressMap,
+                                                                  UnmanagedInstanceTO source, boolean forced) {
         if (MapUtils.isEmpty(nicNetworkMap)) {
             return Collections.emptyMap();
         }
@@ -3965,6 +3968,24 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
             }
             // Persist the selected destination network UUID with its canonical key.
             nicSelection.put(VmDetailConstants.NETWORK, network.getUuid());
+            if (forced) {
+                UnmanagedInstanceTO.Nic nic = source.getNics().stream()
+                        .filter(candidate -> entry.getKey().equals(candidate.getNicId())).findFirst()
+                        .orElseThrow(() -> new CloudRuntimeException("Cannot map source NIC " + entry.getKey()));
+                String mac = nic.getMacAddress();
+                if (StringUtils.isNotBlank(mac) && nicDao.findByNetworkIdAndMacAddress(network.getId(), mac) != null) {
+                    try {
+                        String target = networkModel.getNextAvailableMacAddressInNetwork(network.getId());
+                        if (StringUtils.isBlank(target) || mac.equalsIgnoreCase(target)) {
+                            throw new CloudRuntimeException("Unable to allocate a distinct MAC for NIC " + entry.getKey());
+                        }
+                        nicSelection.put("sourcemac", mac);
+                        nicSelection.put("targetmac", target);
+                    } catch (InsufficientAddressCapacityException e) {
+                        throw new CloudRuntimeException("Cannot allocate a replacement MAC on " + network.getUuid(), e);
+                    }
+                }
+            }
             if (network.getGuestType() != Network.GuestType.L2 && MapUtils.isNotEmpty(nicIpAddressMap) && nicIpAddressMap.containsKey(entry.getKey())) {
                 Network.IpAddresses ipAddresses = nicIpAddressMap.get(entry.getKey());
                 if (ipAddresses != null && StringUtils.isNotBlank(ipAddresses.getIp4Address())) {
@@ -4181,6 +4202,9 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
         cmd.setCloudServiceOfferingId(serviceOffering.getUuid());
         cmd.setCloudNetworkIds(buildAblestackCloudNetworkIds(nicNetworkMap, importTask));
         cmd.setCloudIpv4ByNetwork(explicitIpv4ByNetwork(importTask));
+        if (getTaskNicSelectionMap(importTask).values().stream().anyMatch(selection -> selection.containsKey("targetmac"))) {
+            cmd.setCloudNicSelectionJson(importTask.getNicNetworkMap());
+        }
         cmd.setCloudStorageId(targetStoragePool.getUuid());
         cmd.setCloudHostId(resolveAblestackCloudHostId(targetStoragePool, convertHost));
         cmd.setCloudAccount(owner.getAccountName());
@@ -5194,10 +5218,12 @@ public class UnmanagedVMsManagerImpl implements UnmanagedVMsManager {
             sourceContext.put("startTargetVm", Boolean.toString(startTargetVm));
             importVmTasksManager.updateImportVMTaskN2KContext(importVMTask, destinationCluster.getId(), serviceOffering.getId(),
                     targetStoragePool.getId(), cmd.getHost(), cmd.getSourceApi(), gson.toJson(sourceNutanixInstance),
-                    serviceOfferingDetails, buildNicSelectionMap(nicNetworkMap, nicIpAddressMap), targetStoragePlan.getTargetProfile(),
+                    serviceOfferingDetails, buildNicSelectionMap(nicNetworkMap, nicIpAddressMap, sourceNutanixInstance, forced), targetStoragePlan.getTargetProfile(),
                     targetStoragePlan.getTargetFormat(), targetStoragePlan.getTargetStorage(), displayName, workdir,
                     cmd.getSplitMode(), gson.toJson(sourceContext),
                     importTargetContext(targetStoragePlan, guestMode, Boolean.TRUE.equals(cmd.getKeepSourceVmRunning()), cmd, owner, sourceNutanixInstance, null));
+            // The timestamp lookup returned a separate VO before the context was persisted.
+            persistedImportTask.setNicNetworkMap(((ImportVMTaskVO) importVMTask).getNicNetworkMap());
             importVmTasksManager.updateImportVMTaskV2KStep(importVMTask, ImportVmTask.V2KStep.Phase1_In_Progress);
             startNutanixInstanceToKVMUsingAblestackN2K(sourceVMName, sourceNutanixInstance, convertHost, targetStorageLocation, cmd.getHost(),
                     cmd.getUsername(), cmd.getPassword(), cmd.getSplitMode(), cmd.getSourceApi(), cmd.isInsecure(), workdir,

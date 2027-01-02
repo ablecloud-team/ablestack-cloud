@@ -577,18 +577,18 @@
                 </a-form-item>
                 <p v-else-if="isVmRunning">{{ $t('message.ip.address.changes.effect.after.vm.restart') }}</p>
                 <a-alert
-                  v-if="isAblestackN2KImport && !keepSourcePower && resource.nic && resource.nic.length > 0"
+                  v-if="showAblestackCloudMigrationOptions && resource.nic && resource.nic.length > 0"
                   class="import-form-alert ablestack-import-alert"
                   type="info"
                   :showIcon="true"
-                  :message="$t('message.ablestack.n2k.preserve.source.mac')" />
+                  :message="$t(form.forced ? 'message.import.mac.replace' : 'message.import.mac.keep')" />
                 <a-row v-if="selectedVmwareVcenter" :gutter="12" justify="end">
                   <a-col style="text-align: right">
                     <a-form-item name="forced" ref="forced">
                       <template #label>
                         <tooltip-label
-                          :title="$t('label.allow.duplicate.macaddresses')"
-                          :tooltip="apiParams.forced?.description"/>
+                          :title="$t(showAblestackCloudMigrationOptions ? 'label.import.mac.replace' : 'label.allow.duplicate.macaddresses')"
+                          :tooltip="showAblestackCloudMigrationOptions ? $t('message.import.mac.replace') : apiParams.forced?.description"/>
                       </template>
                       <a-switch v-model:checked="form.forced" @change="val => { switches.forced = val }" />
                     </a-form-item>
@@ -667,8 +667,8 @@
                   <a-form-item name="forced" ref="forced">
                     <template #label>
                       <tooltip-label
-                        :title="$t('label.forced')"
-                        :tooltip="apiParams.forced?.description"/>
+                        :title="$t(showAblestackCloudMigrationOptions ? 'label.import.mac.replace' : 'label.forced')"
+                        :tooltip="showAblestackCloudMigrationOptions ? $t('message.import.mac.replace') : apiParams.forced?.description"/>
                     </template>
                     <a-switch v-model:checked="form.forced" @change="val => { switches.forced = val }" />
                   </a-form-item>

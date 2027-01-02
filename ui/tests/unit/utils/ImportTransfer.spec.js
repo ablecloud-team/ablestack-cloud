@@ -1,0 +1,76 @@
+// Licensed to the Apache Software Foundation (ASF) under one
+// or more contributor license agreements.  See the NOTICE file
+// distributed with this work for additional information
+// regarding copyright ownership.  The ASF licenses this file
+// to you under the Apache License, Version 2.0 (the
+// "License"); you may not use this file except in compliance
+// with the License.  You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+import { confirmedBaseCopy, isImportTransfer, transferProgress, transferStage } from '@/utils/importTransfer'
+
+const v2k = { operation: 'vmware', migrationtool: 'ablestack_v2k', workspacestatus: 'Running', migrationstep: 'BASE_SYNC', syncprogresslabel: 'base' }
+const n2k = { operation: 'nutanix', migrationtool: 'ablestack_n2k', workspacestatus: 'Running', migrationstep: 'sync-base' }
+
+test.each(['kvm', 'image', 'volume', 'manage-vm', 'unmanage-vm', 'unmanage-volume', 'other'])('preserves %s progress', operation => {
+  expect(isImportTransfer({ ...v2k, operation })).toBe(false)
+})
+
+test('requires a matching tool and operation', () => {
+  expect(isImportTransfer({ operation: 'vmware', migrationtool: 'virt-v2v' })).toBe(false)
+  expect(isImportTransfer({ operation: 'nutanix' })).toBe(false)
+  expect(isImportTransfer({ ...n2k, operation: 'vmware' })).toBe(false)
+  expect(isImportTransfer(v2k)).toBe(true)
+  expect(isImportTransfer(n2k)).toBe(true)
+})
+
+test('preallocation is not copy progress', () => {
+  const task = { ...v2k, syncpercent: 89, syncdonebytes: 68865470464, synctotalbytes: 77309411328, synccumulativedonebytes: 0, synccumulativeknownbytes: 77309411328 }
+  expect(transferProgress(task)).toBe('label.import.transfer.unmeasured')
+  expect(confirmedBaseCopy(task)).toBeNull()
+  expect(confirmedBaseCopy({ ...task, syncprogresslabel: undefined, synccumulativedonebytes: task.syncdonebytes })).toBeNull()
+})
+
+test('N2K uses the active step and distinguishes confirmed disk capacity from transfer bytes', () => {
+  const task = { ...n2k, displaystep: 'PLAN', syncpercent: 0, synccumulativedonebytes: 34359738368, synccumulativeknownbytes: 42949672960 }
+  expect(transferStage(task)).toBe('label.import.transfer.base')
+  expect(confirmedBaseCopy(task).percent).toBe(80)
+  expect(confirmedBaseCopy({ ...task, migrationstep: 'sync-incr' })).toBeNull()
+  expect(confirmedBaseCopy({ ...task, synccumulativeknownbytes: 0 })).toBeNull()
+  expect(transferStage({ ...task, migrationstep: 'Phase2_In_Progress', displaystep: 'PHASE1_DONE' })).toBe('label.import.transfer.cutover')
+})
+
+test.each(['Failed', 'Cancelled', 'Queued', 'Waiting'])('does not show a green bar for %s', workspacestatus => {
+  expect(transferProgress({ ...v2k, workspacestatus, syncpercent: 100 })).toBe('label.import.workspace.status.' + workspacestatus)
+})
+
+test('successful work is complete even without a sync sample', () => {
+  expect(transferProgress({ ...n2k, workspacestatus: 'Completed' })).toBe(100)
+})
+
+test.each([v2k, n2k])('cutover events take precedence over the last sync', task => {
+  for (const [migrationstep, label] of Object.entries({ shutdown_guest_start: 'shutdown', winpe: 'winpe', start_vm: 'start', 'guest-config-pending': 'verify', phase2_failed: 'failed' })) {
+    expect(transferStage({ ...task, migrationstep, displaystep: 'Final Sync' })).toBe('label.import.transfer.' + label)
+  }
+})
+
+test.each([v2k, n2k])('shows worker checkpoints over stale FINAL_SYNC', task => {
+  const active = { ...task, currentphase: 'phase2', migrationstep: 'FINAL_SYNC' }
+  expect(transferStage({ ...active, displaystep: 'vm-deployed' })).toBe('label.import.transfer.vm_deployed')
+  expect(transferStage({ ...active, displaystep: 'guest-config-pending' })).toBe('label.import.transfer.verify')
+  expect(transferStage({ ...active, displaystep: 'PLAN' })).toBe('label.import.transfer.final')
+})
+
+test.each([v2k, n2k])('uses the new logical counter instead of allocated bytes', task => {
+  const sample = { ...task, syncprogresslabel: 'base-logical', syncdonebytes: 16, synctotalbytes: 72, syncpercent: 89 }
+  expect(confirmedBaseCopy(sample).percent).toBe(22)
+  expect(transferStage({ ...task, currentphase: 'phase2', displaystep: 'guest_address_pending' })).toBe('label.import.transfer.addressPending')
+})

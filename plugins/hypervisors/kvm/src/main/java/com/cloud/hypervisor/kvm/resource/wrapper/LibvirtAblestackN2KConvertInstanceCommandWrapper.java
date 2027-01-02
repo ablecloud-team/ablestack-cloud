@@ -190,6 +190,13 @@ public class LibvirtAblestackN2KConvertInstanceCommandWrapper extends CommandWra
                 Files.writeString(certificate, cmd.getCloudCaCertificate(), StandardCharsets.US_ASCII);
                 environment.put("N2K_CLOUD_CA_FILE", certificate.toString());
             }
+            if (StringUtils.contains(cmd.getCloudNicSelectionJson(), "\"targetmac\"")) {
+                if (!java.nio.file.Files.isRegularFile(java.nio.file.Paths.get(
+                        "/usr/local/lib/ablestack-qemu-exec-tools/n2k/migration/guest_configuration_macs.py"))) {
+                    return new Answer(cmd, false, "Migration worker does not support replacement MAC addresses");
+                }
+                environment.put("MIGRATION_CLOUD_NIC_SELECTION", cmd.getCloudNicSelectionJson());
+            }
             applySourceCertificate(cmd.getSourceCertificate(), cmd.getWorkdir(), environment);
             String result = environment.isEmpty() ? script.execute(outputLogger) : script.execute(outputLogger, environment);
             int exitValue = script.getExitValue();

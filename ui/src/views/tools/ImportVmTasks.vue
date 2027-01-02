@@ -41,9 +41,18 @@
           :display-label="$t('label.import.workspace.status.' + record.workspacestatus)"
           :show-tooltip="false"
           display-text />
-        <div v-else-if="column.key === 'progress' && Number.isFinite(getSyncProgressPercent(record))" class="import-workspace-progress">
-          <a-progress :percent="getSyncProgressPercent(record)" size="small" :show-info="false" />
-          <span>{{ getSyncProgressPercent(record) }}%</span>
+        <template v-else-if="column.key === 'progress' && isImportTransfer(record) && record.workspacestatus !== 'Completed'">
+          <a-tooltip v-if="record.workspacestatus === 'Running'" :title="logicalCopyHint(record)">
+            <span v-if="confirmedBaseCopy(record)" tabindex="0">
+              {{ $t('label.import.transfer.logical', { percent: confirmedBaseCopy(record).percent }) }}
+            </span>
+            <span v-else tabindex="0">{{ $t(transferProgress(record)) }}</span>
+          </a-tooltip>
+          <span v-else>{{ $t(transferProgress(record)) }}</span>
+        </template>
+        <div v-else-if="column.key === 'progress' && Number.isFinite(workspacePercent(record))" class="import-workspace-progress">
+          <a-progress :percent="workspacePercent(record)" size="small" :show-info="false" />
+          <span>{{ workspacePercent(record) }}%</span>
         </div>
         <TableOverflowText v-else :text="workspaceCell(record, column.key)" />
       </template>
@@ -371,6 +380,7 @@
 </template>
 
 <script>
+import { confirmedBaseCopy, isImportTransfer, transferStage, transferProgress } from '@/utils/importTransfer'
 import scrollActivity, { tableScrollSelector } from '@/utils/scrollActivity'
 import { getAPI, postAPI } from '@/api'
 import { Empty } from 'ant-design-vue'
@@ -611,6 +621,17 @@ export default {
     }
   },
   methods: {
+    confirmedBaseCopy,
+    isImportTransfer,
+    transferProgress,
+    logicalCopyHint (record) {
+      const copy = confirmedBaseCopy(record)
+      if (!copy) return this.$t('message.import.transfer.unmeasured')
+      return this.$t('message.import.transfer.logical', { done: this.formatBytes(copy.done), total: this.formatBytes(copy.total) })
+    },
+    workspacePercent (record) {
+      return isImportTransfer(record) ? transferProgress(record) : this.getSyncProgressPercent(record)
+    },
     workspaceTableChanged (_pagination, _filters, sorter, extra) {
       if (extra?.action !== 'sort') return
       this.$emit('change-sort', sorter.order ? sorter.columnKey : undefined,
@@ -618,7 +639,10 @@ export default {
     },
     workspaceCell (record, field) {
       if (field === 'operation') return this.$t('label.import.workspace.operation.' + record.operation)
-      if (field === 'step') return record.displaystep || record.step || '-'
+      if (field === 'step') {
+        const stage = isImportTransfer(record) && transferStage(record)
+        return stage ? this.$t(stage) : record.displaystep || record.step || '-'
+      }
       if (field === 'created') return this.$toLocaleDate(record.created)
       return record[field] || '-'
     },
@@ -900,7 +924,7 @@ export default {
     },
     getSyncProgressTitle (record) {
       const label = record?.syncprogresslabel || record?.displaystep || record?.migrationstep || '-'
-      if (['base', 'BASE_SYNC', 'Base Sync'].includes(label)) return this.$t('label.import.step.base.sync')
+      if (['base', 'base-logical', 'BASE_SYNC', 'Base Sync'].includes(label)) return this.$t('label.import.step.base.sync')
       if (['incr', 'INCR_SYNC', 'Incr Sync'].includes(label)) return this.$t('label.import.step.incr.sync')
       if (['final', 'FINAL_SYNC', 'Final Sync'].includes(label)) return this.$t('label.import.step.final.sync')
       return label || '-'

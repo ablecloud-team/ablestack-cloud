@@ -1909,4 +1909,25 @@ public class UnmanagedVMsManagerImplTest {
         Assert.assertSame(fallback, unmanagedVMsManager.resolveImportGuestOs(null, null, null, new UnmanagedInstanceTO()));
     }
 
+
+    @Test
+    public void migrationReplacesOnlyExplicitlyAllowedDuplicateMac() throws Exception {
+        NetworkVO network = Mockito.mock(NetworkVO.class);
+        when(network.getId()).thenReturn(42L);
+        when(network.getUuid()).thenReturn("network");
+        when(networkDao.findById(42L)).thenReturn(network);
+        UnmanagedInstanceTO.Nic nic = Mockito.mock(UnmanagedInstanceTO.Nic.class);
+        when(nic.getNicId()).thenReturn("4000");
+        when(nic.getMacAddress()).thenReturn("00:50:56:00:00:01");
+        UnmanagedInstanceTO source = Mockito.mock(UnmanagedInstanceTO.class);
+        when(source.getNics()).thenReturn(java.util.Collections.singletonList(nic));
+        Map<String, Long> networks = java.util.Collections.singletonMap("4000", 42L);
+        Assert.assertFalse(unmanagedVMsManager.buildNicSelectionMap(networks, null, source, true).get("4000").containsKey("targetmac"));
+        when(nicDao.findByNetworkIdAndMacAddress(42L, nic.getMacAddress())).thenReturn(Mockito.mock(com.cloud.vm.NicVO.class));
+        when(networkModel.getNextAvailableMacAddressInNetwork(42L)).thenReturn("02:00:00:00:00:01");
+        Map<String, String> selection = unmanagedVMsManager.buildNicSelectionMap(networks, null, source, true).get("4000");
+        Assert.assertEquals(nic.getMacAddress(), selection.get("sourcemac"));
+        Assert.assertEquals("02:00:00:00:00:01", selection.get("targetmac"));
+        Mockito.verify(networkModel).getNextAvailableMacAddressInNetwork(42L);
+    }
 }
