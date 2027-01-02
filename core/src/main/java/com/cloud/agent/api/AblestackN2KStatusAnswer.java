@@ -45,6 +45,14 @@ public class AblestackN2KStatusAnswer extends Answer {
     private Long syncCumulativeKnownBytes;
     private Integer syncCumulativePercent;
 
+    private Long transferBytes;
+
+    private Long transferBytesPerSecond;
+
+    private Long transferSampledMs;
+    private String transferPhase;
+    private Long transferAverageBytesPerSecond;
+
     public AblestackN2KStatusAnswer(Command command, boolean success, String details) {
         super(command, success, details);
     }
@@ -164,5 +172,45 @@ public class AblestackN2KStatusAnswer extends Answer {
 
     public void setSyncCumulativePercent(Integer syncCumulativePercent) {
         this.syncCumulativePercent = syncCumulativePercent;
+    }
+
+    public Long getTransferBytes() {
+        return transferBytes;
+    }
+
+    public void setTransferBytes(Long value) {
+        transferBytes = value;
+    }
+
+    public Long getTransferBytesPerSecond() {
+        return transferBytesPerSecond;
+    }
+
+    public void setTransferBytesPerSecond(Long value) {
+        transferBytesPerSecond = value;
+    }
+
+    public Long getTransferSampledMs() {
+        return transferSampledMs;
+    }
+
+    public void setTransferSampledMs(Long value) {
+        transferSampledMs = value;
+    }
+
+    public String getTransferPhase() {
+        return transferPhase;
+    }
+
+    public void setTransferPhase(String value) {
+        transferPhase = value;
+    }
+
+    public Long getTransferAverageBytesPerSecond() {
+        return transferAverageBytesPerSecond;
+    }
+
+    public void setTransferAverageBytesPerSecond(Long value) {
+        transferAverageBytesPerSecond = value;
     }
 }

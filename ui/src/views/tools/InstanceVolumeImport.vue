@@ -157,6 +157,7 @@
 
 <script>
 import { markRaw } from 'vue'
+import { isImportTransfer } from '@/utils/importTransfer'
 import { getAPI } from '@/api'
 import Breadcrumb from '@/components/widgets/Breadcrumb'
 import MoldDialog from '@/components/view/MoldDialog'
@@ -311,7 +312,8 @@ export default {
       clearTimeout(this.pollTimer)
       const submitting = Date.now() < this.submittedUntil
       if (submitting || this.tasks.some(task => ['Running', 'Queued'].includes(task.workspacestatus))) {
-        this.pollTimer = setTimeout(() => this.fetchTasks(), submitting ? 3000 : 15000)
+        const measuring = this.tasks.some(task => task.workspacestatus === 'Running' && isImportTransfer(task))
+        this.pollTimer = setTimeout(() => this.fetchTasks(), submitting || measuring ? 3000 : 15000)
       }
     },
     taskChanged () {
