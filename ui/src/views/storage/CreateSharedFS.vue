@@ -25,9 +25,13 @@
           <a-input-password v-model:value="form[entry.key]" autocomplete="new-password" />
         </label>
       </div>
+      <a-alert v-if="missingInitialJournal" type="warning" show-icon :message="$t('recovery.fs.info')" />
     </SharedFSPreparationPanel>
     <MoldDialogActions>
       <a-button @click="closeModal">{{ $t('label.close') }}</a-button>
+      <a-popconfirm v-if="missingInitialJournal" :title="$t('recovery.fs.confirm')" @confirm="continuePendingCreation('STOP_MISSING_PREPARATION')">
+        <a-button danger :disabled="preparationBusy">{{ $t('recovery.fs.stop') }}</a-button>
+      </a-popconfirm>
       <a-button :disabled="preparationBusy || !preparationResumable" @click="resumePreparation">
         {{ $t('label.sharedfs.preparation.resume') }}
       </a-button>
@@ -1188,6 +1192,13 @@ export default {
     preparationBusy () {
       return this.loading || this.preparationObserving
     },
+    missingInitialJournal () {
+      const observation = this.preparationObservation
+      return this.resource?.creationstage === 'OBSERVATION_PENDING' && this.resource?.backingmode === 'NEW' &&
+        observation?.observationAvailable === true && observation.status === 'OBSERVATION_PENDING' &&
+        observation.phase === 'NOT_OBSERVED' && observation.errorCode === 'JOURNAL_MISSING' &&
+        !observation.formatStartedAt && !observation.filesystemUuid
+    },
     preparationResumable () {
       return canResumePreparation(this.preparationObservation) &&
         (this.resource.state !== 'Ready' || !!this.pendingCreation?.setup?.services?.length)
@@ -1969,13 +1980,14 @@ export default {
     async continueLockedCreation (action) {
       const pending = this.pendingCreation
       if (!pending || this.loading) return
+      const cancelling = ['CANCEL_PREPARATION', 'STOP_MISSING_PREPARATION'].includes(action)
       const resumed = { ...pending.setup }
-      if (action !== 'CANCEL_PREPARATION' && (resumed.nvmedhchapenabled || resumed.nvmedhchapctrlenabled) &&
+      if (!cancelling && (resumed.nvmedhchapenabled || resumed.nvmedhchapctrlenabled) &&
           !this.nvmeDhChapCreateSupported) {
         this.$notification.error({ message: this.$t('sharedfs.plan.noDowngrade') })
         return
       }
-      if (action !== 'CANCEL_PREPARATION') {
+      if (!cancelling) {
         for (const entry of this.resumeSecrets) {
           if (!this.form[entry.key]) {
             this.$notification.warning({ message: this.$t('sharedfs.plan.credentials'), description: entry.label })
@@ -2002,7 +2014,7 @@ export default {
         pending.phase = fs.creationstage
         pending.observedfilesystem = fs.observedfilesystem
         this.savePendingCreation(pending)
-        if (fs.creationstage === 'CORRUPT' && action !== 'CANCEL_PREPARATION') {
+        if (fs.creationstage === 'CORRUPT' && !cancelling) {
           this.$notification.warning({ message: this.$t('message.sharedfs.initial.corrupt') })
           return
         }
@@ -2011,10 +2023,14 @@ export default {
           await this.runInitialStorageServiceSetup(fs.creationjobid, resumed, 'storage-service-setup-' + fs.creationjobid)
           return
         }
-        if (action === 'CANCEL_PREPARATION') {
+        if (cancelling) {
           await this.runStorageServiceSetup('resumeSharedFileSystemCreation', { id: fs.id, requestid: pending.request.requestid, action })
           this.savePendingCreation(null)
           this.parentFetchData()
+          if (action === 'STOP_MISSING_PREPARATION') {
+            this.$notification.success({ message: this.$t('recovery.fs.done') })
+            this.closeModal()
+          }
           return
         }
         if (fs.state === 'Ready') {

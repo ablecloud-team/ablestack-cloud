@@ -1123,6 +1123,16 @@ export default {
         },
         {
           api: 'deleteKubernetesCluster',
+          icon: 'reload-outlined',
+          label: 'recovery.cluster.retry',
+          message: 'recovery.cluster.confirm',
+          dataView: true,
+          show: record => record.clustertype === 'CloudManaged' && record.state === 'Destroying',
+          popup: true,
+          args: []
+        },
+        {
+          api: 'deleteKubernetesCluster',
           icon: 'delete-outlined',
           label: 'label.kubernetes.cluster.delete',
           message: 'message.kubernetes.cluster.delete',

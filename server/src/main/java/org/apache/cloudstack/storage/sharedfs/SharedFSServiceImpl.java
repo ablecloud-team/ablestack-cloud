@@ -785,7 +785,7 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         accountMgr.checkAccess(CallContext.current().getCallingAccount(), null, true, fs);
         if (!java.util.Objects.equals(fs.getCreationRequestId(), SharedFSCreationContext.normalizeKey(requestId)))
             throw new InvalidParameterValueException("Original creation request UUID is required");
-        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION", "RETRY_START").contains(action.toUpperCase()))
+        if (!java.util.Set.of("CONTINUE", "MOUNT_EXISTING", "CANCEL_PREPARATION", "RETRY_START", "STOP_MISSING_PREPARATION").contains(action.toUpperCase()))
             throw new InvalidParameterValueException("Unknown initial preparation action");
         return continueCreation(id, action.toUpperCase());
     }
@@ -893,6 +893,9 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
             }
             if (c == null) throw new InvalidParameterValueException("This resource has no resumable creation journal");
             SharedFSLifeCycle life = getSharedFSProvider(fs.getFsProviderName()).getSharedFSLifeCycle();
+            if ("STOP_MISSING_PREPARATION".equals(action)) {
+                return stopMissingPreparation(fs, c, life);
+            }
             if (fs.getState() == SharedFS.State.Ready) {
                 if ("CANCEL_PREPARATION".equals(action)) throw new InvalidParameterValueException("A Ready service cannot be cancelled as initial preparation");
                 return fs;
@@ -1096,6 +1099,52 @@ public class SharedFSServiceImpl extends ManagerBase implements SharedFSService,
         fs.setVolumeId(null);
         if (fs.getState() == SharedFS.State.Allocated) stateTransitTo(fs, Event.OperationFailed);
         saveCreation(fs, cancelled, "CANCELLED");
+        return sharedFSDao.findById(fs.getId());
+    }
+
+    static boolean missingPreparation(JsonObject status) {
+        return status != null && "OBSERVATION_PENDING".equals(jsonString(status, "status"))
+                && "NOT_OBSERVED".equals(jsonString(status, "phase"))
+                && "JOURNAL_MISSING".equals(jsonString(status, "errorCode"))
+                && new com.google.gson.JsonPrimitive(true).equals(status.get("observationAvailable"))
+                && !status.has("formatStartedAt") && !status.has("filesystemUuid")
+                && !new com.google.gson.JsonPrimitive(true).equals(status.get("formatEverStarted"));
+    }
+
+    // The caller holds the initial allocation lock. Leave both disks attached for the
+    // normal deletion preview, ownership checks and explicit DATA retention decision.
+    private SharedFS stopMissingPreparation(SharedFSVO fs, SharedFSCreationContext c, SharedFSLifeCycle life) {
+        if (c.cancelled && "CANCELLED".equals(c.phase)) return fs;
+        if (c.existing || !java.util.Arrays.asList(State.Allocated, State.Error).contains(fs.getState())
+                || !"OBSERVATION_PENDING".equals(c.phase) || !missingPreparation(c.preparation)
+                || fs.getVmId() == null || fs.getVolumeId() == null || c.ownedVolumeIds == null
+                || c.ownedVolumeIds.size() != 2 || !c.ownedVolumeIds.contains(fs.getVolumeId())) {
+            throw new InvalidParameterValueException("Only a new initial DATA with a confirmed missing journal may be stopped");
+        }
+        com.cloud.vm.UserVmVO vm = userVmDao.findById(fs.getVmId());
+        List<VolumeVO> disks = volumeDao.findByInstance(fs.getVmId());
+        StorageServiceInstanceVO instance = storageServiceInstanceDao.findByVmId(fs.getVmId());
+        if (vm == null || !vm.getUuid().equals(c.plannedVmUuid) || vm.getAccountId() != fs.getAccountId()
+                || !com.cloud.vm.UserVmManager.SHAREDFSVM.equals(vm.getUserVmType())
+                || vm.getState() != com.cloud.vm.VirtualMachine.State.Running
+                || instance == null || instance.getActiveConfigurationOperationId() != null
+                || instance.getActiveLifecycleOperationUuid() != null || deletionUpgradeDao.findActiveByInstanceId(instance.getId()) != null
+                || disks.size() != 2 || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.DATADISK
+                    && fs.getVolumeId().equals(v.getId()) && v.getUuid().equals(jsonString(c.preparation, "volumeUuid")))
+                || disks.stream().anyMatch(v -> !c.ownedVolumeIds.contains(v.getId())
+                    || v.getAccountId() != fs.getAccountId())
+                || disks.stream().noneMatch(v -> v.getVolumeType() == com.cloud.storage.Volume.Type.ROOT
+                    && v.getUuid().equals(jsonString(c.preparation, "rootVolumeUuid")))) {
+            throw new InvalidParameterValueException("Original VM, disks or active operations changed. Refresh preparation status");
+        }
+        ensureBackingUnreferenced(fs.getVolumeId());
+        JsonObject current = com.google.gson.JsonParser.parseString(storageService.operateInitialBackingPreparation(fs, "status")).getAsJsonObject();
+        if (!missingPreparation(current)) throw new InvalidParameterValueException("Preparation changed. Observe it again");
+        if (!life.stopSharedFS(fs, false) || userVmDao.findById(fs.getVmId()).getState() != com.cloud.vm.VirtualMachine.State.Stopped)
+            throw new CloudRuntimeException("Initial VM has not stopped safely. No disks were deleted");
+        if (fs.getState() == State.Allocated) stateTransitTo(fs, Event.OperationFailed);
+        c.cancelled = true;
+        saveCreation(fs, c, "CANCELLED");
         return sharedFSDao.findById(fs.getId());
     }
 

@@ -181,14 +181,14 @@ public class KubernetesClusterDestroyWorker extends KubernetesClusterResourceMod
     }
 
     protected boolean reconcileUninstalledNodeProvisioningFailure(List<KubernetesClusterVmMapVO> nodes) {
-        AsyncJobVO failed = verifiedNodeProvisioningFailure(nodes);
+        String failed = verifiedNodeProvisioningFailure(nodes);
         if (failed == null) { return false; }
-        kubernetesClusterDetailsDao.addDetail(kubernetesCluster.getId(), "lifecycle.creation.failed.job", failed.getUuid(), false);
+        kubernetesClusterDetailsDao.addDetail(kubernetesCluster.getId(), "lifecycle.creation.failed.job", failed, false);
         kubernetesClusterDetailsDao.addDetail(kubernetesCluster.getId(), "lifecycle.provisioning.phase", "NodeProvisioningFailed", false);
         return true;
     }
 
-    protected AsyncJobVO verifiedNodeProvisioningFailure(List<KubernetesClusterVmMapVO> nodes) {
+    protected String verifiedNodeProvisioningFailure(List<KubernetesClusterVmMapVO> nodes) {
         KubernetesClusterDetailsVO phase = kubernetesClusterDetailsDao.findDetail(kubernetesCluster.getId(), "lifecycle.provisioning.phase");
         if (kubernetesCluster.getClusterType() != KubernetesCluster.ClusterType.CloudManaged
                 || phase == null || !("Nodes".equals(phase.getValue()) || "NodeProvisioningFailed".equals(phase.getValue()))
@@ -207,11 +207,17 @@ public class KubernetesClusterDestroyWorker extends KubernetesClusterResourceMod
         criteria.setParameters("command", CreateKubernetesClusterCmd.class.getName());
         List<AsyncJobVO> jobs = asyncJobDao.searchIncludingRemoved(criteria, null, null, false);
         AsyncJobVO last = jobs.stream().max(Comparator.comparingLong(AsyncJobVO::getId)).orElse(null);
-        if (last == null || last.getStatus() != AsyncJob.Status.FAILED || StringUtils.isBlank(last.getUuid())
-                || jobs.stream().anyMatch(job -> job.getStatus() == AsyncJob.Status.IN_PROGRESS)) { return null; }
         KubernetesClusterDetailsVO receipt = kubernetesClusterDetailsDao.findDetail(kubernetesCluster.getId(), "lifecycle.creation.failed.job");
-        if ((receipt != null && !last.getUuid().equals(receipt.getValue()))
-                || ("NodeProvisioningFailed".equals(phase.getValue()) && receipt == null)) { return null; }
+        boolean recorded = "NodeProvisioningFailed".equals(phase.getValue());
+        if (recorded && receipt == null) { return null; }
+        // Creation jobs expire before cluster details. Never override a live or conflicting job.
+        if (last == null) {
+            if (!recorded || !jobs.isEmpty() || !KubernetesCluster.State.Error.equals(kubernetesCluster.getState())
+                    || !org.apache.commons.lang3.StringUtils.defaultString(receipt.getValue())
+                        .matches("(?i)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) { return null; }
+        } else if (last.getStatus() != AsyncJob.Status.FAILED || StringUtils.isBlank(last.getUuid())
+                || jobs.stream().anyMatch(job -> job.getStatus() == AsyncJob.Status.IN_PROGRESS)
+                || (receipt != null && !last.getUuid().equals(receipt.getValue()))) { return null; }
         com.cloud.kubernetes.version.KubernetesSupportedVersion version = CollectionUtils.isEmpty(nodes) ? null
                 : kubernetesSupportedVersionDao.findById(kubernetesCluster.getKubernetesVersionId());
         if (!CollectionUtils.isEmpty(nodes) && version == null) { return null; }
@@ -233,7 +239,10 @@ public class KubernetesClusterDestroyWorker extends KubernetesClusterResourceMod
         }
         if (networkVms.size() != liveIds.size() || networkVms.stream().anyMatch(vm -> !liveIds.contains(vm.getId())
                 || vm.getAccountId() != kubernetesCluster.getAccountId())) { return null; }
-        return last;
+        if (last == null && networkVms.stream().anyMatch(vm -> vm.getState() != VirtualMachine.State.Stopped)) {
+            return null;
+        }
+        return last == null ? receipt.getValue() : last.getUuid();
     }
 
     protected boolean isVerifiedPreKubernetesProvisioningFailure(AsyncJobVO failed) {
