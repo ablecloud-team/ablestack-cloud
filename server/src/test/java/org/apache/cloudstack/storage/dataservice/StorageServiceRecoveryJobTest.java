@@ -43,4 +43,45 @@ public class StorageServiceRecoveryJobTest {
         assertTrue(coordinator.dispatchSettled(op, checkpoint));
         assertFalse(coordinator.dispatchSettled(op, null));
     }
+
+    @Test public void missingDispatchRequiresOriginalReservationAndNoGuestSideEffects() {
+        AsyncJobDao jobs = mock(AsyncJobDao.class);
+        StorageServiceConfigurationCoordinator coordinator = new StorageServiceConfigurationCoordinator(
+                null, null, null, null, null, null, null, null, null).withRecoveryJobs(jobs);
+        StorageServiceConfigurationOperationVO op = mock(StorageServiceConfigurationOperationVO.class);
+        StorageServiceInstanceVO instance = mock(StorageServiceInstanceVO.class);
+        AsyncJobVO job = mock(AsyncJobVO.class);
+        when(op.getJobId()).thenReturn(17L);
+        when(jobs.findByIdIncludingRemoved(17L)).thenReturn(job);
+        when(job.getStatus()).thenReturn(AsyncJob.Status.FAILED);
+        when(op.getUpdated()).thenReturn(new Date());
+        when(op.getId()).thenReturn(11L);
+        when(op.getUuid()).thenReturn("original");
+        when(instance.getActiveConfigurationOperationId()).thenReturn(11L);
+        when(instance.getVmId()).thenReturn(42L);
+        when(instance.getId()).thenReturn(3L);
+        when(op.getInstanceId()).thenReturn(3L);
+        when(instance.getConfigurationRevision()).thenReturn(4L);
+        when(op.getBaseRevision()).thenReturn(4L);
+        when(op.getTargetRevision()).thenReturn(5L);
+        when(op.getState()).thenReturn("RECOVERY_REQUIRED");
+        when(op.getPhase()).thenReturn("OBSERVING");
+        when(op.getCandidateSnapshot()).thenReturn("{\"tables\":{}}");
+        when(op.getBeforeSnapshot()).thenReturn("{}");
+        com.google.gson.JsonObject observed = com.google.gson.JsonParser.parseString(
+                "{'operationid':'original','state':'NOT_FOUND','workerActive':false}").getAsJsonObject();
+        when(op.getAction()).thenReturn("DELETE");
+        when(op.getResourceType()).thenReturn("DeleteStorageIscsiAclCmd");
+        assertTrue(coordinator.missingDispatch(instance, op, observed));
+        when(op.getAction()).thenReturn("CREATE");
+        when(op.getResourceType()).thenReturn("CreateStorageSmbShareCmd");
+        assertTrue(coordinator.missingDispatch(instance, op, observed));
+        for (String field : new String[] {"execution", "pathbindings", "originalfailure", "workerActive"}) {
+            com.google.gson.JsonObject changed = observed.deepCopy();
+            changed.addProperty(field, true);
+            assertFalse(coordinator.missingDispatch(instance, op, changed));
+        }
+        when(instance.getActiveConfigurationOperationId()).thenReturn(12L);
+        assertFalse(coordinator.missingDispatch(instance, op, observed));
+    }
 }
