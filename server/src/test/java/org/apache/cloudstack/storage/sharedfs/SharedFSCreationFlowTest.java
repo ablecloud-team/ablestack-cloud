@@ -302,4 +302,57 @@ public class SharedFSCreationFlowTest {
         verify(service).prepareInitialNewData(eq(fs),any(),eq("CONTINUE"));
     }
 
+
+    @Mock org.apache.cloudstack.storage.dataservice.dao.StorageServiceRuntimeUpgradeDao deletionUpgradeDao;
+
+    private void missingJournalFixture() {
+        initial.existing = false;
+        initial.phase = "OBSERVATION_PENDING";
+        initial.ownedVolumeIds = List.of(10L, 11L);
+        initial.preparation = com.google.gson.JsonParser.parseString(
+                "{'rootVolumeUuid':'root','volumeUuid':'data','status':'OBSERVATION_PENDING','phase':'NOT_OBSERVED',"
+                + "'errorCode':'JOURNAL_MISSING','observationAvailable':true}").getAsJsonObject();
+        journal.set(initial.json());
+        vmBinding.set(7L);
+        VolumeVO root = mock(VolumeVO.class);
+        when(root.getVolumeType()).thenReturn(Volume.Type.ROOT);
+        when(root.getId()).thenReturn(11L);
+        when(root.getUuid()).thenReturn("root");
+        when(root.getAccountId()).thenReturn(2L);
+        when(data.getUuid()).thenReturn("data");
+        when(volumeDao.findByInstance(7L)).thenReturn(List.of(root, data));
+        org.apache.cloudstack.storage.dataservice.StorageServiceInstanceVO instance = mock(org.apache.cloudstack.storage.dataservice.StorageServiceInstanceVO.class);
+        when(instance.getActiveConfigurationOperationId()).thenReturn(null);
+        when(storageServiceInstanceDao.findByVmId(7L)).thenReturn(instance);
+        when(storageService.operateInitialBackingPreparation(fs, "status")).thenReturn(initial.preparation.toString());
+        doNothing().when(service).ensureBackingUnreferenced(10L);
+    }
+
+    @Test public void missingJournalStopsOnceAndPreservesDisksForDeletionPreview() throws Exception {
+        missingJournalFixture();
+        UserVmVO vm = userVmDao.findById(7L);
+        when(life.stopSharedFS(fs, false)).thenAnswer(inv -> {
+            when(vm.getState()).thenReturn(VirtualMachine.State.Stopped);
+            return true;
+        });
+        service.continueCreation(1L, "STOP_MISSING_PREPARATION");
+        service.continueCreation(1L, "STOP_MISSING_PREPARATION");
+        assertEquals("CANCELLED", SharedFSCreationContext.read(journal.get()).phase);
+        assertEquals(SharedFS.State.Error, state.get());
+        verify(life).stopSharedFS(fs, false);
+        verify(life, never()).deleteSharedFS(any());
+        verifyNoInteractions(volumeApiService);
+    }
+
+    @Test public void changedOwnerOrObservationCannotStopInitialVm() throws Exception {
+        missingJournalFixture();
+        when(data.getAccountId()).thenReturn(999L);
+        try { service.continueCreation(1L, "STOP_MISSING_PREPARATION"); fail(); }
+        catch (com.cloud.exception.InvalidParameterValueException expected) { assertTrue(expected.getMessage().contains("Original VM")); }
+        when(data.getAccountId()).thenReturn(2L);
+        when(storageService.operateInitialBackingPreparation(fs, "status")).thenReturn("{'status':'RUNNING'}");
+        try { service.continueCreation(1L, "STOP_MISSING_PREPARATION"); fail(); }
+        catch (com.cloud.exception.InvalidParameterValueException expected) { assertTrue(expected.getMessage().contains("changed")); }
+        verify(life, never()).stopSharedFS(any(), anyBoolean());
+    }
 }

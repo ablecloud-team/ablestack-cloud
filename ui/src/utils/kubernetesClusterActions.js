@@ -38,3 +38,31 @@ export function externalClusterParams (form, owner = {}) {
   else if (owner.account) { params.account = owner.account; params.domainid = owner.domainid }
   return params
 }
+
+export function clusterDeleteCheck (rows, ids, retry) {
+  const blocked = reason => ({ reason, rows: [] })
+  if (!ids.length || rows.length !== ids.length || new Set(ids).size !== ids.length ||
+      rows.some(row => !row?.id || !ids.includes(row.id) || !row.state) ||
+      new Set(rows.map(row => row.id)).size !== ids.length) return blocked('selection')
+  const targets = rows.map(row => {
+    const managed = row.clustertype === 'CloudManaged'
+    const csi = managed && [true, 'true'].includes(row.csienabled)
+    let reason = ''
+    const recovery = managed && rows.length === 1 && !!row.recoveryjobid &&
+      row.state === (retry ? 'Destroying' : 'Starting')
+    if (retry ? !recovery
+      : !recovery && !['Running', 'Stopped', 'Alert', 'Created', 'Error'].includes(row.state)) {
+      reason = 'busy'
+    } else if (csi && row.state === 'Stopped') {
+      reason = 'start'
+    }
+    return { ...row, reason, csi, recovery }
+  })
+  return { rows: targets, reason: targets.find(row => row.reason)?.reason || '' }
+}
+
+export function clusterDeleteParams (plan, params) {
+  const target = plan?.rows?.find(row => row.id === params.id)
+  if (!target || plan.reason || target.reason) return null
+  return target.recovery ? { ...params, recoveryjobid: target.recoveryjobid } : params
+}

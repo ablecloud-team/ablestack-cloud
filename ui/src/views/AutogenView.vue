@@ -434,6 +434,16 @@
             <VmSnapshotSummary v-if="currentAction.api === 'createVMSnapshot'" vm-only :snapshot="{ virtualmachineid: currentAction.resource.id, virtualmachinename: currentAction.resource.displayname || currentAction.resource.name, virtualmachineinstancename: currentAction.resource.instancename, virtualmachinestate: currentAction.resource.state }" />
             <SharedFSImpact v-if="['stopSharedFileSystem', 'restartSharedFileSystem'].includes(currentAction.api)" :key="currentAction.api" :targets="currentAction.invokedAsGroupAction ? selectedItems : [currentAction.resource || resource]" />
             <InstanceGroupDeleteSummary v-if="currentAction.api === 'deleteInstanceGroup'" :groups="currentAction.vmGroupTargets || []" />
+            <div v-if="clusterDeletePlan" class="mold-dialog-summary">
+              <a-alert v-if="!clusterDeletePlan.rows.length" type="error" show-icon :message="$t('recovery.check.selection')" />
+              <div v-for="target in clusterDeletePlan.rows" :key="target.id" style="margin-bottom: 12px; overflow-wrap: anywhere">
+                <strong>{{ target.name || target.id }}</strong> · {{ target.project || target.account }} · {{ $t('state.' + target.state.toLowerCase()) }}
+                <div>{{ $t('label.network') }} · {{ target.associatednetworkname || '—' }}</div>
+                <a-alert v-if="target.reason" type="warning" show-icon :message="$t('recovery.check.' + target.reason)" />
+                <a-alert v-else-if="target.recovery" type="warning" show-icon :message="$t(target.state === 'Starting' ? 'recovery.check.failedCreate' : 'recovery.check.failedDelete')" />
+                <a-alert v-if="!target.reason && target.csi" type="warning" show-icon :message="$t('recovery.check.csi')" />
+              </div>
+            </div>
             <VmPowerImpact v-if="currentAction.vmPowerTargets" :targets="currentAction.vmPowerTargets" :api="currentAction.api" />
             <span v-else-if="currentAction.message">
               <div v-if="selectedRowKeys.length > 0 && currentAction.invokedAsGroupAction">
@@ -1074,6 +1084,7 @@ import { cniHistoryRouteKey } from '@/utils/cniHistory'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import DetailsInput from '@/components/widgets/DetailsInput'
 import AdvisoriesView from '@/components/view/AdvisoriesView'
+import { clusterDeleteCheck, clusterDeleteParams } from '@/utils/kubernetesClusterActions'
 import SharedFSImpact from '@/components/view/SharedFSImpact'
 import InstanceGroupDeleteSummary from '@/components/view/InstanceGroupDeleteSummary'
 import InstanceGroupQueryStatus from '@/components/view/InstanceGroupQueryStatus'
@@ -2191,7 +2202,15 @@ export default {
       return !!this.currentAction?.requireNameConfirmation &&
         !(this.currentAction.invokedAsGroupAction && this.selectedRowKeys.length > 0)
     },
+    clusterDeletePlan () {
+      const action = this.currentAction
+      if (action?.api !== 'deleteKubernetesCluster') return null
+      const target = action.resource || this.resource
+      return clusterDeleteCheck(action.invokedAsGroupAction ? this.selectedItems : [target],
+        action.invokedAsGroupAction ? this.selectedRowKeys : [target?.id], action.label === 'recovery.cluster.retry')
+    },
     isSubmitDisabled () {
+      if (this.clusterDeletePlan?.reason) return true
       if (this.currentAction?.checkingBackupDisks || this.currentAction?.localBackupUnsupported) return true
       const toolbarKeys = this.currentAction?.listToolbarTargetKeys
       if (toolbarKeys && (this.dataView || toolbarKeys.some((key, index) => key !== this.selectedRowKeys[index]) ||
@@ -4891,6 +4910,7 @@ export default {
           this.modalInfo.docHelp = this.currentAction.docHelp
         }
         const submittedAction = this.currentAction
+        const deletePlan = this.clusterDeletePlan
         const vmScope = this.vmStandardDialog ? vmEditScope(this.resource, this.$route, this.$store) : null
         const vmTargets = vmScope ? JSON.stringify(selectedKeys) : null
         const vmGeneration = this.storageActionGeneration
@@ -4914,7 +4934,16 @@ export default {
           namedItems.map(x => {
             itemsNameMap[x.id] = isVmIdentityRoute(this.$route) ? vmDisplayName(x) : x.name || x.displaytext || x.id
           })
-          const paramsList = this.currentAction.groupMap(groupDeletion || submittedAction.listToolbarTargetKeys ? selectedKeys : this.selectedRowKeys, values, this.items)
+          let paramsList = this.currentAction.groupMap(groupDeletion || submittedAction.listToolbarTargetKeys ? selectedKeys : this.selectedRowKeys, values, this.items)
+          if (deletePlan) {
+            paramsList = paramsList.map(params => clusterDeleteParams(deletePlan, params))
+            if (submittedAction !== this.currentAction || paramsList.some(params => !params)) {
+              this.actionLoading = false
+              this.showGroupActionModal = false
+              this.$message.error(this.$t('recovery.check.selection'))
+              return
+            }
+          }
           for (const params of paramsList) {
             var resourceName = itemsNameMap[params.id]
             // Using a method for this since it's an async call and don't want wrong prarms to be passed
@@ -5043,6 +5072,11 @@ export default {
       trackedBackup.restorejobstep = 'REQUESTED'
     },
     async postSnapshotAwareAction (action, params) {
+      if (action.api === 'deleteKubernetesCluster') {
+        const request = clusterDeleteParams(this.clusterDeletePlan, params)
+        if (!request) throw new Error(this.$t('recovery.check.selection'))
+        return postAPI(action.api, request)
+      }
       if (action.api !== 'createVMSnapshot') return postAPI(action.api, params)
       const security = JSON.stringify([this.$store.getters.userInfo?.id, this.$store.getters.project?.id, this.$store.state?.user?.token])
       const id = action.resource.id

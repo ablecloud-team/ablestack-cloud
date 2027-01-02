@@ -396,4 +396,32 @@ public class KubernetesCreatedFailureCleanupTest {
             Mockito.verify(details, Mockito.never()).addDetail(3L, "cleanup.nodes.prepared", "v1", false);
         }
     }
+
+    private void expiredCreation(String receipt) {
+        uninstalledNodes();
+        Mockito.when(details.findDetail(3L, "lifecycle.provisioning.phase"))
+                .thenReturn(new com.cloud.kubernetes.cluster.KubernetesClusterDetailsVO(3L, "lifecycle.provisioning.phase", "NodeProvisioningFailed", false));
+        Mockito.when(details.findDetail(3L, "lifecycle.creation.failed.job"))
+                .thenReturn(new com.cloud.kubernetes.cluster.KubernetesClusterDetailsVO(3L, "lifecycle.creation.failed.job", receipt, false));
+        Mockito.when(worker.asyncJobDao.searchIncludingRemoved(Mockito.any(), Mockito.isNull(), Mockito.isNull(), Mockito.eq(false)))
+                .thenReturn(Collections.emptyList());
+        for (long id : new long[]{11L, 12L}) {
+            Mockito.when(worker.userVmDao.findById(id).getState()).thenReturn(com.cloud.vm.VirtualMachine.State.Stopped);
+        }
+    }
+
+    @Test public void expiredJobRequiresDurableFailureAndStoppedOwnedNodes() {
+        expiredCreation("36b79860-63c7-451c-b91f-5c2254d4ce48");
+        assertTrue(worker.isUnprovisionedFailure());
+        Mockito.when(worker.userVmDao.findById(11L).getState()).thenReturn(com.cloud.vm.VirtualMachine.State.Running);
+        assertFalse(worker.isUnprovisionedFailure());
+    }
+
+    @Test public void expiredJobCannotOverrideInvalidReceiptOrBootstrap() {
+        expiredCreation("invalid");
+        assertFalse(worker.isUnprovisionedFailure());
+        expiredCreation("36b79860-63c7-451c-b91f-5c2254d4ce48");
+        Mockito.when(cluster.getEndpoint()).thenReturn("https://api.example");
+        assertFalse(worker.isUnprovisionedFailure());
+    }
 }

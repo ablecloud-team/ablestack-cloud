@@ -371,9 +371,12 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
         }
         return new org.apache.cloudstack.api.response.StorageServiceConfigurationPreflightResponse(report);
     }
+    @javax.inject.Inject
+    private org.apache.cloudstack.framework.jobs.dao.AsyncJobDao recoveryJobs;
+
     private StorageServiceConfigurationCoordinator configurationCoordinator() {
         return new StorageServiceConfigurationCoordinator(storageServiceInstanceDao, configurationOperationDao,
-                storageServiceProtocolDao, storageFileShareDao, storageBlockTargetDao, storageAccessRuleDao, guestCommandDispatcher, configurationPreflight(), configurationUpgradeDao).withDirectoryPolicies(directoryPolicyDao).withAdDomains(storageIdentityDomainDao).withSmbServiceNames(smbServiceNameDao);
+                storageServiceProtocolDao, storageFileShareDao, storageBlockTargetDao, storageAccessRuleDao, guestCommandDispatcher, configurationPreflight(), configurationUpgradeDao).withRecoveryJobs(recoveryJobs).withDirectoryPolicies(directoryPolicyDao).withAdDomains(storageIdentityDomainDao).withSmbServiceNames(smbServiceNameDao);
     }
     private <T> T runConfiguration(final org.apache.cloudstack.api.command.user.storage.dataservice.BaseStorageServiceConfigurationCmd cmd,
             final StorageServiceInstanceVO instance, final StorageServiceInstance.Protocol protocol, final Class<T> type,
@@ -470,8 +473,8 @@ public class StorageServiceManagerImpl extends ManagerBase implements StorageSer
             }
             if (read.isSuccess() && observed.has("operationid") && op.getUuid().equals(observed.get("operationid").getAsString())) {
                 response.setObservation(observed);
-                if (StorageServiceConfigurationCoordinator.unstartedReservation(instance, op, observed)
-                        || StorageServiceConfigurationCoordinator.missingDispatch(instance, op, observed)) {
+                if (configurationCoordinator().unstartedReservation(instance, op, observed)
+                        || configurationCoordinator().missingDispatch(instance, op, observed)) {
                     response.setCanresume(true);
                     return response;
                 }

@@ -342,9 +342,27 @@ final class StorageServiceConfigurationCoordinator {
 
     // A PENDING operation has not reached the durable transition to VALIDATING.
     // Only the explicit resume action can retire this reservation. A read never releases it.
-    static boolean unstartedReservation(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+    private org.apache.cloudstack.framework.jobs.dao.AsyncJobDao recoveryJobs;
+
+    StorageServiceConfigurationCoordinator withRecoveryJobs(org.apache.cloudstack.framework.jobs.dao.AsyncJobDao jobs) {
+        recoveryJobs = jobs;
+        return this;
+    }
+
+    boolean dispatchSettled(StorageServiceConfigurationOperationVO op, Date checkpoint) {
+        if (checkpoint == null || recoveryJobs == null || op.getJobId() == null) return false;
+        org.apache.cloudstack.framework.jobs.impl.AsyncJobVO job = recoveryJobs.findByIdIncludingRemoved(op.getJobId());
+        if (job != null) {
+            return job.getStatus() == org.apache.cloudstack.framework.jobs.AsyncJob.Status.FAILED
+                    || job.getStatus() == org.apache.cloudstack.framework.jobs.AsyncJob.Status.SUCCEEDED;
+        }
+        // A purged job alone is not evidence. Retain the legacy age fence for missing rows.
+        return checkpoint.getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime();
+    }
+
+    boolean unstartedReservation(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
         return op != null && instance.getVmId() != null && instance.getId() == op.getInstanceId()
-                && op.getCreated() != null && op.getCreated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && dispatchSettled(op, op.getCreated())
                 && (("CREATE".equals(op.getAction()) && Arrays.asList("CreateStorageNfsExportCmd",
                         "CreateStorageNvmeOfSubsystemCmd", "CreateStorageNvmeOfNamespaceCmd").contains(op.getResourceType()))
                     || ("DELETE".equals(op.getAction()) && "DeleteStorageNvmeOfSubsystemCmd".equals(op.getResourceType())
@@ -400,14 +418,14 @@ final class StorageServiceConfigurationCoordinator {
                 && op.getResourceUuid() != null && !op.getResourceUuid().isBlank();
     }
 
-    static boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
+    boolean missingDispatch(StorageServiceInstanceVO instance, StorageServiceConfigurationOperationVO op, JsonObject observed) {
         boolean supported = ("DeleteStorageIscsiAclCmd".equals(op.getResourceType()) && "DELETE".equals(op.getAction()))
                 || ("CreateStorageSmbShareCmd".equals(op.getResourceType()) && "CREATE".equals(op.getAction()));
         return (supported || firstIscsiListener(op) || reservedIscsiTarget(op)) && instance.getVmId() != null && instance.getId() == op.getInstanceId()
                 && Objects.equals(instance.getActiveConfigurationOperationId(), op.getId())
                 && instance.getConfigurationRevision() == op.getBaseRevision() && (op.getBaseRevision() > 0 || firstIscsiListener(op))
                 && op.getTargetRevision() == op.getBaseRevision() + 1 && op.getCompleted() == null
-                && op.getUpdated() != null && op.getUpdated().getTime() < java.lang.management.ManagementFactory.getRuntimeMXBean().getStartTime()
+                && dispatchSettled(op, op.getUpdated())
                 && "RECOVERY_REQUIRED".equals(op.getState()) && "OBSERVING".equals(op.getPhase())
                 && op.getBeforeSnapshot() != null && op.getCandidateSnapshot() != null
                 && parsed(op.getCandidateSnapshot()).has("tables")
