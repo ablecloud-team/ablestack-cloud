@@ -114,6 +114,34 @@ public class VolumeAllocationLifecycleTest {
         assertFalse(VolumeAllocationLifecycle.supportsRbdLiveMigration(verified("RBD", "off", "raw"), rbd, file, Storage.ImageFormat.RAW, null));
     }
     @Test
+    public void livePlacementChecksBothEndsAndPreservesLegacyGuard() {
+        StoragePool file = mock(StoragePool.class);
+        StoragePool rbd = mock(StoragePool.class);
+        when(file.getPoolType()).thenReturn(Storage.StoragePoolType.SharedMountPoint);
+        when(rbd.getPoolType()).thenReturn(Storage.StoragePoolType.RBD);
+        when(rbd.getStorageProviderName()).thenReturn("ABLESTACK");
+        when(rbd.getPath()).thenReturn("qa-pool");
+        when(rbd.getKrbdPath()).thenReturn("/dev/rbd");
+
+        StoragePool local = mock(StoragePool.class);
+        when(local.getPoolType()).thenReturn(Storage.StoragePoolType.Filesystem);
+        when(local.isLocal()).thenReturn(true);
+        Map<String, String> full = verified("RBD", "full", "raw");
+        Map<String, String> sparse = intent("off", "raw");
+        Map<String, String> thick = intent("full", "raw");
+        assertTrue(VolumeAllocationLifecycle.supportsLivePlacement(full, sparse, rbd, local, Storage.ImageFormat.RAW, null));
+        assertTrue(VolumeAllocationLifecycle.supportsLivePlacement(verified("LOCAL", "off", "raw"), thick, local, rbd, Storage.ImageFormat.RAW, null));
+        assertTrue(VolumeAllocationLifecycle.supportsLivePlacement(full, intent("falloc", "qcow2"), rbd, file, Storage.ImageFormat.RAW, null));
+        assertTrue(VolumeAllocationLifecycle.supportsLivePlacement(verified("LOCAL", "metadata", "qcow2"), sparse, local, local, Storage.ImageFormat.QCOW2, null));
+        assertFalse(VolumeAllocationLifecycle.supportsLivePlacement(full, thick, rbd, local, Storage.ImageFormat.RAW, null));
+        assertFalse(VolumeAllocationLifecycle.supportsLivePlacement(full, sparse, rbd, local, Storage.ImageFormat.RAW, "luks"));
+        assertFalse(VolumeAllocationLifecycle.supportsLivePlacement(thick, sparse, rbd, local, Storage.ImageFormat.RAW, null));
+        assertFalse(VolumeAllocationLifecycle.supportsLivePlacement(full, sparse, rbd, local, Storage.ImageFormat.QCOW2, null));
+        assertFalse(VolumeAllocationLifecycle.supportsLivePlacement(full, sparse, file, local, Storage.ImageFormat.RAW, null));
+        assertFalse(VolumeAllocationLifecycle.supportsRbdLiveMigration(full, rbd, local, Storage.ImageFormat.RAW, null));
+    }
+
+    @Test
     public void rbdFormatConversionRequiresEvidenceAndExplicitDestinationPolicyInBothDirections() {
         StoragePool file = mock(StoragePool.class);
         StoragePool rbd = mock(StoragePool.class);

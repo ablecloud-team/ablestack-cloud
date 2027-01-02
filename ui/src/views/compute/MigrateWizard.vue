@@ -96,7 +96,7 @@
             class="host-item__radio"
             @click="handleSelectedHostChange(record)"
             :checked="record.id === selectedHost.id"
-            :disabled="!record.suitableformigration"></a-radio>
+            :disabled="loading || !record.suitableformigration"></a-radio>
         </template>
       </template>
     </a-table>
@@ -116,6 +116,13 @@
         <span>{{ props.value }} / {{ $t('label.page') }}</span>
       </template>
     </a-pagination>
+    <a-alert
+      v-if="crossClusterPlacement"
+      class="top-spaced"
+      type="warning"
+      show-icon
+      :message="$t('message.vm.storage.cross.cluster.cpu')"
+      :description="$t('message.vm.storage.cross.cluster.guidance')" />
 
     <a-form-item
       v-if="isUserVm && hasVolumes && !sameHostStorage && !protectedSourceStorage"
@@ -166,11 +173,15 @@
       :key="selectedHost.id"
       :fixed-host-id="selectedHost.id"
       conversion-only
+      live-placement
       :resource="resource"
       :volumes="volumes"
       :count="1"
       @change="handleConversionChange" />
 
+    <a-checkbox v-if="showStoragePlacement && migrateMode === 3 && volumeToPoolSelection.length" v-model:checked="placementConfirmed" :disabled="submitting">
+      {{ $t('message.vm.storage.confirm.placement') }}
+    </a-checkbox>
     <a-alert
       v-if="isUserVm && !sameHostStorage && selectedHost.requiresStorageMotion && !migrateWithStorage"
       type="info"
@@ -265,6 +276,7 @@ export default {
       volumeRequest: 0,
       hosts: [],
       selectedHost: {},
+      sourceHost: null,
       searchQuery: '',
       totalCount: 0,
       page: 1,
@@ -310,6 +322,7 @@ export default {
       sameHostStorage: false,
       migrateWithStorage: false,
       migrateMode: 1,
+      placementConfirmed: false,
       volumeToPoolSelection: [],
       volumes: [],
       extraConfigExist: false
@@ -324,6 +337,12 @@ export default {
       this.extraConfigExist = true
     }
     this.fetchData()
+    if (this.hasLivePlan && this.resource.hostid && !this.resource.clusterid && this.$store.getters.apis?.listHosts) {
+      const id = this.resource.hostid
+      getAPI('listHosts', { id }, { preserveOnFailure: true }).then(json => {
+        if (this.resource.hostid === id) this.sourceHost = json.listhostsresponse?.host?.find(host => host.id === id)
+      }).catch(() => { this.sourceHost = null })
+    }
   },
   computed: {
     isUserVm () {
@@ -350,6 +369,14 @@ export default {
     },
     explicitStoragePlacementAvailable () {
       return this.hasLivePlan && this.$store.getters.apis?.findHostsForMigration?.params?.some(param => param.name === 'explicitstorageplacement')
+    },
+    crossClusterPlacement () {
+      if (!this.useLivePlan || this.sameHostStorage) return false
+      const source = this.sourceHost?.id && this.sourceHost.id === this.resource.hostid ? this.sourceHost : this.resource
+      const target = this.selectedHost
+      if (source.clusterid && target.clusterid) return source.clusterid !== target.clusterid
+      // Missing cluster identifiers cannot establish that both hosts share a cluster.
+      return true
     },
     showStoragePlacement () {
       return this.migrateWithStorage && this.selectedHost.id && this.selectedHost.id !== -1
@@ -406,6 +433,7 @@ export default {
       if (this.useLivePlan && (this.planLoading || this.planError || !this.migrationPlan?.supported)) return false
       if (this.sameHostStorage) return this.volumeToPoolSelection.length > 0
       if (!this.migrateWithStorage) return true
+      if (this.migrateMode === 3 && !this.placementConfirmed) return false
       return this.volumeToPoolSelection.length > 0 || (this.migrateMode === 2 && this.selectedHost.requiresStorageMotion === true)
     }
   },
@@ -513,6 +541,7 @@ export default {
       this.volumeToPoolSelection = volumeToPool
     },
     handleConversionChange (conversion) {
+      this.placementConfirmed = false
       this.volumeToPoolSelection = conversion.params ? conversion.mappings : []
     },
     async fetchVolumes () {
@@ -542,7 +571,7 @@ export default {
       mappings.forEach((mapping, index) => {
         params['migrateto[' + index + '].volume'] = mapping.volume
         params['migrateto[' + index + '].pool'] = mapping.pool
-        if (mapping.convertsFormat) {
+        if (mapping.targetOffering?.id) {
           params['migrateto[' + index + '].convertformat'] = true
           params['migrateto[' + index + '].diskofferingid'] = mapping.targetOffering.id
         }
@@ -625,7 +654,7 @@ export default {
           volume: row.id,
           pool: row.targetpoolid
         }))
-        if (selected.some(row => row.convertsFormat && !moves.some(move => move.volume === row.volume && move.convertsFormat))) {
+        if (selected.some(row => row.targetOffering && !moves.some(move => move.volume === row.volume && move.targetOffering?.id === row.targetOffering.id))) {
           this.planError = this.$t('message.live.migration.changed')
           this.submitting = false
           return

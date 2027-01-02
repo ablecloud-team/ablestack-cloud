@@ -2045,14 +2045,21 @@ public class VolumeOrchestrator extends ManagerBase implements VolumeOrchestrati
             Map<String, String> details = _volDetailDao.listDetailsKeyPairs(volume.getId());
             StoragePoolVO source = volume.getPoolId() == null ? null : _storagePoolDao.findById(volume.getPoolId());
             StoragePool target = placement.getValue();
+            Long selectedOffering = conversions.get(volume.getId());
+            if (selectedOffering != null) {
+                if (vm.getHypervisorType() != HypervisorType.KVM || source == null || target == null || source.getId() == target.getId()
+                        || !VolumeAllocationLifecycle.supportsLivePlacement(details,
+                                VolumeAllocationLifecycle.intent(_diskOfferingDetailDao.listDetailsKeyPairs(selectedOffering)),
+                                source, target, volume.getFormat(), volume.getEncryptFormat())) {
+                    throw new CloudRuntimeException("LIVE_MIGRATION_RBD_FORMAT_SELECTION_INVALID");
+                }
+                continue;
+            }
             if (VolumeAllocationLifecycle.usesRbd(source, target)) {
                 if (source != null && source.getId() == target.getId()) {
                     continue;
                 }
-                boolean supported = conversions.containsKey(volume.getId()) ?
-                        VolumeAllocationLifecycle.supportsRbdFormatConversion(details, VolumeAllocationLifecycle.rbdFormatConversionTarget(target),
-                                source, target, volume.getFormat(), volume.getEncryptFormat()) :
-                        VolumeAllocationLifecycle.supportsRbdLiveMigration(details, source, target, volume.getFormat(), volume.getEncryptFormat());
+                boolean supported = VolumeAllocationLifecycle.supportsRbdLiveMigration(details, source, target, volume.getFormat(), volume.getEncryptFormat());
                 if (vm.getHypervisorType() != HypervisorType.KVM || !supported) {
                     throw new CloudRuntimeException("LIVE_MIGRATION_RBD_ALLOCATION_UNSUPPORTED");
                 }

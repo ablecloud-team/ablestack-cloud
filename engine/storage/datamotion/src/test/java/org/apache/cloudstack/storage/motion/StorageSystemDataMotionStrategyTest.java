@@ -40,7 +40,10 @@ import org.apache.cloudstack.storage.datastore.PrimaryDataStoreImpl;
 import org.apache.cloudstack.storage.datastore.db.PrimaryDataStoreDao;
 import org.apache.cloudstack.storage.datastore.db.StoragePoolVO;
 import org.apache.cloudstack.storage.image.store.ImageStoreImpl;
+import org.apache.cloudstack.storage.to.VolumeObjectTO;
 import org.apache.cloudstack.storage.volume.VolumeObject;
+import com.cloud.storage.VolumeAllocationPolicy;
+import com.cloud.storage.dao.VolumeDetailsDao;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Test;
@@ -101,6 +104,31 @@ public class StorageSystemDataMotionStrategyTest {
         dataObjectDestination = mock(VolumeObject.class);
 
         initMocks(strategy);
+    }
+
+    @Mock
+    private VolumeDetailsDao volumeDetailsDao;
+
+    @Test
+    public void storesFullIntentBeforeConstructingPathlessRbdTarget() {
+        VolumeInfo volume = mock(VolumeInfo.class);
+        Map<String, String> intent = VolumeAllocationPolicy.request("full", "raw", null);
+        VolumeObjectTO target = new VolumeObjectTO();
+        target.setAllocation(intent);
+        doReturn(42L).when(volume).getId();
+        doReturn(target).when(volume).getTO();
+        Assert.assertSame(target, strategy.prepareLiveAllocationTarget(volume, intent));
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(volumeDetailsDao, volume);
+        order.verify(volumeDetailsDao, org.mockito.Mockito.times(intent.size())).addDetail(
+                org.mockito.Mockito.eq(42L), org.mockito.Mockito.anyString(), org.mockito.Mockito.anyString(), org.mockito.Mockito.eq(false));
+        order.verify(volume).getTO();
+    }
+
+    @Test(expected = com.cloud.utils.exception.CloudRuntimeException.class)
+    public void rejectsMissingLiveTargetPolicyBeforeAgentSubmission() {
+        VolumeInfo volume = mock(VolumeInfo.class);
+        doReturn(new VolumeObjectTO()).when(volume).getTO();
+        strategy.prepareLiveAllocationTarget(volume, VolumeAllocationPolicy.request("full", "raw", null));
     }
 
     @Test

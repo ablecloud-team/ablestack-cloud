@@ -806,3 +806,32 @@ describe('Views > compute > MigrateWizard.vue', () => {
     })
   })
 })
+
+it('keeps a selected offering for same-format storage changes', () => {
+  const params = MigrateWizard.methods.migrationMappingParams([
+    { volume: 'root', pool: 'local', convertsFormat: false, targetOffering: { id: 'local-off' } },
+    { volume: 'data', pool: 'shared' }
+  ])
+  expect(params['migrateto[0].diskofferingid']).toBe('local-off')
+  expect(params['migrateto[0].convertformat']).toBe(true)
+  expect(params['migrateto[1].diskofferingid']).toBeUndefined()
+})
+
+it('explains CPU compatibility across clusters without relying on duplicate cluster names', () => {
+  const ctx = { useLivePlan: true, resource: { clusterid: 'a', clustername: 'same' }, selectedHost: { clusterid: 'b', clustername: 'same' } }
+  const warn = () => MigrateWizard.computed.crossClusterPlacement.call(ctx)
+  expect(warn()).toBe(true)
+  ctx.selectedHost.clusterid = 'a'
+  expect(warn()).toBe(false)
+  ctx.selectedHost = { clustername: 'other' }
+  expect(warn()).toBe(true)
+  ctx.resource = { hostid: 'src' }
+  ctx.selectedHost = { clusterid: 'b' }
+  expect(warn()).toBe(true)
+  ctx.sourceHost = { id: 'src', clusterid: 'b' }
+  expect(warn()).toBe(false)
+  ctx.sourceHost.id = 'stale'
+  expect(warn()).toBe(true)
+  ctx.sameHostStorage = true
+  expect(warn()).toBe(false)
+})
