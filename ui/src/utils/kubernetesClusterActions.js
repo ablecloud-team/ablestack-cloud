@@ -60,3 +60,9 @@ export function clusterDeleteCheck (rows, ids, retry) {
   })
   return { rows: targets, reason: targets.find(row => row.reason)?.reason || '' }
 }
+
+export function clusterDeleteParams (plan, params) {
+  const target = plan?.rows?.find(row => row.id === params.id)
+  if (!target || plan.reason || target.reason) return null
+  return target.recovery ? { ...params, recoveryjobid: target.recoveryjobid } : params
+}

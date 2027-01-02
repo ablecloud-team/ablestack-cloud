@@ -15,7 +15,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-import { clusterDeleteCheck, externalClusterParams, kubernetesNodeActions } from '@/utils/kubernetesClusterActions'
+import { clusterDeleteCheck, clusterDeleteParams, externalClusterParams, kubernetesNodeActions } from '@/utils/kubernetesClusterActions'
 import { validPortRange, validForwardPorts, loadBalancerIsProtected, selectedBackendMap } from '@/utils/networkRuleForm'
 
 test('external registration excludes every deployment field and uses one ownership scope', () => {
@@ -73,4 +73,14 @@ test.each(['Starting', 'Destroying'])('requires server verified failure for %s a
   expect(clusterDeleteCheck([failed], ['a'], retry).rows[0].recovery).toBe(true)
   expect(clusterDeleteCheck([failed, { ...failed, id: 'b' }], ['a', 'b'], retry).reason).toBe('busy')
   expect(clusterDeleteCheck([{ ...failed, clustertype: 'ExternalManaged' }], ['a'], retry).reason).toBe('busy')
+})
+
+test('list and detail submit only the matching recovery receipt and block mixed plans', () => {
+  const failed = { ...stopped, state: 'Starting', recoveryjobid: 'job' }
+  const plan = clusterDeleteCheck([failed], ['a'])
+  expect(clusterDeleteParams(plan, { id: 'a' })).toEqual({ id: 'a', recoveryjobid: 'job' })
+  expect(clusterDeleteParams(plan, { id: 'b' })).toBeNull()
+  const running = { ...stopped, id: 'b', state: 'Running' }
+  expect(clusterDeleteParams(clusterDeleteCheck([failed, running], ['a', 'b']), { id: 'b' })).toBeNull()
+  expect(clusterDeleteParams(clusterDeleteCheck([running], ['b']), { id: 'b' })).toEqual({ id: 'b' })
 })

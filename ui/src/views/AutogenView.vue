@@ -1084,7 +1084,7 @@ import { cniHistoryRouteKey } from '@/utils/cniHistory'
 import TooltipLabel from '@/components/widgets/TooltipLabel'
 import DetailsInput from '@/components/widgets/DetailsInput'
 import AdvisoriesView from '@/components/view/AdvisoriesView'
-import { clusterDeleteCheck } from '@/utils/kubernetesClusterActions'
+import { clusterDeleteCheck, clusterDeleteParams } from '@/utils/kubernetesClusterActions'
 import SharedFSImpact from '@/components/view/SharedFSImpact'
 import InstanceGroupDeleteSummary from '@/components/view/InstanceGroupDeleteSummary'
 import InstanceGroupQueryStatus from '@/components/view/InstanceGroupQueryStatus'
@@ -4910,6 +4910,7 @@ export default {
           this.modalInfo.docHelp = this.currentAction.docHelp
         }
         const submittedAction = this.currentAction
+        const deletePlan = this.clusterDeletePlan
         const vmScope = this.vmStandardDialog ? vmEditScope(this.resource, this.$route, this.$store) : null
         const vmTargets = vmScope ? JSON.stringify(selectedKeys) : null
         const vmGeneration = this.storageActionGeneration
@@ -4933,7 +4934,16 @@ export default {
           namedItems.map(x => {
             itemsNameMap[x.id] = isVmIdentityRoute(this.$route) ? vmDisplayName(x) : x.name || x.displaytext || x.id
           })
-          const paramsList = this.currentAction.groupMap(groupDeletion || submittedAction.listToolbarTargetKeys ? selectedKeys : this.selectedRowKeys, values, this.items)
+          let paramsList = this.currentAction.groupMap(groupDeletion || submittedAction.listToolbarTargetKeys ? selectedKeys : this.selectedRowKeys, values, this.items)
+          if (deletePlan) {
+            paramsList = paramsList.map(params => clusterDeleteParams(deletePlan, params))
+            if (submittedAction !== this.currentAction || paramsList.some(params => !params)) {
+              this.actionLoading = false
+              this.showGroupActionModal = false
+              this.$message.error(this.$t('recovery.check.selection'))
+              return
+            }
+          }
           for (const params of paramsList) {
             var resourceName = itemsNameMap[params.id]
             // Using a method for this since it's an async call and don't want wrong prarms to be passed
@@ -5063,9 +5073,9 @@ export default {
     },
     async postSnapshotAwareAction (action, params) {
       if (action.api === 'deleteKubernetesCluster') {
-        const target = this.clusterDeletePlan?.rows?.[0]
-        if (!target || target.id !== params.id || target.reason) throw new Error(this.$t('recovery.check.selection'))
-        if (target.recovery) return postAPI(action.api, { ...params, recoveryjobid: target.recoveryjobid })
+        const request = clusterDeleteParams(this.clusterDeletePlan, params)
+        if (!request) throw new Error(this.$t('recovery.check.selection'))
+        return postAPI(action.api, request)
       }
       if (action.api !== 'createVMSnapshot') return postAPI(action.api, params)
       const security = JSON.stringify([this.$store.getters.userInfo?.id, this.$store.getters.project?.id, this.$store.state?.user?.token])
