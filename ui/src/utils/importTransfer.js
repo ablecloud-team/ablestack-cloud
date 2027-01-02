@@ -83,7 +83,10 @@ export function transferStage (task) {
   // N2K keeps the phase marker during patch rounds. Use the active worker
   // step only until its matching committed-byte label catches up.
   if (task.migrationtool === 'ablestack_n2k' && status === 'Running' && step === 'phase2_in_progress') {
-    if (observed === 'incr sync' && task.transferphase === 'incr' && task.transferaveragebytespersecond == null) return 'label.import.transfer.incremental'
+    // N2K can still carry PHASE1_DONE or the previous committed sync while
+    // the new worker counter has already started. Never override a checkpoint.
+    if (hasTransferSample(task) && task.transferaveragebytespersecond == null &&
+      ['incr', 'final'].includes(task.transferphase)) return sampleStage(task)
     if (observed === 'final sync' && task.syncprogresslabel !== 'final') return 'label.import.transfer.final'
     if (observed === 'incr sync' && task.syncprogresslabel !== 'incr') return 'label.import.transfer.incremental'
   }

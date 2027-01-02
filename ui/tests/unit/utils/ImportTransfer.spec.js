@@ -104,3 +104,11 @@ test.each([v2k, n2k])('keeps patch rates and completed round averages separate',
   expect(liveTransferRate({ ...sample, transferaveragebytespersecond: 10 }, 92000)).toBeNull()
   expect(showTransfer({ ...sample, transferphase: 'incr', transferaveragebytespersecond: 0, workspacestatus: 'Waiting' })).toBe(true)
 })
+
+test('uses active patch telemetry when N2K still reports the last round', () => {
+  const current = { ...n2k, currentphase: 'phase2', migrationstep: 'Phase2_In_Progress', displaystep: 'PHASE1_DONE', transferphase: 'incr', transferbytes: 2991104, transferbytespersecond: 1045844, transfersampledms: 1798901685033 }
+  expect(transferStage(current)).toBe('label.import.transfer.incremental')
+  expect(liveTransferRate(current, 1798901685100)).toBe(1045844)
+  expect(transferStage({ ...current, displaystep: 'Incr Sync', transferphase: 'final' })).toBe('label.import.transfer.final')
+  expect(transferStage({ ...current, displaystep: 'guest-config-pending' })).toBe('label.import.transfer.verify')
+})
